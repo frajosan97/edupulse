@@ -102,21 +102,13 @@ class ResultController extends Controller
                 'is_cbc' => (bool) $classModel->is_cbc,
             ],
 
-            // Class is always first, followed by streams or pathways.
             'reportGroups' => $this->reportGroupsForClass($classModel),
-
             'merit' => $this->reports->meritList($examClass, $request),
-
             'subjects' => $this->reports->subjectStats($examClass),
-
             'distribution' => $this->reports->gradeDistribution($examClass),
-
             'improvement' => $this->reports->classImprovement($examClass),
-
             'top' => $this->reports->topStudents($examClass, 10),
-
             'summary' => $summary,
-
             'filters' => $filters,
         ]);
     }
@@ -160,6 +152,7 @@ class ResultController extends Controller
 
         if ($class->is_cbc) {
             $pathways = Pathway::CBC()
+                ->active()
                 ->get()
                 ->sortBy(
                     fn($pathway) => $pathway->name
@@ -171,13 +164,10 @@ class ResultController extends Controller
             foreach ($pathways as $pathway) {
                 $groups[] = [
                     'id' => (int) $pathway->id,
-
                     'label' => $pathway->name
                         ?: $pathway->code
                         ?: ('Pathway ' . $pathway->id),
-
                     'code' => $pathway->code,
-
                     'type' => 'pathway',
                 ];
             }
@@ -203,12 +193,9 @@ class ResultController extends Controller
         foreach ($classStreams as $classStream) {
             $groups[] = [
                 'id' => (int) $classStream->id,
-
                 'label' => $classStream->stream?->name
                     ?: ('Stream ' . $classStream->id),
-
                 'code' => null,
-
                 'type' => 'stream',
             ];
         }
@@ -279,7 +266,6 @@ class ResultController extends Controller
             'student' => $detail['student'],
             'subjects' => $detail['subjects'],
             'improvement' => $detail['improvement'],
-
             'summary' => [
                 'percentage' => $loaded->percentage,
                 'is_published' => $loaded->isPublished(),
