@@ -9,15 +9,14 @@ import {
     Pencil,
     Plus,
     Power,
-    RotateCcw,
     Trash2,
     Users,
     Waypoints,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,12 +32,20 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+import {
+    index as pathwaysIndex,
+    destroy as pathwaysDestroy,
+} from "@/routes/pathways";
+
 import type { Pathway, PaginatedData } from "@/types";
 import PathwayFormModal from "@/components/modals/pathway-form-modal";
 
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
 interface PathwayFiltersFull extends DataTableFilters {
     status: "" | "1" | "0";
-    trashed: "" | "with" | "only";
     curriculum_id: string;
 }
 
@@ -55,10 +62,12 @@ interface Props {
         create: boolean;
         update: boolean;
         delete: boolean;
-        restore: boolean;
-        forceDelete: boolean;
     };
 }
+
+/* ------------------------------------------------------------------ */
+/* Presentational helpers                                              */
+/* ------------------------------------------------------------------ */
 
 function PathwayAvatar({ code }: { code: string }) {
     const initial = code.trim().charAt(0).toUpperCase() || "?";
@@ -85,6 +94,10 @@ function StatusBadge({ active }: { active: boolean }) {
     );
 }
 
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
 export default function PathwayIndex({
     pathways,
     filters,
@@ -97,10 +110,7 @@ export default function PathwayIndex({
 
     const [deleteTarget, setDeleteTarget] = useState<Pathway | null>(null);
     const [deleting, setDeleting] = useState(false);
-    const [restoreTarget, setRestoreTarget] = useState<Pathway | null>(null);
-    const [restoring, setRestoring] = useState(false);
-    const [forceTarget, setForceTarget] = useState<Pathway | null>(null);
-    const [forcing, setForcing] = useState(false);
+
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Pathway | null>(null);
 
@@ -123,39 +133,11 @@ export default function PathwayIndex({
         if (!deleteTarget || deleting) return;
         const target = deleteTarget;
         setDeleting(true);
-        router.delete(route("pathways.destroy", target.id), {
+        router.delete(pathwaysDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to remove pathway."),
             onFinish: () => setDeleting(false),
-        });
-    };
-
-    const confirmRestore = () => {
-        if (!restoreTarget || restoring) return;
-        const target = restoreTarget;
-        setRestoring(true);
-        router.post(
-            route("pathways.restore", target.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setRestoreTarget(null),
-                onError: () => toast.error("Failed to restore pathway."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    };
-
-    const confirmForceDelete = () => {
-        if (!forceTarget || forcing) return;
-        const target = forceTarget;
-        setForcing(true);
-        router.delete(route("pathways.force-destroy", target.id), {
-            preserveScroll: true,
-            onSuccess: () => setForceTarget(null),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
         });
     };
 
@@ -290,12 +272,15 @@ export default function PathwayIndex({
                     paginator={pathways}
                     filters={filters}
                     columns={columns}
-                    routeName="pathways.index"
+                    routeAction={pathwaysIndex}
                     rowKey={(p) => p.id}
                     searchPlaceholder="Search by name or code…"
+                    emptyIcon={Waypoints}
                     emptyTitle="No pathways found"
                     emptyDescription={
-                        filters.search || filters.status || filters.trashed
+                        filters.search ||
+                        filters.status ||
+                        filters.curriculum_id
                             ? "Try adjusting your filters."
                             : "Get started by adding your first pathway."
                     }
@@ -309,34 +294,11 @@ export default function PathwayIndex({
                     }
                     actions={(p) => {
                         const isTrashed = !!p.deleted_at;
+
                         if (isTrashed) {
-                            return (
-                                <>
-                                    {can.restore && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                            onClick={() => setRestoreTarget(p)}
-                                            aria-label={`Restore ${p.name}`}
-                                        >
-                                            <RotateCcw className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.forceDelete && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => setForceTarget(p)}
-                                            aria-label={`Permanently delete ${p.name}`}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </>
-                            );
+                            return null;
                         }
+
                         return (
                             <>
                                 {can.update && (
@@ -374,6 +336,7 @@ export default function PathwayIndex({
                 curricula={curricula}
             />
 
+            {/* Soft delete */}
             <AlertDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => {
@@ -408,84 +371,6 @@ export default function PathwayIndex({
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog
-                open={!!restoreTarget}
-                onOpenChange={(open) => {
-                    if (!open && !restoring) setRestoreTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Restore pathway?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{restoreTarget?.name}</strong> will be
-                            restored and visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog
-                open={!!forceTarget}
-                onOpenChange={(open) => {
-                    if (!open && !forcing) setForceTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{forceTarget?.name}</strong> and all its
-                            related records will be permanently deleted. This
-                            action cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

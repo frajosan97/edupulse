@@ -2,8 +2,9 @@
 import { Calendar, FileText } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Field } from "../invoice-form-field";
-import type { InvoiceFormData, SetDataFn } from "../invoice-form-types";
+import { Field } from "../../../input-form-field";
+
+import type { InvoiceFormData, SetDataFn } from "@/types/invoice";
 
 interface Props {
     data: InvoiceFormData;

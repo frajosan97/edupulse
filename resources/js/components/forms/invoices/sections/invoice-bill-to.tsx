@@ -7,8 +7,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import type { Tenant } from "@/types";
-import type { SetDataFn } from "../invoice-form-types";
+
+import type { SetDataFn, Tenant } from "@/types/invoice";
 
 interface Props {
     tenantId: string;
@@ -54,6 +54,7 @@ export function InvoiceBillTo({
                     )}
                 </SelectContent>
             </Select>
+
             {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
 
             {selectedTenant && (

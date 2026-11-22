@@ -29,6 +29,9 @@ import { ModulesTab } from "@/components/forms/tenants/show/modules-tab";
 import { InvoicesTab } from "@/components/forms/tenants/show/invoices-tab";
 import { PaymentsTab } from "@/components/forms/tenants/show/payments-tab";
 
+// Wayfinder-generated route helpers
+import { index as tenantsIndex } from "@/routes/tenants";
+
 import type { Tenant } from "@/types";
 import { formatDate } from "@/lib/formatters";
 
@@ -40,12 +43,6 @@ interface Props {
 
 type Tab = "overview" | "domains" | "modules" | "invoices" | "payments";
 
-/**
- * Tenant status badge — maps the single `status` column on the Tenant
- * model (which drives `is_active`) to a visual badge. Avoids the
- * previous behaviour of always rendering "Pending" plus a duplicate
- * "Active" badge.
- */
 function StatusBadge({ status }: { status: string }) {
     const config: Record<
         string,
@@ -179,10 +176,6 @@ export default function TenantShow({ tenant }: Props) {
         },
     ];
 
-    /* ------------------------------------------------------------------ */
-    /*                             Stat Cards                             */
-    /* ------------------------------------------------------------------ */
-
     const statCards: StatCardData[] = [
         {
             id: "modules",
@@ -255,15 +248,13 @@ export default function TenantShow({ tenant }: Props) {
                             </Badge>
                         </>
                     }
-                    backHref={route("tenants.index")}
+                    backHref={tenantsIndex().url}
                     onRefresh={refresh}
                     isRefreshing={refreshing}
                 />
 
-                {/* Stats grid */}
                 <StatsCards data={statCards} />
 
-                {/* Tabbed content */}
                 <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -350,7 +341,7 @@ export default function TenantShow({ tenant }: Props) {
 
 TenantShow.layout = (props: Props) => ({
     breadcrumbs: [
-        { title: "Tenants", href: "/tenants" },
+        { title: "Tenants", href: tenantsIndex().url },
         { title: props.tenant?.name ?? "Tenant", href: "/tenants/edit" },
     ],
 });

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { AlertCircle, CheckCircle2, Info, Loader2, Save } from "lucide-react";
 
+import { Field } from "@/components/input-form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,16 +19,34 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
-import type { InvoiceRef, Payment, PaymentMethodRef } from "@/types";
+// Wayfinder route helpers
+import {
+    store as paymentsStore,
+    update as paymentsUpdate,
+} from "@/routes/payments";
+
 import {
     currency,
     findInvoice,
+    PAYMENT_STATUSES,
     SETTING_FIELDS,
     toDate,
     today,
-    type PaymentFormData,
-    type PaymentStatus,
-} from "./payment-form-types";
+} from "@/lib/payment-form";
+
+import type {
+    InvoiceRef,
+    Payment,
+    PaymentFormData,
+    PaymentMethodRef,
+    PaymentSettings,
+    PaymentSettingsValue,
+    PaymentStatus,
+} from "@/types/payment";
+
+/* -------------------------------------------------------------------------- */
+/*                                   Props                                    */
+/* -------------------------------------------------------------------------- */
 
 interface Props {
     payment?: Payment;
@@ -40,7 +59,7 @@ interface Props {
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                  Component                                 */
+/*                                 Component                                  */
 /* -------------------------------------------------------------------------- */
 
 export function PaymentForm({
@@ -63,7 +82,7 @@ export function PaymentForm({
             provider_transaction_id: payment?.provider_transaction_id ?? null,
             reference: payment?.reference ?? null,
             payer_name: payment?.payer_name ?? null,
-            payer_phone: (payment as any)?.payer_phone ?? null,
+            payer_phone: payment?.payer_phone ?? null,
 
             currency: payment?.currency ?? "KES",
             amount: payment?.amount ?? 0,
@@ -71,13 +90,12 @@ export function PaymentForm({
             status: payment?.status ?? "completed",
 
             notes: payment?.notes ?? null,
-
-            // Initialize settings with existing payment settings or empty object
-            settings: (payment as any)?.settings ?? {},
+            settings: payment?.settings ?? {},
         });
 
-    const err = (errors as Record<string, string>) || {};
-    const errorCount = Object.keys(err).length;
+    /* ---------------------------- derived state --------------------------- */
+
+    const errorCount = Object.keys(errors).length;
 
     const selectedInvoice = useMemo(
         () => findInvoice(invoices, data.invoice_id),
@@ -94,7 +112,6 @@ export function PaymentForm({
         [paymentMethods, data.payment_method_id],
     );
 
-    // Derive the fields to show based on the method's settings keys
     const methodSettingsKeys = useMemo(() => {
         if (!selectedMethod?.settings) return [];
         return Object.keys(selectedMethod.settings).filter(
@@ -102,7 +119,7 @@ export function PaymentForm({
         );
     }, [selectedMethod]);
 
-    /* Auto-fill amount from invoice */
+    /* Auto-fill amount from invoice (create mode only). */
     const lastInvoiceRef = useRef<number | null>(null);
     useEffect(() => {
         if (isEdit) return;
@@ -113,8 +130,8 @@ export function PaymentForm({
         }
     }, [data.invoice_id, selectedInvoice, isEdit, setData, data.amount]);
 
-    /* Validation error toast */
-    const sig = JSON.stringify(err);
+    /* Single toast when the error set changes. */
+    const sig = JSON.stringify(errors);
     const lastSig = useRef("");
     useEffect(() => {
         if (sig === lastSig.current) return;
@@ -124,30 +141,55 @@ export function PaymentForm({
             errorCount === 1
                 ? "Please fix 1 field before submitting."
                 : `Please fix ${errorCount} fields before submitting.`,
-            { description: Object.values(err).slice(0, 3).join("\n") },
+            {
+                description: Object.values(errors).slice(0, 3).join("\n"),
+            },
         );
-    }, [sig, errorCount, err]);
+    }, [sig, errorCount, errors]);
 
-    /* Update a specific setting key */
-    const updateSetting = (key: string, value: any) => {
-        setData("settings", {
-            ...data.settings,
-            [key]: value,
-        });
+    /* ---------------------------- mutators -------------------------------- */
+
+    /**
+     * Update one key in `settings`, preserving the rest.
+     *
+     * Uses mutate-a-copy instead of `{ ...data.settings, [key]: value }`
+     * because a computed string key in a spread widens the resulting
+     * index signature to `unknown` — which is not assignable to
+     * `PaymentSettings`.
+     */
+    const updateSetting = (key: string, value: PaymentSettingsValue) => {
+        const next: PaymentSettings = { ...data.settings };
+        next[key] = value;
+        setData("settings", next);
     };
 
-    /* ------------------------------------------------------------------ */
+    /** Select a method and reset its settings in one update. */
+    const selectMethod = (id: number) => {
+        setData((current) => ({
+            ...current,
+            payment_method_id: id,
+            settings: {},
+        }));
+    };
+
+    /* ------------------------------ submit -------------------------------- */
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
 
-        if (!data.invoice_id) return toast.error("Please select an invoice.");
-        if (!data.payment_method_id)
-            return toast.error("Please select a payment method.");
-        if (data.amount <= 0)
-            return toast.error("Amount must be greater than zero.");
+        if (!data.invoice_id) {
+            toast.error("Please select an invoice.");
+            return;
+        }
+        if (!data.payment_method_id) {
+            toast.error("Please select a payment method.");
+            return;
+        }
+        if (data.amount <= 0) {
+            toast.error("Amount must be greater than zero.");
+            return;
+        }
 
-        // Validate required fields dynamically based on settings keys
         const missing = methodSettingsKeys.filter((key) => {
             const meta = SETTING_FIELDS[key];
             return meta?.required && !data.settings[key];
@@ -171,20 +213,22 @@ export function PaymentForm({
                 );
                 onSuccess?.();
             },
-            onError: (e: Record<string, string>) =>
+            onError: (serverErrors: Record<string, string>) =>
                 toast.error("Please fix the highlighted fields.", {
-                    description: Object.values(e).slice(0, 3).join("\n"),
+                    description: Object.values(serverErrors)
+                        .slice(0, 3)
+                        .join("\n"),
                 }),
         };
 
         if (isEdit && payment) {
-            put(route("payments.update", { payment: payment.id }), opts);
+            put(paymentsUpdate(payment.id).url, opts);
         } else {
-            post(route("payments.store"), opts);
+            post(paymentsStore().url, opts);
         }
     };
 
-    /* ------------------------------------------------------------------ */
+    /* ------------------------------ render -------------------------------- */
 
     return (
         <form onSubmit={submit} className="w-full min-w-0 space-y-8">
@@ -200,7 +244,7 @@ export function PaymentForm({
                             {errorCount === 1 ? "" : "s"}:
                         </strong>
                         <ul className="mt-1 list-disc pl-5">
-                            {Object.entries(err).map(([field, msg]) => (
+                            {Object.entries(errors).map(([field, msg]) => (
                                 <li key={field}>
                                     <span className="font-mono text-xs">
                                         {field}
@@ -228,10 +272,9 @@ export function PaymentForm({
                         <Select
                             value={data.invoice_id?.toString() ?? ""}
                             onValueChange={(v) => {
-                                const inv = invoices.find(
-                                    (i) => i.id === Number(v),
-                                );
-                                setData("invoice_id", Number(v));
+                                const id = Number(v);
+                                const inv = invoices.find((i) => i.id === id);
+                                setData("invoice_id", id);
                                 if (inv && data.amount === 0) {
                                     setData("amount", inv.amount_due);
                                 }
@@ -260,15 +303,15 @@ export function PaymentForm({
                                 )}
                             </SelectContent>
                         </Select>
-                        {err.invoice_id && (
+                        {errors.invoice_id && (
                             <p className="mt-1 text-xs text-destructive">
-                                {err.invoice_id}
+                                {errors.invoice_id}
                             </p>
                         )}
                     </div>
 
                     {selectedInvoice && (
-                        <div className="rounded-lg border bg-muted/40 p-4 max-w-xl">
+                        <div className="max-w-xl rounded-lg border bg-muted/40 p-4">
                             <div className="grid grid-cols-3 gap-4 text-sm">
                                 <div>
                                     <p className="text-xs text-muted-foreground">
@@ -323,11 +366,7 @@ export function PaymentForm({
                                     <button
                                         key={m.id}
                                         type="button"
-                                        onClick={() => {
-                                            setData("payment_method_id", m.id);
-                                            // Optionally reset settings when changing method
-                                            setData("settings", {});
-                                        }}
+                                        onClick={() => selectMethod(m.id)}
                                         className={cn(
                                             "flex items-center gap-2 rounded-lg border px-4 py-3 text-left transition-colors",
                                             active
@@ -340,25 +379,22 @@ export function PaymentForm({
                                                 {m.icon}
                                             </span>
                                         )}
-                                        <span className="text-sm font-medium text-foreground whitespace-nowrap">
+                                        <span className="whitespace-nowrap text-sm font-medium text-foreground">
                                             {m.name}
                                         </span>
                                     </button>
                                 );
                             })}
                         </div>
-                        {err.payment_method_id && (
+                        {errors.payment_method_id && (
                             <p className="mt-1 text-xs text-destructive">
-                                {err.payment_method_id}
+                                {errors.payment_method_id}
                             </p>
                         )}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 rounded-lg border bg-muted/20 p-4">
-                        <div>
-                            <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                Amount
-                            </Label>
+                    <div className="grid grid-cols-1 gap-4 rounded-lg border bg-muted/20 p-4 sm:grid-cols-3">
+                        <Field label="Amount" error={errors.amount}>
                             <Input
                                 type="number"
                                 step="0.01"
@@ -371,7 +407,7 @@ export function PaymentForm({
                                     )
                                 }
                                 disabled={isEdit}
-                                className="mt-1 h-10 bg-white"
+                                className="h-10 bg-white"
                             />
                             {selectedInvoice && (
                                 <p className="mt-1 text-xs text-muted-foreground">
@@ -393,65 +429,52 @@ export function PaymentForm({
                                     </button>
                                 </p>
                             )}
-                            {err.amount && (
-                                <p className="mt-1 text-xs text-destructive">
-                                    {err.amount}
-                                </p>
-                            )}
-                        </div>
-                        <div>
-                            <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                Payment Date
-                            </Label>
+                        </Field>
+                        <Field label="Payment Date" error={errors.payment_date}>
                             <Input
                                 type="date"
                                 value={data.payment_date}
                                 onChange={(e) =>
                                     setData("payment_date", e.target.value)
                                 }
-                                className="mt-1 h-10 bg-white"
+                                className="h-10 bg-white"
                             />
-                            {err.payment_date && (
-                                <p className="mt-1 text-xs text-destructive">
-                                    {err.payment_date}
-                                </p>
-                            )}
-                        </div>
+                        </Field>
                         <div>
                             <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                                 Status
                             </Label>
                             <Select
                                 value={data.status}
-                                onValueChange={(v: PaymentStatus) =>
-                                    setData("status", v)
+                                onValueChange={(v) =>
+                                    setData("status", v as PaymentStatus)
                                 }
                             >
                                 <SelectTrigger className="mt-1 h-10 bg-white">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="pending">
-                                        Pending
-                                    </SelectItem>
-                                    <SelectItem value="completed">
-                                        Completed
-                                    </SelectItem>
-                                    <SelectItem value="paid">Paid</SelectItem>
-                                    <SelectItem value="failed">
-                                        Failed
-                                    </SelectItem>
-                                    <SelectItem value="refunded">
-                                        Refunded
-                                    </SelectItem>
+                                    {PAYMENT_STATUSES.map((s) => (
+                                        <SelectItem
+                                            key={s.value}
+                                            value={s.value}
+                                        >
+                                            {s.label}
+                                        </SelectItem>
+                                    ))}
                                 </SelectContent>
                             </Select>
+                            {errors.status && (
+                                <p className="mt-1 text-xs text-destructive">
+                                    {errors.status}
+                                </p>
+                            )}
                         </div>
                     </div>
                 </div>
             </Step>
 
-            {/* STEP 3 — METHOD-SPECIFIC DETAILS (DYNAMIC FROM DATABASE SETTINGS) */}
+            {/* STEP 3 — METHOD-SPECIFIC DETAILS */}
             {selectedMethod && methodSettingsKeys.length > 0 && (
                 <Step
                     number={3}
@@ -462,42 +485,45 @@ export function PaymentForm({
                             !SETTING_FIELDS[k]?.required || !!data.settings[k],
                     )}
                 >
-                    <div className="rounded-lg border bg-slate-50 border-slate-200 p-4">
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             {methodSettingsKeys.map((key) => {
                                 const meta = SETTING_FIELDS[key];
-                                const fieldError = err[`settings.${key}`]; // Laravel validation error format for arrays
+                                const fieldError =
+                                    errors[
+                                        `settings.${key}` as keyof typeof errors
+                                    ];
                                 return (
-                                    <div key={key}>
-                                        <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                            {meta.label}
-                                            {meta.required && (
-                                                <span className="ml-0.5 text-destructive">
-                                                    *
-                                                </span>
-                                            )}
-                                        </Label>
+                                    <Field
+                                        key={key}
+                                        label={
+                                            meta.label +
+                                            (meta.required ? " *" : "")
+                                        }
+                                        error={fieldError}
+                                    >
                                         <Input
                                             type={meta.type ?? "text"}
-                                            value={data.settings[key] ?? ""}
+                                            value={String(
+                                                data.settings[key] ?? "",
+                                            )}
                                             onChange={(e) =>
                                                 updateSetting(
                                                     key,
-                                                    e.target.value,
+                                                    meta.type === "number"
+                                                        ? Number(
+                                                              e.target.value,
+                                                          ) || 0
+                                                        : e.target.value,
                                                 )
                                             }
                                             placeholder={meta.placeholder}
                                             className={cn(
-                                                "mt-1 bg-white",
+                                                "bg-white",
                                                 meta.mono && "font-mono",
                                             )}
                                         />
-                                        {fieldError && (
-                                            <p className="mt-1 text-xs text-destructive">
-                                                {fieldError}
-                                            </p>
-                                        )}
-                                    </div>
+                                    </Field>
                                 );
                             })}
                         </div>
@@ -512,28 +538,17 @@ export function PaymentForm({
                 description="Who paid, and any internal notes for the ledger."
             >
                 <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                        <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Payer name
-                        </Label>
+                    <Field label="Payer name" error={errors.payer_name}>
                         <Input
                             value={data.payer_name ?? ""}
                             onChange={(e) =>
                                 setData("payer_name", e.target.value || null)
                             }
                             placeholder="Name on the payment"
-                            className="mt-1 bg-white"
+                            className="bg-white"
                         />
-                        {err.payer_name && (
-                            <p className="mt-1 text-xs text-destructive">
-                                {err.payer_name}
-                            </p>
-                        )}
-                    </div>
-                    <div>
-                        <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Payer phone
-                        </Label>
+                    </Field>
+                    <Field label="Payer phone" error={errors.payer_phone}>
                         <Input
                             type="tel"
                             value={data.payer_phone ?? ""}
@@ -541,14 +556,9 @@ export function PaymentForm({
                                 setData("payer_phone", e.target.value || null)
                             }
                             placeholder="+254 7XX XXX XXX"
-                            className="mt-1 bg-white"
+                            className="bg-white"
                         />
-                        {err.payer_phone && (
-                            <p className="mt-1 text-xs text-destructive">
-                                {err.payer_phone}
-                            </p>
-                        )}
-                    </div>
+                    </Field>
                     <div className="sm:col-span-2">
                         <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                             Notes
@@ -562,9 +572,9 @@ export function PaymentForm({
                             placeholder="Internal notes — reconciliation reference, follow-up, etc."
                             className="mt-1 resize-none bg-white"
                         />
-                        {err.notes && (
+                        {errors.notes && (
                             <p className="mt-1 text-xs text-destructive">
-                                {err.notes}
+                                {errors.notes}
                             </p>
                         )}
                     </div>
@@ -644,7 +654,7 @@ export function PaymentForm({
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                   Sub-components                           */
+/*                                Sub-component                               */
 /* -------------------------------------------------------------------------- */
 
 function Step({
@@ -668,7 +678,7 @@ function Step({
                         "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold shadow-sm",
                         done
                             ? "bg-emerald-600 text-white"
-                            : "bg-muted text-muted-foreground border",
+                            : "border bg-muted text-muted-foreground",
                     )}
                 >
                     {done ? <CheckCircle2 className="h-4 w-4" /> : number}
@@ -682,7 +692,7 @@ function Step({
                     </p>
                 </div>
             </div>
-            <div className="pl-10 border-l-2 border-muted ml-3.5 pb-2">
+            <div className="ml-3.5 border-l-2 border-muted pb-2 pl-10">
                 {children}
             </div>
         </div>

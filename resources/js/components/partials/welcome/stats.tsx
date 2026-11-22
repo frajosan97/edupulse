@@ -5,9 +5,7 @@ import { useAppData } from "@/hooks/use-app-data";
 import Counter from "../../shared/counter";
 
 export default function Stats() {
-    const { statsData, themes } = useAppData();
-
-    const primary = themes.primary_color || "#0070c0";
+    const { statsData } = useAppData();
 
     const cardRef = useRef<HTMLDivElement>(null);
     const [half, setHalf] = useState(110);
@@ -17,7 +15,9 @@ export default function Stats() {
         const el = cardRef.current;
         if (!el) return;
 
-        const measure = () => setHalf(Math.round(el.offsetHeight / 2));
+        const measure = () => {
+            setHalf(Math.round(el.offsetHeight / 2));
+        };
 
         measure();
 
@@ -30,10 +30,7 @@ export default function Stats() {
     if (!statsData.length) return null;
 
     return (
-        <section
-            id="stats"
-            className="relative flow-root bg-slate-50 pb-4 dark:bg-slate-900"
-        >
+        <section id="stats" className="relative flow-root bg-muted/50 pb-4">
             <div
                 className={`${shell} relative z-10`}
                 style={{ marginTop: -half }}
@@ -47,13 +44,9 @@ export default function Stats() {
                         duration: 0.6,
                         ease: [0.22, 1, 0.36, 1],
                     }}
-                    className="rounded-3xl bg-white p-6 sm:p-10 dark:bg-slate-800"
-                    style={{
-                        boxShadow: "0 20px 50px rgba(11,111,184,0.18)",
-                        backgroundImage: `radial-gradient(circle, ${primary}12 1.5px, transparent 2px)`,
-                        backgroundSize: "14px 14px",
-                    }}
+                    className="rounded-3xl border border-border bg-card p-6 shadow-xl shadow-foreground/5 sm:p-10"
                 >
+                    {/* Statistics */}
                     <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
                         {statsData.map(({ title, to, suffix, icon }, i) => (
                             <motion.li
@@ -66,23 +59,19 @@ export default function Stats() {
                                     duration: 0.5,
                                 }}
                                 whileHover={{ y: -4 }}
-                                className="flex items-center gap-4 rounded-2xl border-t-4 bg-white px-5 py-10 shadow-md shadow-slate-200/80 sm:px-6 dark:bg-slate-900 dark:shadow-none"
-                                style={{ borderTopColor: primary }}
+                                className="flex items-center gap-4 rounded-2xl border-t-4 border-t-primary bg-background px-5 py-10 shadow-md shadow-foreground/5 transition-colors sm:px-6"
                             >
-                                <span
-                                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white"
-                                    style={{
-                                        backgroundImage: `linear-gradient(to bottom right, ${primary}, ${primary})`,
-                                    }}
-                                >
-                                    <i className={`${icon} text-xl`} />
+                                {/* Icon */}
+                                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                                    <i
+                                        className={`${icon} text-xl`}
+                                        aria-hidden="true"
+                                    />
                                 </span>
 
-                                <div>
-                                    <div
-                                        className="text-2xl font-extrabold leading-none sm:text-3xl dark:text-sky-300"
-                                        style={{ color: primary }}
-                                    >
+                                {/* Statistic */}
+                                <div className="min-w-0">
+                                    <div className="text-2xl leading-none font-extrabold text-primary sm:text-3xl">
                                         <Counter
                                             to={
                                                 typeof to === "number"
@@ -93,7 +82,7 @@ export default function Stats() {
                                         />
                                     </div>
 
-                                    <div className="mt-1.5 text-sm font-semibold text-slate-500 dark:text-slate-300">
+                                    <div className="mt-1.5 text-sm font-semibold text-muted-foreground">
                                         {title}
                                     </div>
                                 </div>

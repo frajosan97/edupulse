@@ -16,8 +16,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,15 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+
+// Wayfinder-generated route helpers
+import {
+    index as modulesIndex,
+    create as modulesCreate,
+    show as modulesShow,
+    edit as modulesEdit,
+    destroy as modulesDestroy,
+} from "@/routes/modules";
 
 import type { PaginatedData, Module } from "@/types";
 
@@ -63,12 +72,6 @@ interface Props {
 /* Module icon                                                         */
 /* ------------------------------------------------------------------ */
 
-/**
- * Renders the module's Bootstrap icon from the `icon` column.
- * Falls back to a generic Layers icon if the value is empty.
- * The row's accessible name comes from the adjacent name cell,
- * so the icon is always aria-hidden.
- */
 function ModuleIcon({ icon }: { icon: string | null }) {
     if (!icon) {
         return (
@@ -81,7 +84,6 @@ function ModuleIcon({ icon }: { icon: string | null }) {
         );
     }
 
-    // Accept either "bi-alarm" or "alarm" and normalise to the bi-* class.
     const biClass = icon.startsWith("bi-") ? icon : `bi-${icon}`;
 
     return (
@@ -117,7 +119,7 @@ export default function ModuleIndex({ modules, filters }: Props) {
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("modules.destroy", target.id), {
+        router.delete(modulesDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to delete module."),
@@ -126,8 +128,6 @@ export default function ModuleIndex({ modules, filters }: Props) {
     };
 
     const toggleFeatured = () => {
-        // Explicit param builder: avoids `as any`, omits empty filters,
-        // preserves sort/search/status if present.
         const params: Record<string, string | boolean> = {
             featured: !filters.featured,
         };
@@ -136,7 +136,7 @@ export default function ModuleIndex({ modules, filters }: Props) {
         if (filters.sort) params.sort = filters.sort;
         if (filters.dir) params.dir = filters.dir;
 
-        router.get(route("modules.index"), params, {
+        router.get(modulesIndex({ query: params }).url, undefined, {
             preserveScroll: true,
             preserveState: true,
             replace: true,
@@ -264,7 +264,7 @@ export default function ModuleIndex({ modules, filters }: Props) {
                     }
                     actions={
                         <Button asChild>
-                            <Link href={route("modules.create")}>
+                            <Link href={modulesCreate().url}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Create Module
                             </Link>
@@ -276,9 +276,10 @@ export default function ModuleIndex({ modules, filters }: Props) {
                     paginator={modules}
                     filters={filters}
                     columns={columns}
-                    routeName="modules.index"
+                    routeAction={modulesIndex}
                     rowKey={(m) => m.id}
                     searchPlaceholder="Search by name or code…"
+                    emptyIcon={Layers}
                     emptyTitle="No modules found"
                     emptyDescription={
                         filters.search || filters.status || filters.featured
@@ -287,7 +288,7 @@ export default function ModuleIndex({ modules, filters }: Props) {
                     }
                     emptyAction={
                         <Button asChild size="sm">
-                            <Link href={route("modules.create")}>
+                            <Link href={modulesCreate().url}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Create Module
                             </Link>
@@ -318,7 +319,7 @@ export default function ModuleIndex({ modules, filters }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("modules.show", m.id)}
+                                    href={modulesShow(m.id).url}
                                     aria-label={`View ${m.name}`}
                                 >
                                     <Eye className="h-4 w-4" />
@@ -331,7 +332,7 @@ export default function ModuleIndex({ modules, filters }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("modules.edit", m.id)}
+                                    href={modulesEdit(m.id).url}
                                     aria-label={`Edit ${m.name}`}
                                 >
                                     <Pencil className="h-4 w-4" />

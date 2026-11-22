@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
+import { Field } from "@/components/input-form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,6 +33,13 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+
+// Wayfinder-generated route helpers
+import {
+    index as modulesIndex,
+    store as modulesStore,
+    update as modulesUpdate,
+} from "@/routes/modules";
 
 import type { Module } from "@/types";
 
@@ -83,18 +91,10 @@ const TABS = [
 /*                                  Helpers                                   */
 /* -------------------------------------------------------------------------- */
 
-function FieldError({ message }: { message?: string }) {
-    if (!message) return null;
-    return (
-        <p className="mt-1.5 text-xs font-medium text-destructive">{message}</p>
-    );
-}
-
 function FieldHint({ children }: { children: React.ReactNode }) {
     return <p className="mt-1.5 text-xs text-muted-foreground">{children}</p>;
 }
 
-// Maps validation errors to the correct tab
 function tabForError(field: string): TabKey | null {
     if (
         ["name", "code", "icon", "description", "order_number"].includes(field)
@@ -191,11 +191,11 @@ export function ModuleForm({
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
         if (isEdit && module) {
-            put(route("modules.update", { module: module.id }), {
+            put(modulesUpdate(module.id).url, {
                 preserveScroll: true,
             });
         } else {
-            post(route("modules.store"), {
+            post(modulesStore().url, {
                 preserveScroll: true,
                 onSuccess: () => reset(),
             });
@@ -231,7 +231,6 @@ export function ModuleForm({
             <Head title={isEdit ? `Edit ${module!.name}` : "Create Module"} />
 
             <div className="mx-auto w-full max-w-5xl space-y-5 p-4 md:p-6">
-                {/* Reusable PageHeader */}
                 <PageHeader
                     title={isEdit ? "Edit Module" : "Create Module"}
                     icon={
@@ -252,11 +251,10 @@ export function ModuleForm({
                                 : "Add a new module to your catalogue."}
                         </p>
                     }
-                    backHref={route("modules.index")}
+                    backHref={modulesIndex().url}
                 />
 
                 <form onSubmit={submit} className="space-y-4">
-                    {/* error banner */}
                     {Object.keys(errors).length > 0 && (
                         <div
                             role="alert"
@@ -288,9 +286,7 @@ export function ModuleForm({
                         </div>
                     )}
 
-                    {/* Unified Tab Card */}
                     <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                        {/* Tab bar */}
                         <div className="flex w-full flex-wrap items-center border-b px-3 pt-1">
                             {TABS.map((t) => {
                                 const Icon = t.icon;
@@ -336,7 +332,6 @@ export function ModuleForm({
                             })}
                         </div>
 
-                        {/* Tab content */}
                         <div className="p-5">
                             <AnimatePresence mode="wait">
                                 <motion.div
@@ -349,89 +344,87 @@ export function ModuleForm({
                                         ease: easeOut,
                                     }}
                                 >
-                                    {/* IDENTITY TAB */}
                                     {tab === "identity" && (
                                         <div className="grid gap-4 sm:grid-cols-2">
                                             <div className="sm:col-span-2">
-                                                <Label htmlFor="name">
-                                                    Name
-                                                </Label>
-                                                <Input
-                                                    id="name"
-                                                    value={data.name}
-                                                    onChange={(e) =>
-                                                        setData(
-                                                            "name",
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    placeholder="e.g. Student Analytics"
-                                                    className="mt-1.5"
-                                                />
-                                                <FieldError
-                                                    message={errors.name}
-                                                />
+                                                <Field
+                                                    label="Name"
+                                                    error={errors.name}
+                                                >
+                                                    <Input
+                                                        id="name"
+                                                        value={data.name}
+                                                        onChange={(e) =>
+                                                            setData(
+                                                                "name",
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        placeholder="e.g. Student Analytics"
+                                                    />
+                                                </Field>
                                             </div>
 
                                             <div>
-                                                <Label htmlFor="code">
-                                                    Code
-                                                </Label>
-                                                <Input
-                                                    id="code"
-                                                    value={data.code}
-                                                    onChange={(e) =>
-                                                        setData(
-                                                            "code",
-                                                            e.target.value.toUpperCase(),
-                                                        )
-                                                    }
-                                                    placeholder="e.g. ANALYTICS"
-                                                    className="mt-1.5 font-mono"
-                                                />
+                                                <Field
+                                                    label="Code"
+                                                    error={errors.code}
+                                                >
+                                                    <Input
+                                                        id="code"
+                                                        value={data.code}
+                                                        onChange={(e) =>
+                                                            setData(
+                                                                "code",
+                                                                e.target.value.toUpperCase(),
+                                                            )
+                                                        }
+                                                        placeholder="e.g. ANALYTICS"
+                                                        className="font-mono"
+                                                    />
+                                                </Field>
                                                 <FieldHint>
                                                     Unique identifier,
                                                     uppercase, no spaces.
                                                 </FieldHint>
-                                                <FieldError
-                                                    message={errors.code}
-                                                />
                                             </div>
 
                                             <div>
-                                                <Label htmlFor="order_number">
-                                                    Order
-                                                </Label>
-                                                <Input
-                                                    id="order_number"
-                                                    type="number"
-                                                    min={1}
-                                                    value={data.order_number}
-                                                    onChange={(e) =>
-                                                        setData(
-                                                            "order_number",
-                                                            parseInt(
-                                                                e.target.value,
-                                                            ) || 1,
-                                                        )
-                                                    }
-                                                    className="mt-1.5"
-                                                />
+                                                <Field
+                                                    label="Order"
+                                                    error={errors.order_number}
+                                                >
+                                                    <Input
+                                                        id="order_number"
+                                                        type="number"
+                                                        min={1}
+                                                        value={
+                                                            data.order_number
+                                                        }
+                                                        onChange={(e) =>
+                                                            setData(
+                                                                "order_number",
+                                                                parseInt(
+                                                                    e.target
+                                                                        .value,
+                                                                ) || 1,
+                                                            )
+                                                        }
+                                                    />
+                                                </Field>
                                                 <FieldHint>
                                                     Lower numbers appear first.
                                                 </FieldHint>
-                                                <FieldError
-                                                    message={
-                                                        errors.order_number
-                                                    }
-                                                />
                                             </div>
 
                                             <div className="sm:col-span-2">
-                                                <Label htmlFor="icon">
+                                                <Label
+                                                    htmlFor="icon"
+                                                    className="text-[11px] font-semibold text-muted-foreground"
+                                                >
                                                     Icon
                                                 </Label>
-                                                <div className="mt-1.5 flex items-center gap-2">
+                                                <div className="mt-1 flex items-center gap-2">
                                                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-muted text-foreground">
                                                         <i
                                                             className={cn(
@@ -455,6 +448,11 @@ export function ModuleForm({
                                                         className="font-mono"
                                                     />
                                                 </div>
+                                                {errors.icon && (
+                                                    <p className="mt-1 text-xs font-medium text-destructive">
+                                                        {errors.icon}
+                                                    </p>
+                                                )}
                                                 <FieldHint>
                                                     Bootstrap Icon class — e.g.{" "}
                                                     <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
@@ -475,249 +473,250 @@ export function ModuleForm({
                                                     </a>
                                                     .
                                                 </FieldHint>
-                                                <FieldError
-                                                    message={errors.icon}
-                                                />
                                             </div>
 
                                             <div className="sm:col-span-2">
-                                                <Label htmlFor="description">
-                                                    Description
-                                                </Label>
-                                                <Textarea
-                                                    id="description"
-                                                    value={data.description}
-                                                    onChange={(e) =>
-                                                        setData(
-                                                            "description",
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    rows={3}
-                                                    placeholder="Briefly describe what this module offers."
-                                                    className="mt-1.5 resize-none"
-                                                />
-                                                <FieldError
-                                                    message={errors.description}
-                                                />
+                                                <Field
+                                                    label="Description"
+                                                    error={errors.description}
+                                                >
+                                                    <Textarea
+                                                        id="description"
+                                                        value={data.description}
+                                                        onChange={(e) =>
+                                                            setData(
+                                                                "description",
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        rows={3}
+                                                        placeholder="Briefly describe what this module offers."
+                                                        className="resize-none"
+                                                    />
+                                                </Field>
                                             </div>
                                         </div>
                                     )}
 
-                                    {/* PRICING TAB */}
                                     {tab === "pricing" && (
                                         <div className="space-y-4">
                                             <div className="grid gap-4 sm:grid-cols-2">
                                                 <div>
-                                                    <Label htmlFor="base_price">
-                                                        Base price
-                                                    </Label>
-                                                    <div className="relative mt-1.5">
-                                                        <CircleDollarSign className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                                        <Input
-                                                            id="base_price"
-                                                            type="number"
-                                                            step="0.01"
-                                                            min={0}
-                                                            value={
-                                                                data.base_price
-                                                            }
-                                                            onChange={(e) =>
-                                                                setData(
-                                                                    "base_price",
-                                                                    parseFloat(
-                                                                        e.target
-                                                                            .value,
-                                                                    ) || 0,
-                                                                )
-                                                            }
-                                                            className="pl-9"
-                                                        />
-                                                    </div>
+                                                    <Field
+                                                        label="Base price"
+                                                        error={
+                                                            errors.base_price
+                                                        }
+                                                    >
+                                                        <div className="relative">
+                                                            <CircleDollarSign className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                                            <Input
+                                                                id="base_price"
+                                                                type="number"
+                                                                step="0.01"
+                                                                min={0}
+                                                                value={
+                                                                    data.base_price
+                                                                }
+                                                                onChange={(e) =>
+                                                                    setData(
+                                                                        "base_price",
+                                                                        parseFloat(
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                        ) || 0,
+                                                                    )
+                                                                }
+                                                                className="pl-9"
+                                                            />
+                                                        </div>
+                                                    </Field>
                                                     <FieldHint>
                                                         Charged per billing
                                                         period.
                                                     </FieldHint>
-                                                    <FieldError
-                                                        message={
-                                                            errors.base_price
-                                                        }
-                                                    />
                                                 </div>
 
                                                 <div>
-                                                    <Label htmlFor="per_student_price">
-                                                        Per student price
-                                                    </Label>
-                                                    <div className="relative mt-1.5">
-                                                        <Sparkles className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                                        <Input
-                                                            id="per_student_price"
-                                                            type="number"
-                                                            step="0.01"
-                                                            min={0}
-                                                            value={
-                                                                data.per_student_price
-                                                            }
-                                                            onChange={(e) =>
-                                                                setData(
-                                                                    "per_student_price",
-                                                                    parseFloat(
-                                                                        e.target
-                                                                            .value,
-                                                                    ) || 0,
-                                                                )
-                                                            }
-                                                            className="pl-9"
-                                                        />
-                                                    </div>
+                                                    <Field
+                                                        label="Per student price"
+                                                        error={
+                                                            errors.per_student_price
+                                                        }
+                                                    >
+                                                        <div className="relative">
+                                                            <Sparkles className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                                            <Input
+                                                                id="per_student_price"
+                                                                type="number"
+                                                                step="0.01"
+                                                                min={0}
+                                                                value={
+                                                                    data.per_student_price
+                                                                }
+                                                                onChange={(e) =>
+                                                                    setData(
+                                                                        "per_student_price",
+                                                                        parseFloat(
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                        ) || 0,
+                                                                    )
+                                                                }
+                                                                className="pl-9"
+                                                            />
+                                                        </div>
+                                                    </Field>
                                                     <FieldHint>
                                                         Added for each student
                                                         above the included
                                                         limit.
                                                     </FieldHint>
-                                                    <FieldError
-                                                        message={
-                                                            errors.per_student_price
-                                                        }
-                                                    />
                                                 </div>
 
                                                 <div>
-                                                    <Label htmlFor="included_students">
-                                                        Included students
-                                                    </Label>
-                                                    <div className="relative mt-1.5">
-                                                        <Users className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                                        <Input
-                                                            id="included_students"
-                                                            type="number"
-                                                            min={0}
-                                                            value={
-                                                                data.included_students
-                                                            }
-                                                            onChange={(e) =>
-                                                                setData(
-                                                                    "included_students",
-                                                                    parseInt(
-                                                                        e.target
-                                                                            .value,
-                                                                    ) || 0,
-                                                                )
-                                                            }
-                                                            className="pl-9"
-                                                        />
-                                                    </div>
+                                                    <Field
+                                                        label="Included students"
+                                                        error={
+                                                            errors.included_students
+                                                        }
+                                                    >
+                                                        <div className="relative">
+                                                            <Users className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                                            <Input
+                                                                id="included_students"
+                                                                type="number"
+                                                                min={0}
+                                                                value={
+                                                                    data.included_students
+                                                                }
+                                                                onChange={(e) =>
+                                                                    setData(
+                                                                        "included_students",
+                                                                        parseInt(
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                        ) || 0,
+                                                                    )
+                                                                }
+                                                                className="pl-9"
+                                                            />
+                                                        </div>
+                                                    </Field>
                                                     <FieldHint>
                                                         Students covered by the
                                                         base price.
                                                     </FieldHint>
-                                                    <FieldError
-                                                        message={
-                                                            errors.included_students
-                                                        }
-                                                    />
                                                 </div>
 
                                                 <div>
-                                                    <Label htmlFor="period">
-                                                        Billing period
-                                                    </Label>
-                                                    <Select
-                                                        value={data.period}
-                                                        onValueChange={(v) =>
-                                                            setData("period", v)
-                                                        }
+                                                    <Field
+                                                        label="Billing period"
+                                                        error={errors.period}
                                                     >
-                                                        <SelectTrigger className="mt-1.5">
-                                                            <Repeat className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                                                            <SelectValue />
-                                                        </SelectTrigger>
-                                                        <SelectContent>
-                                                            {periods.map(
-                                                                (p) => (
-                                                                    <SelectItem
-                                                                        key={p}
-                                                                        value={
-                                                                            p
-                                                                        }
-                                                                        className="capitalize"
-                                                                    >
-                                                                        {p}
-                                                                    </SelectItem>
-                                                                ),
-                                                            )}
-                                                        </SelectContent>
-                                                    </Select>
-                                                    <FieldError
-                                                        message={errors.period}
-                                                    />
-                                                </div>
-
-                                                <div>
-                                                    <Label htmlFor="min_bill_amount">
-                                                        Min bill
-                                                    </Label>
-                                                    <div className="relative mt-1.5">
-                                                        <CircleDollarSign className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                                        <Input
-                                                            id="min_bill_amount"
-                                                            type="number"
-                                                            step="0.01"
-                                                            min={0}
-                                                            value={
-                                                                data.min_bill_amount
-                                                            }
-                                                            onChange={(e) =>
+                                                        <Select
+                                                            value={data.period}
+                                                            onValueChange={(
+                                                                v,
+                                                            ) =>
                                                                 setData(
-                                                                    "min_bill_amount",
-                                                                    parseFloat(
-                                                                        e.target
-                                                                            .value,
-                                                                    ) || 0,
+                                                                    "period",
+                                                                    v,
                                                                 )
                                                             }
-                                                            className="pl-9"
-                                                        />
-                                                    </div>
-                                                    <FieldError
-                                                        message={
+                                                        >
+                                                            <SelectTrigger>
+                                                                <Repeat className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+                                                                <SelectValue />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                {periods.map(
+                                                                    (p) => (
+                                                                        <SelectItem
+                                                                            key={
+                                                                                p
+                                                                            }
+                                                                            value={
+                                                                                p
+                                                                            }
+                                                                            className="capitalize"
+                                                                        >
+                                                                            {p}
+                                                                        </SelectItem>
+                                                                    ),
+                                                                )}
+                                                            </SelectContent>
+                                                        </Select>
+                                                    </Field>
+                                                </div>
+
+                                                <div>
+                                                    <Field
+                                                        label="Min bill"
+                                                        error={
                                                             errors.min_bill_amount
                                                         }
-                                                    />
+                                                    >
+                                                        <div className="relative">
+                                                            <CircleDollarSign className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                                            <Input
+                                                                id="min_bill_amount"
+                                                                type="number"
+                                                                step="0.01"
+                                                                min={0}
+                                                                value={
+                                                                    data.min_bill_amount
+                                                                }
+                                                                onChange={(e) =>
+                                                                    setData(
+                                                                        "min_bill_amount",
+                                                                        parseFloat(
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                        ) || 0,
+                                                                    )
+                                                                }
+                                                                className="pl-9"
+                                                            />
+                                                        </div>
+                                                    </Field>
                                                 </div>
 
                                                 <div>
-                                                    <Label htmlFor="max_bill_amount">
-                                                        Max bill
-                                                    </Label>
-                                                    <div className="relative mt-1.5">
-                                                        <CircleDollarSign className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                                        <Input
-                                                            id="max_bill_amount"
-                                                            type="number"
-                                                            step="0.01"
-                                                            min={0}
-                                                            value={
-                                                                data.max_bill_amount
-                                                            }
-                                                            onChange={(e) =>
-                                                                setData(
-                                                                    "max_bill_amount",
-                                                                    parseFloat(
-                                                                        e.target
-                                                                            .value,
-                                                                    ) || 0,
-                                                                )
-                                                            }
-                                                            className="pl-9"
-                                                        />
-                                                    </div>
-                                                    <FieldError
-                                                        message={
+                                                    <Field
+                                                        label="Max bill"
+                                                        error={
                                                             errors.max_bill_amount
                                                         }
-                                                    />
+                                                    >
+                                                        <div className="relative">
+                                                            <CircleDollarSign className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                                            <Input
+                                                                id="max_bill_amount"
+                                                                type="number"
+                                                                step="0.01"
+                                                                min={0}
+                                                                value={
+                                                                    data.max_bill_amount
+                                                                }
+                                                                onChange={(e) =>
+                                                                    setData(
+                                                                        "max_bill_amount",
+                                                                        parseFloat(
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                        ) || 0,
+                                                                    )
+                                                                }
+                                                                className="pl-9"
+                                                            />
+                                                        </div>
+                                                    </Field>
                                                 </div>
                                             </div>
 
@@ -738,7 +737,6 @@ export function ModuleForm({
                                         </div>
                                     )}
 
-                                    {/* FEATURES TAB */}
                                     {tab === "features" && (
                                         <div className="space-y-3">
                                             {data.features.length === 0 && (
@@ -791,9 +789,9 @@ export function ModuleForm({
                                             ))}
 
                                             {errors.features && (
-                                                <FieldError
-                                                    message={errors.features}
-                                                />
+                                                <p className="text-xs font-medium text-destructive">
+                                                    {errors.features}
+                                                </p>
                                             )}
 
                                             <Button
@@ -809,7 +807,6 @@ export function ModuleForm({
                                         </div>
                                     )}
 
-                                    {/* VISIBILITY TAB */}
                                     {tab === "visibility" && (
                                         <div className="grid gap-3 sm:grid-cols-2">
                                             <ToggleRow
@@ -837,7 +834,6 @@ export function ModuleForm({
                         </div>
                     </div>
 
-                    {/* Footer actions */}
                     <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:justify-end">
                         <Button
                             type="button"

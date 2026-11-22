@@ -88,7 +88,7 @@ class ResultReportingService
 
     /*
     |--------------------------------------------------------------------------
-    | 2. Merit List (paginated + full) — with correctly scoped filters
+    | 2. Merit List (paginated + full)
     |--------------------------------------------------------------------------
     */
 
@@ -108,7 +108,10 @@ class ResultReportingService
             ->with([
                 'student:id,user_id,admission_number,pathway_id',
                 'student.user:id,name,first_name,last_name,gender,email',
-                'classStream:id,name',
+                'classStream:id,class_id,stream_id',
+                'classStream.stream:id,name',
+                'resultSubjects' => fn($q) => $q->orderBy('subject_id'),
+                'resultSubjects.subject:id,name,code,short_name',
             ])
             ->where('exam_id', $examClass->exam_id)
             ->where('exam_class_id', $examClass->id)
@@ -118,7 +121,6 @@ class ResultReportingService
                 fn($q) => $q->where('pathway_id', $pathway->id)
             ))
             ->when($search !== '', function ($q) use ($search) {
-                // Closure-wrapped so it can never escape the exam/class scope.
                 $q->where(function ($q) use ($search) {
                     $q->whereHas('student.user', fn($u) => $u->where('name', 'like', "%{$search}%"))
                         ->orWhereHas('student', fn($s) => $s->where('admission_number', 'like', "%{$search}%"));
@@ -138,6 +140,10 @@ class ResultReportingService
         return $query->paginate($perPage)->withQueryString()
             ->through(function (Result $r): Result {
                 $r->setAttribute('student_name', $this->studentName($r->student));
+                $r->setAttribute('admission_number', $r->student?->admission_number);
+                $r->setAttribute('result_subjects', $this->meritSubjectRows($r));
+                $r->unsetRelation('resultSubjects');
+
                 return $r;
             });
     }
@@ -153,7 +159,8 @@ class ResultReportingService
             ->with([
                 'student:id,user_id,admission_number,pathway_id',
                 'student.user:id,name,first_name,last_name,gender',
-                'classStream:id,name',
+                'classStream:id,class_id,stream_id',
+                'classStream.stream:id,name',
                 'resultSubjects.subject:id,name,code',
             ])
             ->where('exam_id', $examClass->exam_id)
@@ -169,6 +176,8 @@ class ResultReportingService
         }
         $query->orderBy('id');
 
+        // Consumed by subjectDistribution()/genderDistribution() etc. which
+        // read the Eloquent relation directly — leave relation intact.
         return $query->get();
     }
 
@@ -184,7 +193,8 @@ class ResultReportingService
             'exam:id,name,code,term_id,is_active,start_date',
             'examClass:id,exam_id,class_id,class_stream_id,level',
             'class:id,name,is_cbc',
-            'classStream:id,name',
+            'classStream:id,class_id,stream_id',
+            'classStream.stream:id,name',
             'student:id,user_id,admission_number,pathway_id',
             'student.user:id,name,first_name,last_name,gender,email',
             'resultSubjects' => fn($q) => $q->with('subject:id,name,code')->orderBy('subject_id'),
@@ -209,7 +219,7 @@ class ResultReportingService
                 'has_previous' => false,
                 'previous_exam' => null,
                 'previous_mean_marks' => null,
-                'current_mean_marks' => $this->round((float) $current->mean_marks),
+                'current_mean_marks' => $this->roundScore($current->mean_marks),
                 'delta_marks' => null,
                 'delta_points' => null,
                 'delta_grade' => null,
@@ -222,10 +232,10 @@ class ResultReportingService
                 'id' => $previous->exam_id,
                 'name' => $previous->exam?->name,
             ],
-            'previous_mean_marks' => $this->round((float) $previous->mean_marks),
-            'current_mean_marks' => $this->round((float) $current->mean_marks),
-            'delta_marks' => $this->round((float) $current->mean_marks - (float) $previous->mean_marks),
-            'delta_points' => $this->round((float) $current->mean_points - (float) $previous->mean_points),
+            'previous_mean_marks' => $this->roundScore($previous->mean_marks),
+            'current_mean_marks' => $this->roundScore($current->mean_marks),
+            'delta_marks' => $this->roundScore((float) $current->mean_marks - (float) $previous->mean_marks),
+            'delta_points' => $this->roundScore((float) $current->mean_points - (float) $previous->mean_points),
             'delta_grade' => $this->gradeDelta($previous->mean_grade, $current->mean_grade),
         ];
     }
@@ -272,9 +282,9 @@ class ResultReportingService
                 'subject_name' => $row->subject_name,
                 'subject_code' => $row->subject_code ?? self::DEFAULT_GRADE,
                 'total_students' => $totalStudents,
-                'mean_marks' => $this->round((float) $row->mean_marks),
+                'mean_marks' => $this->roundScore($row->mean_marks),
                 'total_points' => $this->round((float) $row->total_points),
-                'mean_points' => $this->round($meanPoints),
+                'mean_points' => $this->roundScore($meanPoints),
                 'mean_grade' => $grade->name ?? self::DEFAULT_GRADE,
                 'class_comment' => $grade->remark ?? self::DEFAULT_GRADE,
                 'pass_count' => (int) $row->pass_count,
@@ -303,7 +313,7 @@ class ResultReportingService
 
         return [
             'overall' => $this->overallDistribution($meritList, $gradeScales, $class, $classStream, $pathway),
-            'subjects' => $this->subjectDistribution($meritList, $gradeScales, $class),
+            'subjects' => $this->subjectDistributionByScope($meritList, $gradeScales, $class, $classStream, $pathway),
             'gender' => $this->genderDistribution($meritList, $gradeScales, $class),
             'streams' => (!$classStream && !$pathway && $class)
                 ? $this->streamDistribution($meritList, $gradeScales, $class)
@@ -341,10 +351,10 @@ class ResultReportingService
             'has_previous' => true,
             'current' => $current,
             'previous' => $prevSummary,
-            'improvement_index' => $this->round(
+            'improvement_index' => $this->roundScore(
                 (float) $current['mean_marks'] - (float) $prevSummary['mean_marks']
             ),
-            'deviation' => $this->round(
+            'deviation' => $this->roundScore(
                 (float) $current['mean_points'] - (float) $prevSummary['mean_points']
             ),
         ];
@@ -361,7 +371,7 @@ class ResultReportingService
         return Result::query()
             ->with([
                 'student:id,user_id,admission_number',
-                'student.user:id,name,first_name,last_name',
+                'student.user:id,name,first_name,last_name,gender',
             ])
             ->where('exam_id', $examClass->exam_id)
             ->where('exam_class_id', $examClass->id)
@@ -392,8 +402,54 @@ class ResultReportingService
         ];
     }
 
+    /**
+     * Subject grade distribution grouped by scope (class / stream / pathway).
+     */
+    protected function subjectDistributionByScope(
+        Collection $meritList,
+        array $gradeScales,
+        ?Classes $class,
+        ?ClassStream $classStream,
+        ?Pathway $pathway
+    ): array {
+        $groupName = $this->groupName($class, $classStream, $pathway) ?? 'class';
+
+        $out = [
+            $groupName => $this->subjectDistribution($meritList, $gradeScales, $class),
+        ];
+
+        if (!$classStream && !$pathway && $class) {
+            foreach ($class->classStreams()->with('stream')->get() as $stream) {
+                $subset = $meritList->where('class_stream_id', $stream->id);
+                if ($subset->isEmpty()) {
+                    continue;
+                }
+
+                $name = $stream->stream?->name ?? ('Stream ' . $stream->id);
+                $out[$name] = $this->subjectDistribution($subset->values(), $gradeScales, $class);
+            }
+        }
+
+        if ($class?->is_cbc && !$pathway) {
+            foreach (Pathway::CBC()->get() as $pw) {
+                $subset = $meritList->filter(fn($r) => ($r->student?->pathway_id) === $pw->id);
+                if ($subset->isEmpty()) {
+                    continue;
+                }
+
+                $out[$pw->code] = $this->subjectDistribution($subset->values(), $gradeScales, $class);
+            }
+        }
+
+        return $out;
+    }
+
     protected function subjectDistribution(Collection $meritList, array $gradeScales, ?Classes $class): array
     {
+        if ($meritList->isEmpty()) {
+            return [];
+        }
+
         $out = [];
 
         foreach ($meritList as $result) {
@@ -440,19 +496,22 @@ class ResultReportingService
                 ? $this->marksCalculationService->getGradeScale($meanPoints, $class, null, 'grade_point')
                 : null;
 
-            $data['mean_marks'] = $this->round($meanMarks);
-            $data['mean_points'] = $this->round($meanPoints);
+            $data['mean_marks'] = $this->roundScore($meanMarks);
+            $data['mean_points'] = $this->roundScore($meanPoints);
             $data['mean_grade'] = $grade->name ?? self::DEFAULT_GRADE;
             $data['class_comment'] = $grade->remark ?? self::DEFAULT_GRADE;
-            $data['median_marks'] = $this->median($marks);
-            $data['min_marks'] = $marks->first() ?? 0.0;
-            $data['max_marks'] = $marks->last() ?? 0.0;
-            $data['std_dev_marks'] = $this->standardDeviation($marks);
-            $data['pass_count'] = $marks->filter(fn($m) => $m >= self::PASSING_MARKS)->count();
+            $data['median_marks'] = $this->roundScore($this->median($marks));
+            $data['min_marks'] = $this->roundScore($marks->first() ?? 0.0);
+            $data['max_marks'] = $this->roundScore($marks->last() ?? 0.0);
+            $data['std_dev_marks'] = $this->roundScore($this->standardDeviation($marks));
+            $data['pass_count'] = $marks
+                ->filter(fn($m) => $this->roundScore($m) >= self::PASSING_MARKS)
+                ->count();
             $data['pass_rate'] = $this->round(($data['pass_count'] / $n) * 100);
 
             unset($data['_marks']);
         }
+        unset($data);
 
         return $out;
     }
@@ -466,8 +525,9 @@ class ResultReportingService
 
         $out = [];
         foreach ($buckets as $label => $subset) {
-            if ($subset->isEmpty())
+            if ($subset->isEmpty()) {
                 continue;
+            }
             $out[$label] = $this->buildGroupBucket($subset->values(), $gradeScales, $class);
         }
 
@@ -480,8 +540,9 @@ class ResultReportingService
 
         foreach ($class->classStreams()->with('stream')->get() as $stream) {
             $subset = $meritList->where('class_stream_id', $stream->id);
-            if ($subset->isEmpty())
+            if ($subset->isEmpty()) {
                 continue;
+            }
 
             $name = $stream->stream?->name ?? ('Stream ' . $stream->id);
             $out[$name] = $this->buildGroupBucket($subset->values(), $gradeScales, $class);
@@ -496,8 +557,9 @@ class ResultReportingService
 
         foreach (Pathway::CBC()->get() as $pathway) {
             $subset = $meritList->filter(fn($r) => ($r->student?->pathway_id) === $pathway->id);
-            if ($subset->isEmpty())
+            if ($subset->isEmpty()) {
                 continue;
+            }
 
             $out[$pathway->code] = $this->buildGroupBucket($subset->values(), $gradeScales, $class);
         }
@@ -525,7 +587,7 @@ class ResultReportingService
             $marks[] = (float) ($r->mean_marks ?? 0);
             $points[] = (float) ($r->mean_points ?? 0);
 
-            if ((float) ($r->mean_marks ?? 0) >= self::PASSING_MARKS) {
+            if ($this->roundScore($r->mean_marks ?? 0) >= self::PASSING_MARKS) {
                 $passCount++;
             }
         }
@@ -543,14 +605,14 @@ class ResultReportingService
             'distribution' => $distribution,
             'ungraded' => $ungraded,
             'total_students' => $n,
-            'mean_marks' => $n > 0 ? $this->round(array_sum($marks) / $n) : 0.0,
-            'mean_points' => $this->round($meanPoints),
+            'mean_marks' => $n > 0 ? $this->roundScore(array_sum($marks) / $n) : 0,
+            'mean_points' => $this->roundScore($meanPoints),
             'mean_grade' => $grade->name ?? self::DEFAULT_GRADE,
             'class_comment' => $grade->remark ?? self::DEFAULT_GRADE,
-            'median_marks' => $this->median($sortedMarks),
-            'min_marks' => $sortedMarks->first() ?? 0.0,
-            'max_marks' => $sortedMarks->last() ?? 0.0,
-            'std_dev_marks' => $this->standardDeviation($sortedMarks),
+            'median_marks' => $this->roundScore($this->median($sortedMarks)),
+            'min_marks' => $this->roundScore($sortedMarks->first() ?? 0.0),
+            'max_marks' => $this->roundScore($sortedMarks->last() ?? 0.0),
+            'std_dev_marks' => $this->roundScore($this->standardDeviation($sortedMarks)),
             'pass_count' => $passCount,
             'pass_rate' => $n > 0 ? $this->round(($passCount / $n) * 100) : 0.0,
         ];
@@ -558,7 +620,7 @@ class ResultReportingService
 
     /*
     |--------------------------------------------------------------------------
-    | Presentation Helpers — FIXED: name/gender come from student.user
+    | Presentation Helpers
     |--------------------------------------------------------------------------
     */
 
@@ -570,6 +632,7 @@ class ResultReportingService
                 'name' => 'Unknown',
                 'admission_number' => null,
                 'gender' => null,
+                'pathway_id' => null,
             ];
         }
 
@@ -577,7 +640,7 @@ class ResultReportingService
             'id' => $student->id,
             'name' => $this->studentName($student),
             'admission_number' => $student->admission_number,
-            'gender' => $student->user?->gender,   // ✅ from user
+            'gender' => $student->user?->gender,
             'pathway_id' => $student->pathway_id,
         ];
     }
@@ -594,7 +657,7 @@ class ResultReportingService
                 'pp_1' => $rs->pp_1,
                 'pp_2' => $rs->pp_2,
                 'pp_3' => $rs->pp_3,
-                'score' => $rs->score,
+                'score' => $this->roundScore($rs->score),
                 'score_outof' => $rs->score_outof,
                 'grade' => $rs->grade,
                 'points' => $rs->points,
@@ -606,12 +669,30 @@ class ResultReportingService
     }
 
     /**
-     * FIXED: first_name / last_name live on the User, not Student.
+     * Merit list subject rows — one per subject, scores rounded.
      */
+    protected function meritSubjectRows(Result $result): array
+    {
+        return collect($result->resultSubjects ?? [])
+            ->map(fn($rs) => [
+                'subject_id' => $rs->subject_id,
+                'subject_name' => $rs->subject?->name,
+                'subject_code' => $rs->subject?->code,
+                'short_name' => $rs->subject?->short_name,
+                'score' => $this->roundScore($rs->score),
+                'grade' => $rs->grade,
+                'points' => $rs->points,
+                'is_locked' => method_exists($rs, 'isLocked') ? $rs->isLocked() : false,
+            ])
+            ->values()
+            ->all();
+    }
+
     protected function studentName(?object $student): string
     {
-        if (!$student)
+        if (!$student) {
             return 'Unknown';
+        }
 
         $user = $student->user;
 
@@ -630,8 +711,9 @@ class ResultReportingService
 
     protected function gradeScaleNames(?Classes $class): array
     {
-        if (!$class)
+        if (!$class) {
             return [];
+        }
 
         $gradingSystem = $this->marksCalculationService->getGradingSystem(null, $class->is_cbc);
 
@@ -645,22 +727,26 @@ class ResultReportingService
 
     protected function normaliseGrade(?string $grade): ?string
     {
-        if ($grade === null)
+        if ($grade === null) {
             return null;
+        }
         $grade = trim($grade);
+
         return $grade === '' ? null : $grade;
     }
 
     protected function gradeDelta(?string $previous, ?string $current): ?string
     {
-        if ($previous === null || $current === null)
+        if ($previous === null || $current === null) {
             return null;
+        }
 
         $previous = strtoupper($previous);
         $current = strtoupper($current);
 
-        if ($previous === $current)
+        if ($previous === $current) {
             return 'same';
+        }
 
         return $current < $previous ? 'up' : 'down';
     }
@@ -668,33 +754,42 @@ class ResultReportingService
     protected function median(Collection $sorted): float
     {
         $n = $sorted->count();
-        if ($n === 0)
+        if ($n === 0) {
             return 0.0;
+        }
 
         $mid = intdiv($n, 2);
 
-        return $this->round(
-            $n % 2 === 1
+        return $n % 2 === 1
             ? (float) $sorted->get($mid)
-            : ((float) $sorted->get($mid - 1) + (float) $sorted->get($mid)) / 2
-        );
+            : ((float) $sorted->get($mid - 1) + (float) $sorted->get($mid)) / 2;
     }
 
     protected function standardDeviation(Collection $sorted): float
     {
         $n = $sorted->count();
-        if ($n < 2)
+        if ($n < 2) {
             return 0.0;
+        }
 
         $mean = (float) $sorted->avg();
         $variance = $sorted->sum(fn($v) => ((float) $v - $mean) ** 2) / ($n - 1);
 
-        return $this->round(sqrt($variance));
+        return sqrt($variance);
     }
 
     protected function round(float $value, int $precision = self::DECIMAL_PRECISION): float
     {
         return round($value, $precision);
+    }
+
+    /**
+     * Round a score to the nearest whole number (half-up).
+     * 50.09 → 50, 50.50 → 51, 50.90 → 51.
+     */
+    protected function roundScore(mixed $value): int
+    {
+        return (int) round((float) $value);
     }
 
     /*
@@ -715,8 +810,9 @@ class ResultReportingService
         $exam = $examClass->exam;
         $class = $examClass->class;
 
-        if (!$exam || !$class)
+        if (!$exam || !$class) {
             return null;
+        }
 
         $prevExam = Exam::query()
             ->where(function ($q) use ($exam) {
@@ -731,8 +827,9 @@ class ResultReportingService
             ->orderByDesc('id')
             ->first();
 
-        if (!$prevExam)
+        if (!$prevExam) {
             return null;
+        }
 
         return $prevExam->examClasses()
             ->where('class_id', $class->id)
@@ -742,10 +839,13 @@ class ResultReportingService
 
     protected function groupName(?Classes $class, ?ClassStream $classStream, ?Pathway $pathway): ?string
     {
-        if ($classStream)
+        if ($classStream) {
             return $classStream->stream?->name ?? ('Stream ' . $classStream->id);
-        if ($pathway)
+        }
+        if ($pathway) {
             return $pathway->code;
+        }
+
         return $class?->name;
     }
 }

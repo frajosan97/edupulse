@@ -9,15 +9,14 @@ import {
     Pencil,
     Plus,
     Power,
-    RotateCcw,
     Trash2,
     Users,
     Waypoints,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,12 +32,20 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+import {
+    index as curriculaIndex,
+    destroy as curriculaDestroy,
+} from "@/routes/curricula";
+
 import type { Curriculum, PaginatedData } from "@/types";
 import CurriculumFormModal from "@/components/modals/curriculum-form-modal";
 
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
 interface CurriculumFiltersFull extends DataTableFilters {
     status: "" | "1" | "0";
-    trashed: "" | "with" | "only";
 }
 
 interface Props {
@@ -48,10 +55,12 @@ interface Props {
         create: boolean;
         update: boolean;
         delete: boolean;
-        restore: boolean;
-        forceDelete: boolean;
     };
 }
+
+/* ------------------------------------------------------------------ */
+/* Presentational helpers                                              */
+/* ------------------------------------------------------------------ */
 
 function CurrAvatar({ code }: { code: string }) {
     const initial = code.trim().charAt(0).toUpperCase() || "?";
@@ -78,6 +87,10 @@ function StatusBadge({ active }: { active: boolean }) {
     );
 }
 
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
 export default function CurriculumIndex({ curricula, filters, can }: Props) {
     const { flash } = usePage<{
         flash?: { success?: string; error?: string };
@@ -85,10 +98,7 @@ export default function CurriculumIndex({ curricula, filters, can }: Props) {
 
     const [deleteTarget, setDeleteTarget] = useState<Curriculum | null>(null);
     const [deleting, setDeleting] = useState(false);
-    const [restoreTarget, setRestoreTarget] = useState<Curriculum | null>(null);
-    const [restoring, setRestoring] = useState(false);
-    const [forceTarget, setForceTarget] = useState<Curriculum | null>(null);
-    const [forcing, setForcing] = useState(false);
+
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Curriculum | null>(null);
 
@@ -111,39 +121,11 @@ export default function CurriculumIndex({ curricula, filters, can }: Props) {
         if (!deleteTarget || deleting) return;
         const target = deleteTarget;
         setDeleting(true);
-        router.delete(route("curricula.destroy", target.id), {
+        router.delete(curriculaDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to remove curriculum."),
             onFinish: () => setDeleting(false),
-        });
-    };
-
-    const confirmRestore = () => {
-        if (!restoreTarget || restoring) return;
-        const target = restoreTarget;
-        setRestoring(true);
-        router.post(
-            route("curricula.restore", target.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setRestoreTarget(null),
-                onError: () => toast.error("Failed to restore curriculum."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    };
-
-    const confirmForceDelete = () => {
-        if (!forceTarget || forcing) return;
-        const target = forceTarget;
-        setForcing(true);
-        router.delete(route("curricula.force-destroy", target.id), {
-            preserveScroll: true,
-            onSuccess: () => setForceTarget(null),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
         });
     };
 
@@ -275,12 +257,13 @@ export default function CurriculumIndex({ curricula, filters, can }: Props) {
                     paginator={curricula}
                     filters={filters}
                     columns={columns}
-                    routeName="curricula.index"
+                    routeAction={curriculaIndex}
                     rowKey={(c) => c.id}
                     searchPlaceholder="Search by name or code…"
+                    emptyIcon={BookOpen}
                     emptyTitle="No curricula found"
                     emptyDescription={
-                        filters.search || filters.status || filters.trashed
+                        filters.search || filters.status
                             ? "Try adjusting your filters."
                             : "Get started by adding your first curriculum."
                     }
@@ -294,34 +277,11 @@ export default function CurriculumIndex({ curricula, filters, can }: Props) {
                     }
                     actions={(c) => {
                         const isTrashed = !!c.deleted_at;
+
                         if (isTrashed) {
-                            return (
-                                <>
-                                    {can.restore && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                            onClick={() => setRestoreTarget(c)}
-                                            aria-label={`Restore ${c.name}`}
-                                        >
-                                            <RotateCcw className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.forceDelete && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => setForceTarget(c)}
-                                            aria-label={`Permanently delete ${c.name}`}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </>
-                            );
+                            return null;
                         }
+
                         return (
                             <>
                                 {can.update && (
@@ -358,6 +318,7 @@ export default function CurriculumIndex({ curricula, filters, can }: Props) {
                 curriculum={editing}
             />
 
+            {/* Soft delete */}
             <AlertDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => {
@@ -392,84 +353,6 @@ export default function CurriculumIndex({ curricula, filters, can }: Props) {
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog
-                open={!!restoreTarget}
-                onOpenChange={(open) => {
-                    if (!open && !restoring) setRestoreTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Restore curriculum?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{restoreTarget?.name}</strong> will be
-                            restored and visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog
-                open={!!forceTarget}
-                onOpenChange={(open) => {
-                    if (!open && !forcing) setForceTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{forceTarget?.name}</strong> and all its
-                            related records will be permanently deleted. This
-                            action cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

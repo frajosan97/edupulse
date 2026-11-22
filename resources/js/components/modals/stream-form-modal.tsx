@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
+import streams from "@/routes/streams";
 import type { Stream } from "@/types";
 
 /* ------------------------------------------------------------------ */
@@ -88,9 +89,9 @@ export default function StreamFormModal({ open, onOpenChange, stream }: Props) {
         };
 
         if (stream) {
-            put(route("streams.update", stream.id), options);
+            put(streams.update.url(stream.id), options);
         } else {
-            post(route("streams.store"), options);
+            post(streams.store.url(), options);
         }
     };
 

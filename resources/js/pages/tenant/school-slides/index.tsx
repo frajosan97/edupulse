@@ -8,14 +8,13 @@ import {
     Pencil,
     Plus,
     Power,
-    RotateCcw,
     SortAsc,
     Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,12 +30,20 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+import {
+    index as schoolSlidesIndex,
+    destroy as schoolSlidesDestroy,
+} from "@/routes/school-slides";
+
 import type { SchoolSlide, PaginatedData } from "@/types";
 import SchoolSlideFormModal from "@/components/modals/school-slide-form-modal";
 
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
 interface SchoolSlideFiltersFull extends DataTableFilters {
     status: "" | "1" | "0";
-    trashed: "" | "with" | "only";
 }
 
 interface Props {
@@ -46,10 +53,12 @@ interface Props {
         create: boolean;
         update: boolean;
         delete: boolean;
-        restore: boolean;
-        forceDelete: boolean;
     };
 }
+
+/* ------------------------------------------------------------------ */
+/* Presentational helpers                                              */
+/* ------------------------------------------------------------------ */
 
 function StatusBadge({ active }: { active: boolean }) {
     return (
@@ -67,6 +76,10 @@ function StatusBadge({ active }: { active: boolean }) {
     );
 }
 
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
 export default function SchoolSlideIndex({ slides, filters, can }: Props) {
     const { flash } = usePage<{
         flash?: { success?: string; error?: string };
@@ -74,12 +87,6 @@ export default function SchoolSlideIndex({ slides, filters, can }: Props) {
 
     const [deleteTarget, setDeleteTarget] = useState<SchoolSlide | null>(null);
     const [deleting, setDeleting] = useState(false);
-    const [restoreTarget, setRestoreTarget] = useState<SchoolSlide | null>(
-        null,
-    );
-    const [restoring, setRestoring] = useState(false);
-    const [forceTarget, setForceTarget] = useState<SchoolSlide | null>(null);
-    const [forcing, setForcing] = useState(false);
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<SchoolSlide | null>(null);
 
@@ -101,39 +108,11 @@ export default function SchoolSlideIndex({ slides, filters, can }: Props) {
         if (!deleteTarget || deleting) return;
         const target = deleteTarget;
         setDeleting(true);
-        router.delete(route("school-slides.destroy", target.id), {
+        router.delete(schoolSlidesDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to remove slide."),
             onFinish: () => setDeleting(false),
-        });
-    };
-
-    const confirmRestore = () => {
-        if (!restoreTarget || restoring) return;
-        const target = restoreTarget;
-        setRestoring(true);
-        router.post(
-            route("school-slides.restore", target.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setRestoreTarget(null),
-                onError: () => toast.error("Failed to restore slide."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    };
-
-    const confirmForceDelete = () => {
-        if (!forceTarget || forcing) return;
-        const target = forceTarget;
-        setForcing(true);
-        router.delete(route("school-slides.force-destroy", target.id), {
-            preserveScroll: true,
-            onSuccess: () => setForceTarget(null),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
         });
     };
 
@@ -148,7 +127,6 @@ export default function SchoolSlideIndex({ slides, filters, can }: Props) {
                 cell: (s) => (
                     <div className="flex min-w-0 items-center gap-3">
                         {s.image_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
                             <img
                                 src={s.image_url}
                                 alt={s.title}
@@ -258,12 +236,13 @@ export default function SchoolSlideIndex({ slides, filters, can }: Props) {
                     paginator={slides}
                     filters={filters}
                     columns={columns}
-                    routeName="school-slides.index"
+                    routeAction={schoolSlidesIndex}
                     rowKey={(s) => s.id}
                     searchPlaceholder="Search by title…"
+                    emptyIcon={ImageIcon}
                     emptyTitle="No slides found"
                     emptyDescription={
-                        filters.search || filters.status || filters.trashed
+                        filters.search || filters.status
                             ? "Try adjusting your filters."
                             : "Get started by adding your first slide."
                     }
@@ -277,34 +256,11 @@ export default function SchoolSlideIndex({ slides, filters, can }: Props) {
                     }
                     actions={(s) => {
                         const isTrashed = !!s.deleted_at;
+
                         if (isTrashed) {
-                            return (
-                                <>
-                                    {can.restore && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                            onClick={() => setRestoreTarget(s)}
-                                            aria-label={`Restore ${s.title}`}
-                                        >
-                                            <RotateCcw className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.forceDelete && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => setForceTarget(s)}
-                                            aria-label={`Permanently delete ${s.title}`}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </>
-                            );
+                            return null;
                         }
+
                         return (
                             <>
                                 {can.update && (
@@ -341,6 +297,7 @@ export default function SchoolSlideIndex({ slides, filters, can }: Props) {
                 slide={editing}
             />
 
+            {/* Soft delete */}
             <AlertDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => {
@@ -375,84 +332,6 @@ export default function SchoolSlideIndex({ slides, filters, can }: Props) {
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog
-                open={!!restoreTarget}
-                onOpenChange={(open) => {
-                    if (!open && !restoring) setRestoreTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Restore slide?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{restoreTarget?.title}</strong> will be
-                            restored and visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog
-                open={!!forceTarget}
-                onOpenChange={(open) => {
-                    if (!open && !forcing) setForceTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{forceTarget?.title}</strong> and its
-                            uploaded image will be permanently deleted. This
-                            action cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

@@ -9,15 +9,14 @@ import {
     Pencil,
     Plus,
     Power,
-    RotateCcw,
     ShieldCheck,
     Trash2,
     Users,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +38,13 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+import {
+    index as classesIndex,
+    destroy as classesDestroy,
+} from "@/routes/classes";
+import { index as streamsIndex } from "@/routes/streams";
+import { index as classStreamsIndex } from "@/routes/class-streams";
+
 import type { Classes, PaginatedData } from "@/types";
 import ClassesFormModal from "@/components/modals/classes-form-modal";
 
@@ -49,7 +55,6 @@ import ClassesFormModal from "@/components/modals/classes-form-modal";
 interface ClassesFiltersFull extends DataTableFilters {
     status: "" | "1" | "0";
     cbc: "" | "1" | "0";
-    trashed: "" | "with" | "only";
 }
 
 interface Props {
@@ -59,8 +64,6 @@ interface Props {
         create: boolean;
         update: boolean;
         delete: boolean;
-        restore: boolean;
-        forceDelete: boolean;
         viewStreams?: boolean;
         viewClassStreams?: boolean;
     };
@@ -193,12 +196,6 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
     const [deleteTarget, setDeleteTarget] = useState<Classes | null>(null);
     const [deleting, setDeleting] = useState(false);
 
-    const [restoreTarget, setRestoreTarget] = useState<Classes | null>(null);
-    const [restoring, setRestoring] = useState(false);
-
-    const [forceTarget, setForceTarget] = useState<Classes | null>(null);
-    const [forcing, setForcing] = useState(false);
-
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Classes | null>(null);
 
@@ -218,11 +215,11 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
     };
 
     const goToStreams = () => {
-        router.visit(route("streams.index"));
+        router.visit(streamsIndex().url);
     };
 
     const goToClassStreams = (cls: Classes) => {
-        router.visit(route("class-streams.index", { class_id: cls.id }));
+        router.visit(classStreamsIndex({ query: { class_id: cls.id } }).url);
     };
 
     const confirmDelete = () => {
@@ -230,41 +227,11 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("classes.destroy", target.id), {
+        router.delete(classesDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to remove class."),
             onFinish: () => setDeleting(false),
-        });
-    };
-
-    const confirmRestore = () => {
-        if (!restoreTarget || restoring) return;
-        const target = restoreTarget;
-        setRestoring(true);
-
-        router.post(
-            route("classes.restore", target.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setRestoreTarget(null),
-                onError: () => toast.error("Failed to restore class."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    };
-
-    const confirmForceDelete = () => {
-        if (!forceTarget || forcing) return;
-        const target = forceTarget;
-        setForcing(true);
-
-        router.delete(route("classes.force-destroy", target.id), {
-            preserveScroll: true,
-            onSuccess: () => setForceTarget(null),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
         });
     };
 
@@ -275,8 +242,6 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
                 label: "Class",
                 sortable: true,
                 icon: GraduationCap,
-                // Give Class more room dynamically.
-                // Table-fixed will respect this width, everything else shares the rest.
                 headerClassName: "w-[28%] whitespace-nowrap",
                 className: "min-w-0",
                 cell: (c) => (
@@ -307,7 +272,6 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
                 label: "Curriculum",
                 sortable: true,
                 icon: BookOpen,
-                // No fixed width — it will dynamically take what it needs.
                 headerClassName: "hidden whitespace-nowrap md:table-cell",
                 className: "hidden md:table-cell",
                 cell: (c) => <CbcBadge isCbc={c.is_cbc} />,
@@ -350,7 +314,6 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
                 label: "Status",
                 sortable: true,
                 icon: Power,
-                // Also give Status a small fixed width so it doesn't get squished.
                 headerClassName: "w-[10%] whitespace-nowrap",
                 cell: (c) => <StatusBadge active={c.is_active} />,
             },
@@ -403,15 +366,13 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
                     paginator={classes}
                     filters={filters}
                     columns={columns}
-                    routeName="classes.index"
+                    routeAction={classesIndex}
                     rowKey={(c) => c.id}
                     searchPlaceholder="Search by class name…"
+                    emptyIcon={GraduationCap}
                     emptyTitle="No classes found"
                     emptyDescription={
-                        filters.search ||
-                        filters.status ||
-                        filters.cbc ||
-                        filters.trashed
+                        filters.search || filters.status || filters.cbc
                             ? "Try adjusting your filters."
                             : "Get started by adding your first class."
                     }
@@ -427,32 +388,7 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
                         const isTrashed = !!c.deleted_at;
 
                         if (isTrashed) {
-                            return (
-                                <>
-                                    {can.restore && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                            onClick={() => setRestoreTarget(c)}
-                                            aria-label={`Restore ${c.name}`}
-                                        >
-                                            <RotateCcw className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.forceDelete && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => setForceTarget(c)}
-                                            aria-label={`Permanently delete ${c.name}`}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </>
-                            );
+                            return null;
                         }
 
                         return (
@@ -539,86 +475,6 @@ export default function ClassesIndex({ classes, filters, can }: Props) {
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* Restore */}
-            <AlertDialog
-                open={!!restoreTarget}
-                onOpenChange={(open) => {
-                    if (!open && !restoring) setRestoreTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Restore class?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{restoreTarget?.name}</strong> will be
-                            restored and visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* Force delete */}
-            <AlertDialog
-                open={!!forceTarget}
-                onOpenChange={(open) => {
-                    if (!open && !forcing) setForceTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{forceTarget?.name}</strong> and all its
-                            related records will be permanently deleted. This
-                            action cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

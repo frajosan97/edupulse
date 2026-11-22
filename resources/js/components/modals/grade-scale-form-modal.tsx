@@ -17,6 +17,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
+/* ✅ Wayfinder — nested grade-scales under grading-systems */
+import {
+    store as gradeScalesStore,
+    update as gradeScalesUpdate,
+} from "@/routes/grading-systems/grade-scales";
+
 import type { GradeScale } from "@/types";
 
 interface Props {
@@ -107,12 +113,22 @@ export default function GradeScaleFormModal({
         };
 
         if (gradeScale) {
+            /* ✅ update() takes a single object argument (nested route, 2 params) */
             put(
-                route("grade-scales.update", [gradingSystemId, gradeScale.id]),
+                gradeScalesUpdate({
+                    grading_system: gradingSystemId,
+                    grade_scale: gradeScale.id,
+                }).url,
                 options,
             );
         } else {
-            post(route("grade-scales.store", gradingSystemId), options);
+            /* ✅ store() takes a single object with only grading_system */
+            post(
+                gradeScalesStore({
+                    grading_system: gradingSystemId,
+                }).url,
+                options,
+            );
         }
     };
 

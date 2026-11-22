@@ -18,6 +18,11 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+// Wayfinder-generated route helpers
+import { index as tenantsIndex } from "@/routes/tenants";
+import { store as tenantsStore } from "@/routes/tenants";
+import { update as tenantsUpdate } from "@/routes/tenants";
+
 import { BasicTab } from "./form-tabs/basic-tab";
 import { DomainsTab } from "./form-tabs/domains-tab";
 import { LocationTab } from "./form-tabs/location-tab";
@@ -80,7 +85,7 @@ export function TenantForm({
             id: d.id,
             domain: d.domain,
             is_primary: d.is_primary,
-            status: d.status,
+            status: d.status, // ✅ valid once DomainRow allows "pending"
         })) ?? [];
 
     const { data, setData, post, put, processing, errors, reset } =
@@ -151,7 +156,7 @@ export function TenantForm({
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
 
-        const cleanDomains = data.domains
+        const cleanDomains: DomainRow[] = data.domains // ← annotated
             .map((d) => ({ ...d, domain: d.domain.trim() }))
             .filter((d) => d.domain.length > 0);
 
@@ -177,9 +182,11 @@ export function TenantForm({
         } as const;
 
         if (isEdit && tenant) {
-            put(route("tenants.update", { tenant: tenant.id }), options);
+            // Wayfinder: update(id) → { url, method } — pass straight to put()
+            put(tenantsUpdate(tenant.id).url, options);
         } else {
-            post(route("tenants.store"), options);
+            // Wayfinder: store() → { url, method } — pass straight to post()
+            post(tenantsStore().url, options);
         }
     };
 
@@ -203,7 +210,7 @@ export function TenantForm({
                                 : "Register a school or organisation, add domains, and choose the modules it subscribes to."}
                         </p>
                     }
-                    backHref={route("tenants.index")}
+                    backHref={tenantsIndex().url}
                 />
 
                 <form onSubmit={submit} className="space-y-4">

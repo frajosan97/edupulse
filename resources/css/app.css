@@ -7,6 +7,10 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* =========================================================
+   TAILWIND THEME
+========================================================= */
+
 @theme {
     --font-sans:
         "Instrument Sans", ui-sans-serif, system-ui, sans-serif,
@@ -61,113 +65,132 @@
     --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/* =========================================================
+   LIGHT MODE - PROFESSIONAL NAVY BLUE
+========================================================= */
+
 :root {
-    /* Surfaces */
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.23 0.033 264);
+    color-scheme: light;
+
+    --background: oklch(0.985 0.003 250);
+    --foreground: oklch(0.22 0.035 255);
+
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.23 0.033 264);
+    --card-foreground: oklch(0.22 0.035 255);
+
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.23 0.033 264);
+    --popover-foreground: oklch(0.22 0.035 255);
 
-    /* Brand */
-    --primary: oklch(0.52 0.145 245);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.72 0.12 235);
-    --secondary-foreground: oklch(0.23 0.033 264);
-    --accent: oklch(0.44 0.13 245);
-    --accent-foreground: oklch(0.985 0 0);
-    --accent-hover: oklch(0.37 0.11 245);
+    /* Brand primary - navy blue */
+    --primary: oklch(0.36 0.095 255);
+    --primary-foreground: oklch(0.99 0 0);
 
-    /* Neutrals */
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.52 0.015 240);
-    --destructive: oklch(0.577 0.245 27.325);
-    --destructive-foreground: oklch(0.985 0 0);
+    /* Secondary - soft blue-grey */
+    --secondary: oklch(0.95 0.015 250);
+    --secondary-foreground: oklch(0.3 0.06 255);
+
+    /* Muted */
+    --muted: oklch(0.96 0.008 250);
+    --muted-foreground: oklch(0.52 0.025 255);
+
+    /* Accent */
+    --accent: oklch(0.94 0.025 250);
+    --accent-foreground: oklch(0.3 0.07 255);
+
+    /* Destructive */
+    --destructive: oklch(0.58 0.22 27);
+    --destructive-foreground: oklch(0.99 0 0);
 
     /* Borders */
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.52 0.145 245);
+    --border: oklch(0.9 0.012 250);
+    --input: oklch(0.9 0.012 250);
+    --ring: oklch(0.6 0.1 255);
 
     /* Charts */
-    --chart-1: oklch(0.52 0.145 245);
-    --chart-2: oklch(0.72 0.12 235);
-    --chart-3: oklch(0.44 0.13 245);
-    --chart-4: oklch(0.828 0.189 84.429);
-    --chart-5: oklch(0.769 0.188 70.08);
+    --chart-1: oklch(0.48 0.12 255);
+    --chart-2: oklch(0.62 0.11 220);
+    --chart-3: oklch(0.65 0.12 175);
+    --chart-4: oklch(0.72 0.13 85);
+    --chart-5: oklch(0.58 0.15 300);
 
     --radius: 0.625rem;
 
     /* Sidebar */
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.23 0.033 264);
-    --sidebar-primary: oklch(0.52 0.145 245);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.44 0.13 245);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.52 0.145 245);
+    --sidebar: oklch(0.98 0.005 250);
+    --sidebar-foreground: oklch(0.25 0.04 255);
 
-    /* Decorative dot patterns (used via inline style backgroundImage) */
-    --dot-color: rgba(11, 111, 184, 0.07);
-    --dot-color-strong: rgba(11, 111, 184, 0.18);
+    --sidebar-primary: oklch(0.36 0.095 255);
+    --sidebar-primary-foreground: oklch(0.99 0 0);
+
+    --sidebar-accent: oklch(0.94 0.025 250);
+    --sidebar-accent-foreground: oklch(0.3 0.07 255);
+
+    --sidebar-border: oklch(0.91 0.012 250);
+    --sidebar-ring: oklch(0.6 0.1 255);
 }
+
+/* =========================================================
+   DARK MODE
+========================================================= */
 
 .dark {
-    /* Surfaces */
-    --background: oklch(0.129 0.042 264.695);
-    --foreground: oklch(0.984 0.003 247.858);
-    --card: oklch(0.208 0.042 265.755);
-    --card-foreground: oklch(0.984 0.003 247.858);
-    --popover: oklch(0.208 0.042 265.755);
-    --popover-foreground: oklch(0.984 0.003 247.858);
+    color-scheme: dark;
 
-    /* Brand */
-    --primary: oklch(0.72 0.12 235);
-    --primary-foreground: oklch(0.129 0.042 264.695);
-    --secondary: oklch(0.52 0.145 245);
-    --secondary-foreground: oklch(0.984 0.003 247.858);
-    --accent: oklch(0.62 0.13 240);
-    --accent-foreground: oklch(0.984 0.003 247.858);
-    --accent-hover: oklch(0.72 0.12 235);
+    --background: oklch(0.16 0.025 255);
+    --foreground: oklch(0.96 0.01 250);
 
-    /* Neutrals */
-    --muted: oklch(0.279 0.041 260.031);
-    --muted-foreground: oklch(0.704 0.04 256.788);
-    --destructive: oklch(0.577 0.245 27.325);
-    --destructive-foreground: oklch(0.984 0.003 247.858);
+    --card: oklch(0.2 0.03 255);
+    --card-foreground: oklch(0.96 0.01 250);
 
-    /* Borders */
-    --border: oklch(0.372 0.044 257.287);
-    --input: oklch(0.372 0.044 257.287);
-    --ring: oklch(0.72 0.12 235);
+    --popover: oklch(0.2 0.03 255);
+    --popover-foreground: oklch(0.96 0.01 250);
 
-    /* Charts */
-    --chart-1: oklch(0.72 0.12 235);
-    --chart-2: oklch(0.52 0.145 245);
-    --chart-3: oklch(0.62 0.13 240);
-    --chart-4: oklch(0.627 0.265 303.9);
-    --chart-5: oklch(0.645 0.246 16.439);
+    --primary: oklch(0.7 0.1 245);
+    --primary-foreground: oklch(0.16 0.025 255);
+
+    --secondary: oklch(0.25 0.035 255);
+    --secondary-foreground: oklch(0.94 0.01 250);
+
+    --muted: oklch(0.25 0.035 255);
+    --muted-foreground: oklch(0.7 0.025 250);
+
+    --accent: oklch(0.27 0.045 255);
+    --accent-foreground: oklch(0.96 0.01 250);
+
+    --destructive: oklch(0.45 0.16 27);
+    --destructive-foreground: oklch(0.96 0.01 250);
+
+    --border: oklch(0.31 0.03 255);
+    --input: oklch(0.31 0.03 255);
+    --ring: oklch(0.55 0.08 245);
+
+    --chart-1: oklch(0.65 0.14 255);
+    --chart-2: oklch(0.72 0.12 185);
+    --chart-3: oklch(0.78 0.13 85);
+    --chart-4: oklch(0.67 0.16 300);
+    --chart-5: oklch(0.68 0.17 25);
 
     /* Sidebar */
-    --sidebar: oklch(0.208 0.042 265.755);
-    --sidebar-foreground: oklch(0.984 0.003 247.858);
-    --sidebar-primary: oklch(0.72 0.12 235);
-    --sidebar-primary-foreground: oklch(0.129 0.042 264.695);
-    --sidebar-accent: oklch(0.279 0.041 260.031);
-    --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-    --sidebar-border: oklch(0.372 0.044 257.287);
-    --sidebar-ring: oklch(0.72 0.12 235);
+    --sidebar: oklch(0.18 0.03 255);
+    --sidebar-foreground: oklch(0.96 0.01 250);
 
-    /* Decorative dot patterns — brighter for dark surfaces */
-    --dot-color: rgba(69, 176, 229, 0.1);
-    --dot-color-strong: rgba(69, 176, 229, 0.22);
+    --sidebar-primary: oklch(0.7 0.1 245);
+    --sidebar-primary-foreground: oklch(0.16 0.025 255);
+
+    --sidebar-accent: oklch(0.25 0.035 255);
+    --sidebar-accent-foreground: oklch(0.96 0.01 250);
+
+    --sidebar-border: oklch(0.31 0.03 255);
+    --sidebar-ring: oklch(0.55 0.08 245);
 }
+
+/* =========================================================
+   BASE STYLES
+========================================================= */
 
 @layer base {
     * {
-        @apply border-border;
+        @apply border-border outline-ring/50;
     }
 
     html {
@@ -182,44 +205,27 @@
         @apply bg-background text-foreground;
         font-family: var(--font-sans);
     }
+
+    button,
+    input,
+    textarea,
+    select {
+        font: inherit;
+    }
 }
 
-/* ===============================
-   Custom Scrollbar Styling
-   =============================== */
+/* =========================================================
+   SMOOTH THEME TRANSITIONS
+========================================================= */
 
-/* Firefox */
-* {
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
-}
-
-/* WebKit browsers (Chrome, Edge, Safari) */
-::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-}
-
-::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-    background-color: var(--border);
-    border-radius: var(--radius-sm);
-    border: 2px solid transparent;
-    background-clip: content-box;
-    transition: background-color 0.2s ease;
-}
-
-::-webkit-scrollbar-thumb:hover {
-    background-color: var(--muted-foreground);
-}
-
-::-webkit-scrollbar-thumb:active {
-    background-color: var(--primary);
-}
-
-::-webkit-scrollbar-corner {
-    background: transparent;
+@layer base {
+    body,
+    [data-slot="card"],
+    [data-slot="popover"],
+    [data-slot="sidebar"] {
+        transition:
+            background-color 200ms ease,
+            color 200ms ease,
+            border-color 200ms ease;
+    }
 }

@@ -1,6 +1,6 @@
 // resources/js/pages/tenant/staff/create.tsx
 
-import { StaffForm } from "@/components/forms/staff-form";
+import { StaffForm } from "@/components/forms/staff/staff-form";
 import type { Gender, RoleOption, StaffStatus } from "@/types/staff";
 
 interface Props {

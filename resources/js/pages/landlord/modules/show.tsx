@@ -45,6 +45,13 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+// Wayfinder-generated route helpers
+import {
+    index as modulesIndex,
+    edit as modulesEdit,
+    destroy as modulesDestroy,
+} from "@/routes/modules";
+
 import type { Module } from "@/types";
 
 const currency = new Intl.NumberFormat("en-US", {
@@ -188,7 +195,7 @@ export default function ModuleShow({ module }: Props) {
 
     const confirmDelete = () => {
         setDeleting(true);
-        router.delete(route("modules.destroy", { module: module.id }), {
+        router.delete(modulesDestroy(module.id).url, {
             onSuccess: () => toast.success(`"${module.name}" deleted.`),
             onError: () => toast.error("Failed to delete module."),
             onFinish: () => setDeleting(false),
@@ -267,7 +274,6 @@ export default function ModuleShow({ module }: Props) {
             <Head title={module.name} />
 
             <div className="mx-auto w-full max-w-5xl space-y-4 p-4 md:p-6">
-                {/* Reusable Hero Component */}
                 <PageHeader
                     title={module.name}
                     icon={<ModuleIcon icon={module.icon} size="lg" />}
@@ -329,7 +335,7 @@ export default function ModuleShow({ module }: Props) {
                             )}
                         </>
                     }
-                    backHref={route("modules.index")}
+                    backHref={modulesIndex().url}
                     onRefresh={handleRefresh}
                     isRefreshing={isRefreshing}
                     actions={
@@ -340,11 +346,7 @@ export default function ModuleShow({ module }: Props) {
                                 size="icon"
                                 className="h-8 w-8 text-muted-foreground"
                             >
-                                <Link
-                                    href={route("modules.edit", {
-                                        module: module.id,
-                                    })}
-                                >
+                                <Link href={modulesEdit(module.id).url}>
                                     <Pencil className="h-4 w-4" />
                                 </Link>
                             </Button>
@@ -360,17 +362,14 @@ export default function ModuleShow({ module }: Props) {
                     }
                 />
 
-                {/* Stats grid */}
                 <StatsCards data={statCards} />
 
-                {/* Tabbed content */}
                 <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4, delay: 0.25, ease: easeOut }}
                     className="rounded-xl border bg-card shadow-sm"
                 >
-                    {/* Tab bar */}
                     <div className="flex items-center gap-1 border-b px-3">
                         {tabs.map((t) => {
                             const Icon = t.icon;
@@ -410,7 +409,6 @@ export default function ModuleShow({ module }: Props) {
                         })}
                     </div>
 
-                    {/* Tab panels */}
                     <div className="p-5">
                         {tab === "overview" && (
                             <div className="divide-y divide-border">
@@ -463,9 +461,9 @@ export default function ModuleShow({ module }: Props) {
                                         </div>
                                         <Button asChild size="sm">
                                             <Link
-                                                href={route("modules.edit", {
-                                                    module: module.id,
-                                                })}
+                                                href={
+                                                    modulesEdit(module.id).url
+                                                }
                                             >
                                                 <Pencil className="mr-1.5 h-3.5 w-3.5" />
                                                 Edit module
@@ -578,7 +576,6 @@ export default function ModuleShow({ module }: Props) {
                 </motion.div>
             </div>
 
-            {/* Delete confirmation */}
             <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
@@ -620,7 +617,7 @@ export default function ModuleShow({ module }: Props) {
 
 ModuleShow.layout = (props: Props) => ({
     breadcrumbs: [
-        { title: "Modules", href: "/modules" },
+        { title: "Modules", href: modulesIndex().url },
         { title: props.module?.name ?? "Module", href: "/modules/edit" },
     ],
 });

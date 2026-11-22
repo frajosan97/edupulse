@@ -18,8 +18,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { StatsCards, type StatCardData } from "@/components/stats-cards";
 import { Button } from "@/components/ui/button";
@@ -42,11 +42,21 @@ import {
 import { cn } from "@/lib/utils";
 
 import { PaymentForm } from "@/components/forms/payments";
+import { currency } from "@/lib/payment-form";
+
+// Wayfinder Imports
+import {
+    index as paymentsIndex,
+    destroy as paymentsDestroy,
+    show as paymentsShow,
+} from "@/routes/payments";
+
 import type {
     PaginatedData,
     InvoiceRef,
     Payment,
     PaymentMethodRef,
+    PaymentStats,
     PaymentStatus,
 } from "@/types";
 
@@ -54,31 +64,21 @@ import type {
 /*                                   Types                                    */
 /* -------------------------------------------------------------------------- */
 
-const currency = new Intl.NumberFormat("en-KE", {
-    style: "currency",
-    currency: "KES",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-});
-
+/**
+ * ✅ Nullable fields removed — `DataTableFilters` index signature rejects
+ * `null`. Optional fields (`?:`) map to `X | undefined`, which is allowed.
+ */
 interface PaymentFiltersFull extends DataTableFilters {
     status: "" | PaymentStatus;
-    invoice_id: number | string | null;
-    date_from: string | null;
-    date_to: string | null;
-}
-
-interface Stats {
-    total_collected?: number;
-    total_pending?: number;
-    completed_count?: number;
-    failed_count?: number;
+    invoice_id?: number | string;
+    date_from?: string;
+    date_to?: string;
 }
 
 interface Props {
     payments: PaginatedData<Payment>;
     filters: PaymentFiltersFull;
-    stats?: Stats;
+    stats?: PaymentStats;
     invoices?: InvoiceRef[];
     paymentMethods?: PaymentMethodRef[];
     hasShowRoute?: boolean;
@@ -124,10 +124,16 @@ const STATUS_MAP: Record<PaymentStatus, StatusConfig> = {
             "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
         icon: AlertCircle,
     },
+    cancelled: {
+        label: "Cancelled",
+        className:
+            "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+        icon: XCircle,
+    },
 };
 
 function StatusBadge({ status }: { status: PaymentStatus }) {
-    const config = STATUS_MAP[status] ?? STATUS_MAP.pending;
+    const config = STATUS_MAP[status];
     const Icon = config.icon;
     return (
         <span
@@ -194,7 +200,7 @@ export default function PaymentIndex({
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("payments.destroy", target.id), {
+        router.delete(paymentsDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to delete payment."),
@@ -365,9 +371,10 @@ export default function PaymentIndex({
                     paginator={payments}
                     filters={filters}
                     columns={columns}
-                    routeName="payments.index"
+                    routeAction={paymentsIndex}
                     rowKey={(p) => p.id}
                     searchPlaceholder="Search by reference, payer, or invoice…"
+                    emptyIcon={Wallet}
                     emptyTitle="No payments found"
                     emptyDescription={
                         filters.search || filters.status
@@ -390,7 +397,7 @@ export default function PaymentIndex({
                                     className="h-8 w-8"
                                 >
                                     <Link
-                                        href={route("payments.show", p.id)}
+                                        href={paymentsShow(p.id).url}
                                         aria-label={`View payment ${p.id}`}
                                     >
                                         <Eye className="h-4 w-4" />

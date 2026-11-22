@@ -16,8 +16,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,14 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+
+import {
+    index as studentsIndex,
+    create as studentsCreate,
+    show as studentsShow,
+    edit as studentsEdit,
+    destroy as studentsDestroy,
+} from "@/routes/students";
 
 import type { PaginatedData, Student, StudentStatus, Option } from "@/types";
 
@@ -153,7 +161,7 @@ export default function StudentIndex({ students, filters }: Props) {
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("students.destroy", target.id), {
+        router.delete(studentsDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to delete student."),
@@ -309,7 +317,7 @@ export default function StudentIndex({ students, filters }: Props) {
                     }
                     actions={
                         <Button asChild>
-                            <Link href={route("students.create")}>
+                            <Link href={studentsCreate()}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Student
                             </Link>
@@ -321,9 +329,10 @@ export default function StudentIndex({ students, filters }: Props) {
                     paginator={students}
                     filters={filters}
                     columns={columns}
-                    routeName="students.index"
+                    routeAction={studentsIndex}
                     rowKey={(s) => s.id}
                     searchPlaceholder="Search by name, admission number or email…"
+                    emptyIcon={GraduationCap}
                     emptyTitle="No students found"
                     emptyDescription={
                         filters.search ||
@@ -335,7 +344,7 @@ export default function StudentIndex({ students, filters }: Props) {
                     }
                     emptyAction={
                         <Button asChild size="sm">
-                            <Link href={route("students.create")}>
+                            <Link href={studentsCreate()}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Student
                             </Link>
@@ -350,7 +359,7 @@ export default function StudentIndex({ students, filters }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("students.show", s.id)}
+                                    href={studentsShow(s.id)}
                                     aria-label={`View ${s.user?.name ?? "student"}`}
                                 >
                                     <Eye className="h-4 w-4" />
@@ -363,7 +372,7 @@ export default function StudentIndex({ students, filters }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("students.edit", s.id)}
+                                    href={studentsEdit(s.id)}
                                     aria-label={`Edit ${s.user?.name ?? "student"}`}
                                 >
                                     <Pencil className="h-4 w-4" />

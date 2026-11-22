@@ -1,5 +1,6 @@
 import { Head } from "@inertiajs/react";
 import { useEffect, useState } from "react";
+import { useAppData } from "@/hooks/use-app-data";
 
 import GuestLayout from "@/layouts/guest-layout";
 import TopBar from "@/components/partials/welcome/top-bar";
@@ -7,7 +8,6 @@ import Navbar from "@/components/partials/welcome/navbar";
 import Footer from "@/components/partials/welcome/footer";
 import Hero from "@/components/partials/welcome/hero";
 import Stats from "@/components/partials/welcome/stats";
-import { useAppData } from "@/hooks/use-app-data";
 import About from "@/components/partials/welcome/about";
 
 const SECTION_IDS = ["home", "about", "sms", "pricing", "contact"] as const;

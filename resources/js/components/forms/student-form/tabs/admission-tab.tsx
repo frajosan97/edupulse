@@ -1,8 +1,7 @@
 // resources/js/components/forms/student-form/tabs/admission-tab.tsx
 import { Hash } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { FieldError } from "../shared/field-error";
+import { Field } from "@/components/input-form-field";
 import type { TabProps } from "../types";
 
 export function AdmissionTab({ data, setData, errors }: TabProps) {
@@ -14,8 +13,10 @@ export function AdmissionTab({ data, setData, errors }: TabProps) {
             </h3>
 
             <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                    <Label htmlFor="assessment_number">Assessment Number</Label>
+                <Field
+                    label="Assessment Number"
+                    error={errors.assessment_number}
+                >
                     <Input
                         id="assessment_number"
                         value={data.assessment_number}
@@ -23,17 +24,11 @@ export function AdmissionTab({ data, setData, errors }: TabProps) {
                             setData("assessment_number", e.target.value)
                         }
                         placeholder="e.g. AS-12345"
-                        className="mt-1.5"
                         aria-invalid={!!errors.assessment_number}
                     />
-                    <FieldError message={errors.assessment_number} />
-                </div>
+                </Field>
 
-                <div>
-                    <Label htmlFor="admission_date">
-                        Admission Date{" "}
-                        <span className="text-destructive">*</span>
-                    </Label>
+                <Field label="Admission Date *" error={errors.admission_date}>
                     <Input
                         id="admission_date"
                         type="date"
@@ -41,18 +36,15 @@ export function AdmissionTab({ data, setData, errors }: TabProps) {
                         onChange={(e) =>
                             setData("admission_date", e.target.value)
                         }
-                        className="mt-1.5"
                         aria-invalid={!!errors.admission_date}
                         required
                     />
                     <p className="mt-1 text-[10px] text-muted-foreground">
                         Defaults to today. Change only if back-dating.
                     </p>
-                    <FieldError message={errors.admission_date} />
-                </div>
+                </Field>
 
-                <div>
-                    <Label htmlFor="kcpe_marks">KCPE Marks</Label>
+                <Field label="KCPE Marks" error={errors.kcpe_marks}>
                     <Input
                         id="kcpe_marks"
                         type="number"
@@ -61,14 +53,11 @@ export function AdmissionTab({ data, setData, errors }: TabProps) {
                         value={data.kcpe_marks}
                         onChange={(e) => setData("kcpe_marks", e.target.value)}
                         placeholder="e.g. 380"
-                        className="mt-1.5"
                         aria-invalid={!!errors.kcpe_marks}
                     />
-                    <FieldError message={errors.kcpe_marks} />
-                </div>
+                </Field>
 
-                <div>
-                    <Label htmlFor="points">Points</Label>
+                <Field label="Points" error={errors.points}>
                     <Input
                         id="points"
                         type="number"
@@ -77,11 +66,9 @@ export function AdmissionTab({ data, setData, errors }: TabProps) {
                         value={data.points}
                         onChange={(e) => setData("points", e.target.value)}
                         placeholder="e.g. 72.50"
-                        className="mt-1.5"
                         aria-invalid={!!errors.points}
                     />
-                    <FieldError message={errors.points} />
-                </div>
+                </Field>
             </div>
         </div>
     );

@@ -120,7 +120,16 @@ class TenancyServiceProvider extends ServiceProvider
 
     protected function mapRoutes()
     {
-        if (!in_array(request()->getHost(), config('tenancy.central_domains'))) {
+        // Check if we're running in the wayfinder command
+        $isWayfinder = $this->app->runningInConsole()
+            && in_array('wayfinder:generate', $_SERVER['argv'] ?? [], true);
+
+        // Check if we should map tenant routes
+        $shouldMapTenantRoutes = $isWayfinder
+            || !in_array(request()->getHost(), config('tenancy.central_domains'));
+
+        // Map tenant routes
+        if ($shouldMapTenantRoutes) {
             $this->app->booted(function () {
                 if (file_exists(base_path('routes/tenant.php'))) {
                     Route::namespace(static::$controllerNamespace)

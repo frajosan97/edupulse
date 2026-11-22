@@ -1,5 +1,5 @@
 // resources/js/types/exam.ts
-import type { DataTableFilters } from "@/components/data-table/types";
+import type { DataTableFilters } from "@/types/data-table";
 
 // ─── Term ───────────────────────────────────────────────────────
 
@@ -30,15 +30,6 @@ export interface ExamClass {
 
 // ─── Exam ───────────────────────────────────────────────────────
 
-/**
- * Union must match `Exam::status()` accessor on the backend:
- *   archived → published → scheduled → in_progress → draft
- *
- * Note: `in_progress` is emitted when `end_date` is in the future and
- * `start_date` is in the past (and the exam isn't published/trashed).
- * Forgetting this key causes `Record<ExamStatus, …>` maps to fail
- * type-checking in the UI.
- */
 export type ExamStatus =
     | "draft"
     | "scheduled"
@@ -46,7 +37,6 @@ export type ExamStatus =
     | "published"
     | "archived";
 
-/** Must match `Exam::statusColor()` on the backend. */
 export type ExamStatusColor = "green" | "blue" | "gray" | "red" | "yellow";
 
 export interface Exam {
@@ -74,7 +64,11 @@ export interface Exam {
 
 // ─── Filters ────────────────────────────────────────────────────
 
-/** Filters accepted by `IndexExamClassRequest::filters()`. */
+/**
+ * Filters accepted by `IndexExamClassRequest::filters()`.
+ * Extends `DataTableFilters` so `search`, `sort`, `dir`, `per_page`
+ * come from the base.
+ */
 export interface ExamClassFilters extends DataTableFilters {
     status: "" | "0" | "1";
     level: string;
@@ -83,10 +77,14 @@ export interface ExamClassFilters extends DataTableFilters {
 
 // ─── Permissions ────────────────────────────────────────────────
 
-/** Permissions bag for a single exam. */
+/**
+ * Permissions bag for a single exam.
+ *
+ * `restore` and `forceDelete` were removed when the restore / force-delete
+ * flows were dropped from the UI. Soft-deleted rows are now invisible to
+ * the frontend and cannot be restored from any screen.
+ */
 export interface ExamPermissions {
     update: boolean;
     delete: boolean;
-    restore: boolean;
-    forceDelete: boolean;
 }

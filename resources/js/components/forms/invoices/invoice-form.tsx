@@ -2,7 +2,7 @@
 import { Head, Link, useForm } from "@inertiajs/react";
 import React, { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import { AlertCircle, Loader2, Receipt, Save, X } from "lucide-react";
+import { AlertCircle, CreditCard, Loader2, Save, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -12,17 +12,33 @@ import {
     normalizeStatus,
     toDate,
     today,
-    type InvoiceFormData,
-} from "./invoice-form-types";
+} from "@/lib/invoice-form";
+
 import { InvoiceCompanyHeader } from "./sections/invoice-company-header";
 import { InvoiceBillTo } from "./sections/invoice-bill-to";
 import { InvoiceDatesCard } from "./sections/invoice-dates-card";
 import { InvoiceLineItems } from "./sections/invoice-line-items";
 import { InvoiceBillingNotes } from "./sections/invoice-billing-notes";
 import { InvoiceTotals } from "./sections/invoice-totals";
-import { InvoicePaymentTerms } from "./sections/invoice-payment-terms";
 
-import type { Invoice, Module, Tenant } from "@/types";
+// Wayfinder route helpers
+import {
+    index as invoicesIndex,
+    store as invoicesStore,
+    update as invoicesUpdate,
+} from "@/routes/invoices";
+
+import type {
+    Invoice,
+    InvoiceFormData,
+    InvoiceLineInput,
+    Module,
+    Tenant,
+} from "@/types/invoice";
+
+/* -------------------------------------------------------------------------- */
+/*                                   Props                                    */
+/* -------------------------------------------------------------------------- */
 
 interface Props {
     invoice?: Invoice;
@@ -31,6 +47,22 @@ interface Props {
     modules?: Module[];
     defaultTenantId?: string;
 }
+
+/* -------------------------------------------------------------------------- */
+/*                          Payload (wire format)                             */
+/* -------------------------------------------------------------------------- */
+
+/** Line item shape sent to the API — the client-only `key` is stripped. */
+type InvoiceLinePayload = Omit<InvoiceLineInput, "key">;
+
+/** Full payload sent to `invoices.store` / `invoices.update`. */
+type InvoicePayload = Omit<InvoiceFormData, "items"> & {
+    items: InvoiceLinePayload[];
+};
+
+/* -------------------------------------------------------------------------- */
+/*                                Component                                   */
+/* -------------------------------------------------------------------------- */
 
 export function InvoiceForm({
     invoice,
@@ -58,15 +90,20 @@ export function InvoiceForm({
                     : [emptyLine()],
         });
 
-    const err = (errors as Record<string, string>) || {};
+    /* Stable identity for error object so useEffect doesn't churn. */
+    const err = useMemo(
+        () => (errors as Record<string, string>) || {},
+        [errors],
+    );
     const errorCount = Object.keys(err).length;
 
-    const selectedTenant = useMemo(
-        () => tenants.find((t) => t.id === data.tenant_id) ?? null,
-        [tenants, data.tenant_id],
-    );
+    /* Compare tenant IDs as strings to tolerate string/number drift. */
+    const selectedTenant = useMemo(() => {
+        const targetId = String(data.tenant_id ?? "");
+        return tenants.find((t) => String(t.id) === targetId) ?? null;
+    }, [tenants, data.tenant_id]);
 
-    /* single toast for validation errors */
+    /* Single toast for validation errors — only fires when the error set changes. */
     const sig = JSON.stringify(err);
     const lastSig = useRef("");
     useEffect(() => {
@@ -90,6 +127,7 @@ export function InvoiceForm({
             toast.error("Please select a tenant.");
             return;
         }
+
         const hasValid = data.items.some(
             (i) => i.description.trim() && i.quantity > 0,
         );
@@ -98,21 +136,24 @@ export function InvoiceForm({
             return;
         }
 
-        const payload = {
+        // Strip the client-only `key` from each line item.
+        const payload: InvoicePayload = {
             ...data,
             items: data.items.map(({ key, ...rest }) => rest),
         };
 
-        const opts = {
+        const options = {
             preserveScroll: true,
-            data: payload,
-        } as any;
+            data: payload as Partial<InvoiceFormData>,
+        };
 
         if (isEdit && invoice) {
-            put(route("invoices.update", { invoice: invoice.id }), opts);
+            // Wayfinder update(id) -> { url, method: 'put' }
+            put(invoicesUpdate(invoice.id).url, options);
         } else {
-            post(route("invoices.store"), {
-                ...opts,
+            // Wayfinder store() -> { url, method: 'post' }
+            post(invoicesStore().url, {
+                ...options,
                 onSuccess: () => reset(),
             });
         }
@@ -165,7 +206,7 @@ export function InvoiceForm({
 
                             <div className="grid gap-4 md:grid-cols-12">
                                 <InvoiceBillTo
-                                    tenantId={data.tenant_id}
+                                    tenantId={String(data.tenant_id ?? "")}
                                     selectedTenant={selectedTenant}
                                     tenants={tenants}
                                     setData={setData}
@@ -201,13 +242,24 @@ export function InvoiceForm({
 
                             <InvoiceTotals items={data.items} />
 
-                            <InvoicePaymentTerms />
+                            <div className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+                                <CreditCard className="mt-0.5 h-4 w-4 shrink-0" />
+                                <div>
+                                    <strong className="text-foreground">
+                                        Payment Terms:
+                                    </strong>{" "}
+                                    Payment is due within 30 days of invoice
+                                    date. Late payments may incur additional
+                                    charges. Please include the invoice number
+                                    with your payment.
+                                </div>
+                            </div>
                         </div>
                     </div>
 
                     <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
                         <Button variant="outline" asChild>
-                            <Link href={route("invoices.index")}>
+                            <Link href={invoicesIndex().url}>
                                 <X className="mr-2 h-4 w-4" />
                                 Cancel
                             </Link>

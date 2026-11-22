@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
+import classesRoute from "@/routes/classes";
 import type { Classes } from "@/types";
 
 /* ------------------------------------------------------------------ */
@@ -95,9 +96,9 @@ export default function ClassesFormModal({
         };
 
         if (classes) {
-            put(route("classes.update", classes.id), options);
+            put(classesRoute.update.url(classes.id), options);
         } else {
-            post(route("classes.store"), options);
+            post(classesRoute.store.url(), options);
         }
     };
 

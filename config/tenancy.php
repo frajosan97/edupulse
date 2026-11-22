@@ -18,8 +18,8 @@ return [
      */
     'central_domains' => [
         '127.0.0.1',
-        'localhost',
         'admin.127.0.0.1',
+        'localhost',
         'admin.localhost',
         'edupulse.co.ke',
         'admin.edupulse.co.ke',

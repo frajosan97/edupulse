@@ -32,6 +32,8 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
+import SubjectController from "@/routes/subjects";
+
 import type { Subject } from "@/types";
 
 interface Option {
@@ -226,9 +228,9 @@ export default function SubjectFormModal({
         };
 
         if (subject) {
-            put(route("subjects.update", subject.id), options);
+            put(SubjectController.update.url(subject.id), options);
         } else {
-            post(route("subjects.store"), options);
+            post(SubjectController.store.url(), options);
         }
     };
 

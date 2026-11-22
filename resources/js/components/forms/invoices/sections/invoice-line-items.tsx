@@ -9,15 +9,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import type { Module } from "@/types";
-import {
-    computeLine,
-    currency,
-    emptyLine,
-    type InvoiceFormData,
-    type LineItem,
-    type SetDataFn,
-} from "../invoice-form-types";
+
+import { computeLineTotals, currency, emptyLine } from "@/lib/invoice-form";
+
+import type {
+    InvoiceFormData,
+    InvoiceLineInput,
+    Module,
+    SetDataFn,
+} from "@/types/invoice";
 
 interface Props {
     data: InvoiceFormData;
@@ -44,10 +44,10 @@ export function InvoiceLineItems({
         );
     };
 
-    const updateLine = <K extends keyof LineItem>(
+    const updateLine = <K extends keyof InvoiceLineInput>(
         key: string,
         field: K,
-        value: LineItem[K],
+        value: InvoiceLineInput[K],
     ) => {
         setData(
             "items",
@@ -59,7 +59,9 @@ export function InvoiceLineItems({
 
     const onModuleSelect = (key: string, value: string) => {
         const moduleId = value === "none" ? null : Number(value);
-        const mod = moduleId ? modules.find((m) => m.id === moduleId) : null;
+        const mod = moduleId
+            ? (modules.find((m) => m.id === moduleId) ?? null)
+            : null;
         setData(
             "items",
             data.items.map((i) =>
@@ -68,7 +70,13 @@ export function InvoiceLineItems({
                           ...i,
                           module_id: moduleId,
                           description: mod?.name ?? i.description,
-                          unit_price: mod?.base_price ?? i.unit_price,
+                          unit_price:
+                              mod && "base_price" in mod
+                                  ? Number(
+                                        (mod as { base_price?: number })
+                                            .base_price ?? i.unit_price,
+                                    )
+                                  : i.unit_price,
                       }
                     : i,
             ),
@@ -126,7 +134,7 @@ export function InvoiceLineItems({
                     </thead>
                     <tbody className="divide-y divide-border">
                         {data.items.map((item, i) => {
-                            const t = computeLine(item);
+                            const t = computeLineTotals(item);
                             const rowErr = (f: string) =>
                                 errors[`items.${i}.${f}`];
                             return (

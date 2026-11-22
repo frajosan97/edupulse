@@ -24,6 +24,7 @@ import {
     toOptions,
 } from "@/components/ui/form-select";
 
+import pathways from "@/routes/pathways";
 import type { Pathway } from "@/types";
 
 interface Props {
@@ -142,9 +143,9 @@ export default function PathwayFormModal({
         };
 
         if (pathway) {
-            put(route("pathways.update", pathway.id), options);
+            put(pathways.update.url(pathway.id), options);
         } else {
-            post(route("pathways.store"), options);
+            post(pathways.store.url(), options);
         }
     };
 

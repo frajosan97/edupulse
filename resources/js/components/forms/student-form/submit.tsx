@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import type { Student } from "@/types/student";
 import type { GuardianPayload, JsonPayload, StudentFormData } from "./types";
+import StudentController from "@/routes/students";
 
 interface SubmitArgs {
     e: FormEvent<HTMLFormElement>;
@@ -211,8 +212,8 @@ export function submitStudentForm({
     const editing = isEdit && Boolean(student);
 
     const url = editing
-        ? route("students.update", student!.id)
-        : route("students.store");
+        ? StudentController.update.url(student!.id)
+        : StudentController.store.url();
 
     const normalized = buildNormalizedPayload(data);
     const guardians = buildGuardiansPayload(data.guardians);

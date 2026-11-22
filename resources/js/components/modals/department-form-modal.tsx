@@ -27,6 +27,7 @@ import {
     toOptions,
 } from "@/components/ui/form-select";
 
+import departments from "@/routes/departments";
 import type { Department, User } from "@/types";
 
 /* ------------------------------------------------------------------ */
@@ -190,9 +191,9 @@ export default function DepartmentFormModal({
         };
 
         if (department) {
-            put(route("departments.update", department.id), options);
+            put(departments.update.url(department.id), options);
         } else {
-            post(route("departments.store"), options);
+            post(departments.store.url(), options);
         }
     };
 

@@ -1,19 +1,7 @@
 // resources/js/types/index.d.ts
-/**
- * Public type barrel.
- *
- * Import everything from here:
- *   import type { Tenant, PaginatedData } from "@/types";
- *
- * Direct module imports (e.g. `@/types/tenant`) also work and are
- * acceptable, but the barrel is the canonical entry point.
- *
- * Note: `./invoice` and `./payment` form a type-only cycle through
- * `InvoiceRef`. Long-term fix: extract shared refs into `./refs.d.ts`.
- */
 
 export * from "./common";
-export * from "./pagination";
+export * from "./paginator";
 export * from "./auth";
 export * from "./navigation";
 export * from "./ui";

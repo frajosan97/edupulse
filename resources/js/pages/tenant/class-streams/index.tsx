@@ -8,15 +8,14 @@ import {
     Pencil,
     Plus,
     Power,
-    RotateCcw,
     ShieldCheck,
     Trash2,
     Users,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +37,11 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+import {
+    index as classStreamsIndex,
+    destroy as classStreamsDestroy,
+} from "@/routes/class-streams";
+
 import type { ClassStream, PaginatedData } from "@/types";
 import ClassStreamFormModal from "@/components/modals/class-stream-form-modal";
 
@@ -46,9 +50,8 @@ import ClassStreamFormModal from "@/components/modals/class-stream-form-modal";
 /* ------------------------------------------------------------------ */
 
 interface ClassStreamFiltersFull extends DataTableFilters {
-    class_id?: number | null;
+    class_id?: number;
     status: "" | "1" | "0";
-    trashed: "" | "with" | "only";
 }
 
 interface Props {
@@ -61,8 +64,6 @@ interface Props {
         create: boolean;
         update: boolean;
         delete: boolean;
-        restore: boolean;
-        forceDelete: boolean;
     };
 }
 
@@ -172,14 +173,6 @@ export default function ClassStreamsIndex({
     const [deleteTarget, setDeleteTarget] = useState<ClassStream | null>(null);
     const [deleting, setDeleting] = useState(false);
 
-    const [restoreTarget, setRestoreTarget] = useState<ClassStream | null>(
-        null,
-    );
-    const [restoring, setRestoring] = useState(false);
-
-    const [forceTarget, setForceTarget] = useState<ClassStream | null>(null);
-    const [forcing, setForcing] = useState(false);
-
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<ClassStream | null>(null);
 
@@ -203,41 +196,11 @@ export default function ClassStreamsIndex({
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("class-streams.destroy", target.id), {
+        router.delete(classStreamsDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to remove class stream."),
             onFinish: () => setDeleting(false),
-        });
-    };
-
-    const confirmRestore = () => {
-        if (!restoreTarget || restoring) return;
-        const target = restoreTarget;
-        setRestoring(true);
-
-        router.post(
-            route("class-streams.restore", target.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setRestoreTarget(null),
-                onError: () => toast.error("Failed to restore class stream."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    };
-
-    const confirmForceDelete = () => {
-        if (!forceTarget || forcing) return;
-        const target = forceTarget;
-        setForcing(true);
-
-        router.delete(route("class-streams.force-destroy", target.id), {
-            preserveScroll: true,
-            onSuccess: () => setForceTarget(null),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
         });
     };
 
@@ -248,7 +211,6 @@ export default function ClassStreamsIndex({
                 label: "Class + Stream",
                 sortable: false,
                 icon: Layers,
-                // Give the core identifier more room dynamically.
                 headerClassName: "w-[30%] whitespace-nowrap",
                 className: "min-w-0",
                 cell: (cs) => (
@@ -276,7 +238,6 @@ export default function ClassStreamsIndex({
                 label: "Students",
                 sortable: false,
                 icon: Users,
-                // Reveal on md, no fixed width (fluid)
                 headerClassName: "hidden whitespace-nowrap md:table-cell",
                 className: "hidden md:table-cell",
                 cell: (cs) => (
@@ -290,20 +251,15 @@ export default function ClassStreamsIndex({
                 label: "Manager",
                 sortable: false,
                 icon: ShieldCheck,
-                // Reveal on lg, no fixed width (fluid)
                 headerClassName: "hidden whitespace-nowrap lg:table-cell",
                 className: "hidden min-w-0 lg:table-cell",
-                cell: (cs) => (
-                    // Assuming ClassStream extends Classes or has these appended
-                    <ManagerCell name={cs.class_teacher?.name} />
-                ),
+                cell: (cs) => <ManagerCell name={cs.class_teacher?.name} />,
             },
             {
                 key: "assistants",
                 label: "Assistants",
                 sortable: false,
                 icon: Users,
-                // Reveal on xl, no fixed width (fluid)
                 headerClassName: "hidden whitespace-nowrap xl:table-cell",
                 className: "hidden min-w-0 xl:table-cell",
                 cell: (cs) => (
@@ -315,7 +271,6 @@ export default function ClassStreamsIndex({
                 label: "Status",
                 sortable: true,
                 icon: Power,
-                // Keep status fixed so it doesn't stretch
                 headerClassName: "w-[10%] whitespace-nowrap",
                 cell: (cs) => <StatusBadge active={cs.is_active} />,
             },
@@ -358,17 +313,18 @@ export default function ClassStreamsIndex({
                     paginator={classStreams}
                     filters={filters}
                     columns={columns}
-                    routeName="class-streams.index"
+                    routeAction={classStreamsIndex}
                     rowKey={(cs) => cs.id}
                     searchPlaceholder="Search…"
                     showFilters={!scopedClass}
+                    emptyIcon={Layers}
                     emptyTitle={
                         scopedClass
                             ? `No streams for ${scopedClass.name} yet`
                             : "No class streams yet"
                     }
                     emptyDescription={
-                        filters.status || filters.trashed
+                        filters.status
                             ? "Try adjusting your filters."
                             : scopedClass
                               ? `Add a stream to ${scopedClass.name} to get started.`
@@ -388,30 +344,7 @@ export default function ClassStreamsIndex({
                         const isTrashed = !!cs.deleted_at;
 
                         if (isTrashed) {
-                            return (
-                                <>
-                                    {can.restore && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                            onClick={() => setRestoreTarget(cs)}
-                                        >
-                                            <RotateCcw className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.forceDelete && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => setForceTarget(cs)}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </>
-                            );
+                            return null;
                         }
 
                         return (
@@ -422,6 +355,7 @@ export default function ClassStreamsIndex({
                                         size="icon"
                                         className="h-8 w-8"
                                         onClick={() => openEdit(cs)}
+                                        aria-label="Edit class stream"
                                     >
                                         <Pencil className="h-4 w-4" />
                                     </Button>
@@ -432,6 +366,7 @@ export default function ClassStreamsIndex({
                                         size="icon"
                                         className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                         onClick={() => setDeleteTarget(cs)}
+                                        aria-label="Delete class stream"
                                     >
                                         <Trash2 className="h-4 w-4" />
                                     </Button>
@@ -488,86 +423,6 @@ export default function ClassStreamsIndex({
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* Restore */}
-            <AlertDialog
-                open={!!restoreTarget}
-                onOpenChange={(open) => {
-                    if (!open && !restoring) setRestoreTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>
-                            Restore class stream?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            This pairing will be restored and visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* Force delete */}
-            <AlertDialog
-                open={!!forceTarget}
-                onOpenChange={(open) => {
-                    if (!open && !forcing) setForceTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            This pairing will be permanently deleted. This
-                            action cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

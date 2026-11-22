@@ -15,8 +15,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+// Wayfinder-generated route helpers
+import {
+    index as tenantsIndex,
+    create as tenantsCreate,
+    show as tenantsShow,
+    edit as tenantsEdit,
+    destroy as tenantsDestroy,
+} from "@/routes/tenants";
+
 import type { PaginatedData, Tenant, TenantBillingStatus } from "@/types";
 
 /* ------------------------------------------------------------------ */
@@ -39,8 +48,6 @@ import type { PaginatedData, Tenant, TenantBillingStatus } from "@/types";
 /* ------------------------------------------------------------------ */
 
 interface TenantFiltersFull extends DataTableFilters {
-    // Deliberately narrower than TenantStatus — only statuses a tenant
-    // can legitimately be filtered by in the UI today.
     status: "" | "active" | "inactive";
 }
 
@@ -140,7 +147,7 @@ export default function TenantIndex({ tenants, filters }: Props) {
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("tenants.destroy", target.id), {
+        router.delete(tenantsDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to delete tenant."),
@@ -242,7 +249,7 @@ export default function TenantIndex({ tenants, filters }: Props) {
                     }
                     actions={
                         <Button asChild>
-                            <Link href={route("tenants.create")}>
+                            <Link href={tenantsCreate().url}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Create Tenant
                             </Link>
@@ -254,9 +261,10 @@ export default function TenantIndex({ tenants, filters }: Props) {
                     paginator={tenants}
                     filters={filters}
                     columns={columns}
-                    routeName="tenants.index"
+                    routeAction={tenantsIndex}
                     rowKey={(t) => t.id}
                     searchPlaceholder="Search by name, email or phone…"
+                    emptyIcon={Building2}
                     emptyTitle="No tenants found"
                     emptyDescription={
                         filters.search || filters.status
@@ -265,7 +273,7 @@ export default function TenantIndex({ tenants, filters }: Props) {
                     }
                     emptyAction={
                         <Button asChild size="sm">
-                            <Link href={route("tenants.create")}>
+                            <Link href={tenantsCreate().url}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Create Tenant
                             </Link>
@@ -280,7 +288,7 @@ export default function TenantIndex({ tenants, filters }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("tenants.show", t.id)}
+                                    href={tenantsShow(t.id).url}
                                     aria-label={`View ${t.name}`}
                                 >
                                     <Eye className="h-4 w-4" />
@@ -293,7 +301,7 @@ export default function TenantIndex({ tenants, filters }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("tenants.edit", t.id)}
+                                    href={tenantsEdit(t.id).url}
                                     aria-label={`Edit ${t.name}`}
                                 >
                                     <Pencil className="h-4 w-4" />

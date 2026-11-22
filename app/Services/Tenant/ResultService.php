@@ -10,7 +10,6 @@ use App\Models\ResultSubject;
 use App\Models\Student;
 use App\Models\Subject;
 use App\Models\TeacherSubject;
-use App\Services\Tenant\MarksCalculationService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
@@ -40,11 +39,12 @@ class ResultService
                 'exam:id,name,code,term_id',
                 'examClass:id,exam_id,class_id,class_stream_id,level',
                 'class:id,name,is_cbc',
-                'classStream:id,name',
+                'classStream:id,class_id,stream_id',
+                'classStream.stream:id,name',
                 'student:id,user_id,admission_number',
                 'student.user:id,name,email',
             ])
-            // ⬅ Explicit exam_id wins; otherwise scope to the current exam.
+            // Explicit exam_id wins; otherwise scope to the current exam.
             ->when(
                 $examId,
                 fn($q) => $q->forExam($examId),
@@ -77,7 +77,7 @@ class ResultService
     {
         return Exam::query()
             ->select('id', 'name', 'code')
-            ->orderByDesc('start_date')   // ⬅ matches Exam model's column
+            ->orderByDesc('start_date')
             ->orderByDesc('id')
             ->get();
     }
@@ -126,7 +126,12 @@ class ResultService
         /** @var EloquentCollection<int, ExamClass> $examClasses */
         $examClasses = ExamClass::query()
             ->active()
-            ->with(['exam:id,name,code', 'class:id,name', 'classStream:id,name'])
+            ->with([
+                'exam:id,name,code',
+                'class:id,name',
+                'classStream:id,class_id,stream_id',
+                'classStream.stream:id,name',
+            ])
             ->when($request->filled('exam_id'), fn($q) => $q->where('exam_id', $request->integer('exam_id')))
             ->get();
 
@@ -138,7 +143,7 @@ class ResultService
                 'class_id' => $ec->class_id,
                 'class_name' => $ec->class?->name,
                 'class_stream_id' => $ec->class_stream_id,
-                'stream_name' => $ec->classStream?->name,
+                'stream_name' => $ec->classStream?->stream?->name ?? $ec->classStream?->name,
                 'level' => $ec->level,
                 'is_stream_level' => $ec->isStreamLevel(),
             ])
@@ -339,7 +344,8 @@ class ResultService
             'exam:id,name,code,term_id,is_published',
             'examClass:id,exam_id,class_id,class_stream_id,level',
             'class:id,name,is_cbc',
-            'classStream:id,name',
+            'classStream:id,class_id,stream_id',
+            'classStream.stream:id,name',
             'student:id,user_id,admission_number',
             'student.user:id,name,email',
             'resultSubjects' => fn($q) => $q->with('subject:id,name,code')->orderBy('subject_id'),
@@ -440,8 +446,6 @@ class ResultService
                 $subject->save();
             }
 
-            // ⬅ Surface what was skipped (locked), without throwing, so
-            //   the caller / logs can decide. Attach as a transient attribute.
             if (!empty($skippedLocked)) {
                 $result->setAttribute('skipped_locked_subject_ids', $skippedLocked);
             }
@@ -595,9 +599,6 @@ class ResultService
 
         $computed = $this->marksCalculationService->calculate($result);
 
-        // ⬅ Only persist columns that exist on the Result model —
-        //   avoids the "attempt to write to non-fillable" pitfall if the
-        //   calculator ever returns extra keys.
         $allowed = [
             'total_marks',
             'mean_marks',
@@ -621,8 +622,6 @@ class ResultService
             $query->orderBy($column, $direction);
         }
 
-        // ⬅ Stable tiebreaker so identical criteria keys still produce
-        //   deterministic rank ordering across runs.
         $query->orderBy('id');
 
         /** @var EloquentCollection<int, Result> $results */
@@ -654,9 +653,6 @@ class ResultService
             }
         }
 
-        // ⬅ Persist any Result instance that was touched. Because we
-        //   mutated the same instances in both `applyRanks` calls above,
-        //   checking isDirty on the parent collection covers both ranks.
         foreach ($results as $result) {
             if ($result->isDirty(['class_rank', 'stream_rank'])) {
                 $result->saveQuietly();

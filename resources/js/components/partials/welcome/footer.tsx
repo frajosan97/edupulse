@@ -35,28 +35,27 @@ const LEGAL_LINKS = [
 function FooterHeading({ children }: { children: React.ReactNode }) {
     return (
         <div>
-            <h3 className="text-lg font-semibold">{children}</h3>
-            <span className="mt-2 block h-[3px] w-10 rounded bg-white/40" />
+            <h3 className="text-lg font-semibold text-primary-foreground">
+                {children}
+            </h3>
+
+            <span className="mt-2 block h-[3px] w-10 rounded bg-primary-foreground/40" />
         </div>
     );
 }
 
 export default function Footer() {
-    const { isLandlord, platformName, contacts, themes } = useAppData();
+    const { isLandlord, platformName, contacts } = useAppData();
     const { quickLinks, resources } = getFooterLinks(isLandlord);
 
-    const primary = themes.primary_color || "#0070c0";
-
     const linkCls =
-        "flex items-start gap-3 text-[15px] text-white/85 transition hover:text-white hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-white rounded";
-    const iconCls = "mt-0.5 h-[18px] w-[18px] shrink-0 text-white/60";
+        "flex items-start gap-3 rounded text-[15px] text-primary-foreground/85 transition hover:text-primary-foreground hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+    const iconCls =
+        "mt-0.5 h-[18px] w-[18px] shrink-0 text-primary-foreground/60";
 
     return (
-        <footer
-            id="site-footer"
-            style={{ backgroundColor: primary }}
-            className="text-white"
-        >
+        <footer id="site-footer" className="bg-primary text-primary-foreground">
             <div
                 className={`${shell} grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-4`}
             >
@@ -64,11 +63,12 @@ export default function Footer() {
                 <div>
                     <AppLogoIcon className="h-10 w-auto" />
 
-                    <p className="mt-5 text-[15px] leading-relaxed text-white/80">
+                    <p className="mt-5 text-[15px] leading-relaxed text-primary-foreground/80">
                         {contacts.description ||
                             `${platformName} is Kenya's leading school management platform, designed by educators for educators.`}
                     </p>
 
+                    {/* Social links */}
                     <div className="mt-5 flex gap-3">
                         {SOCIALS.map(({ icon: Icon, label, href }) => (
                             <motion.a
@@ -79,7 +79,7 @@ export default function Footer() {
                                 aria-label={label}
                                 whileHover={{ y: -3, scale: 1.05 }}
                                 whileTap={{ scale: 0.95 }}
-                                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                                className="flex h-10 w-10 items-center justify-center rounded-full border border-primary-foreground/25 text-primary-foreground transition hover:bg-primary-foreground/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 <Icon size={18} aria-hidden="true" />
                             </motion.a>
@@ -90,6 +90,7 @@ export default function Footer() {
                 {/* Contact */}
                 <div>
                     <FooterHeading>Contact Us</FooterHeading>
+
                     <address className="mt-6 not-italic">
                         <ul className="space-y-4">
                             {contacts.phone && (
@@ -106,6 +107,7 @@ export default function Footer() {
                                     </a>
                                 </li>
                             )}
+
                             {contacts.email && (
                                 <li>
                                     <a
@@ -120,8 +122,9 @@ export default function Footer() {
                                     </a>
                                 </li>
                             )}
+
                             {contacts.address && (
-                                <li className="flex items-start gap-3 text-[15px] text-white/85">
+                                <li className="flex items-start gap-3 text-[15px] text-primary-foreground/85">
                                     <MapPin
                                         className={iconCls}
                                         aria-hidden="true"
@@ -136,6 +139,7 @@ export default function Footer() {
                 {/* Quick Links */}
                 <div>
                     <FooterHeading>Quick Links</FooterHeading>
+
                     <ul className="mt-6 space-y-4">
                         {quickLinks.map(({ label, icon: Icon, href }) => (
                             <li key={label}>
@@ -154,6 +158,7 @@ export default function Footer() {
                 {/* Resources */}
                 <div>
                     <FooterHeading>Important Resources</FooterHeading>
+
                     <ul className="mt-6 space-y-4">
                         {resources.map(({ label, icon: Icon, href }) => (
                             <li key={label}>
@@ -175,29 +180,27 @@ export default function Footer() {
                 </div>
             </div>
 
-            {/* Bottom bar — darkened overlay on top of the tenant primary */}
-            <div className="relative">
+            {/* Bottom bar */}
+            <div className="border-t border-primary-foreground/15 bg-primary-foreground/5">
                 <div
-                    className="absolute inset-0 bg-black/20"
-                    aria-hidden="true"
-                />
-                <div
-                    className={`${shell} relative flex flex-col items-center justify-between gap-3 py-5 text-sm text-white/90 sm:flex-row`}
+                    className={`${shell} flex flex-col items-center justify-between gap-3 py-5 text-sm text-primary-foreground/90 sm:flex-row`}
                 >
                     <div className="flex items-center gap-2">
                         <Copyright size={16} aria-hidden="true" />
+
                         <span>
                             {new Date().getFullYear()} {platformName}. All
                             rights reserved
                         </span>
                     </div>
 
+                    {/* Legal links */}
                     <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
                         {LEGAL_LINKS.map(({ icon: Icon, label, href }) => (
                             <Link
                                 key={label}
                                 href={href}
-                                className="flex items-center gap-1.5 rounded text-white/90 transition hover:text-white hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2"
+                                className="flex items-center gap-1.5 rounded text-primary-foreground/90 transition hover:text-primary-foreground hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
                             >
                                 <Icon size={16} aria-hidden="true" />
                                 {label}

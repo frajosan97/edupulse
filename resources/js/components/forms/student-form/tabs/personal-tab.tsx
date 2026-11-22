@@ -1,6 +1,6 @@
 // resources/js/components/forms/student-form/tabs/personal-tab.tsx
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/input-form-field";
 import { FormSelect, RSOption, findOption } from "@/components/ui/form-select";
 import type { Gender } from "@/types/staff";
 import type { StudentStatus } from "@/types/student";
@@ -10,8 +10,7 @@ import {
     GENDER_LABELS,
     STATUS_LABELS,
     humanize,
-} from "../constants";
-import { FieldError } from "../shared/field-error";
+} from "../../../../lib/student-form";
 import type { GenderValue, TabProps } from "../types";
 
 interface Props extends TabProps {
@@ -45,59 +44,45 @@ export function PersonalTab({
             </h3>
 
             <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                    <Label htmlFor="first_name">
-                        First Name <span className="text-destructive">*</span>
-                    </Label>
+                <Field label="First Name *" error={errors.first_name}>
                     <Input
                         id="first_name"
                         value={data.first_name}
                         onChange={(e) => setData("first_name", e.target.value)}
                         placeholder="e.g. Brian"
-                        className="mt-1.5"
                         autoComplete="given-name"
                         aria-invalid={!!errors.first_name}
                     />
-                    <FieldError message={errors.first_name} />
-                </div>
+                </Field>
 
-                <div>
-                    <Label htmlFor="other_name">Middle Name</Label>
+                <Field label="Middle Name" error={errors.other_name}>
                     <Input
                         id="other_name"
                         value={data.other_name}
                         onChange={(e) => setData("other_name", e.target.value)}
                         placeholder="Enter middle name"
-                        className="mt-1.5"
                         autoComplete="additional-name"
                         aria-invalid={!!errors.other_name}
                     />
-                    <FieldError message={errors.other_name} />
-                </div>
+                </Field>
 
-                <div>
-                    <Label htmlFor="last_name">
-                        Surname <span className="text-destructive">*</span>
-                    </Label>
+                <Field label="Surname *" error={errors.last_name}>
                     <Input
                         id="last_name"
                         value={data.last_name}
                         onChange={(e) => setData("last_name", e.target.value)}
                         placeholder="e.g. Kitalinga"
-                        className="mt-1.5"
                         autoComplete="family-name"
                         aria-invalid={!!errors.last_name}
                     />
-                    <FieldError message={errors.last_name} />
-                </div>
+                </Field>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                    <Label htmlFor="admission_number">
-                        Admission Number{" "}
-                        <span className="text-destructive">*</span>
-                    </Label>
+                <Field
+                    label="Admission Number *"
+                    error={errors.admission_number}
+                >
                     <Input
                         id="admission_number"
                         value={data.admission_number}
@@ -105,54 +90,42 @@ export function PersonalTab({
                             setData("admission_number", e.target.value)
                         }
                         placeholder="e.g. ADM-001"
-                        className="mt-1.5"
                         aria-invalid={!!errors.admission_number}
                     />
-                    <FieldError message={errors.admission_number} />
-                </div>
+                </Field>
 
-                <div>
-                    <Label htmlFor="email">
-                        School Email
-                        <span className="ml-2 text-[10px] font-normal text-muted-foreground">
-                            (auto-generated)
-                        </span>
-                    </Label>
+                <Field
+                    label="School Email (auto-generated)"
+                    error={errors.email}
+                >
                     <Input
                         id="email"
                         type="email"
                         value={generatedEmail}
                         readOnly
                         tabIndex={-1}
-                        className="mt-1.5 cursor-not-allowed bg-muted/60"
+                        className="cursor-not-allowed bg-muted/60"
                         aria-invalid={!!errors.email}
                     />
                     <p className="mt-1 text-[10px] text-muted-foreground">
                         Derived from admission number + @{primaryDomain}
                     </p>
-                    <FieldError message={errors.email} />
-                </div>
+                </Field>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                    <Label htmlFor="phone">
-                        Parent Phone Number{" "}
-                        <span className="text-destructive">*</span>
-                    </Label>
+                <Field label="Parent Phone Number *" error={errors.phone}>
                     <Input
                         id="phone"
                         type="tel"
                         value={data.phone}
                         onChange={(e) => setData("phone", e.target.value)}
                         placeholder="254726361574"
-                        className="mt-1.5"
                         autoComplete="tel"
                         inputMode="tel"
                         aria-invalid={!!errors.phone}
                     />
-                    <FieldError message={errors.phone} />
-                </div>
+                </Field>
 
                 <FormSelect
                     id="gender"
@@ -173,8 +146,7 @@ export function PersonalTab({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                    <Label htmlFor="date_of_birth">Date of Birth</Label>
+                <Field label="Date of Birth" error={errors.date_of_birth}>
                     <Input
                         id="date_of_birth"
                         type="date"
@@ -182,14 +154,12 @@ export function PersonalTab({
                         onChange={(e) =>
                             setData("date_of_birth", e.target.value)
                         }
-                        className="mt-1.5"
                         aria-invalid={!!errors.date_of_birth}
                     />
                     <p className="mt-1 text-[10px] text-muted-foreground">
                         Optional
                     </p>
-                    <FieldError message={errors.date_of_birth} />
-                </div>
+                </Field>
 
                 <FormSelect
                     id="status"

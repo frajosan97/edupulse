@@ -11,14 +11,13 @@ import {
     Pencil,
     Plus,
     Power,
-    RotateCcw,
     Star,
     Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -34,12 +33,21 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+import {
+    index as gradingSystemsIndex,
+    show as gradingSystemsShow,
+    destroy as gradingSystemsDestroy,
+} from "@/routes/grading-systems";
+
 import type { GradingSystem, PaginatedData } from "@/types";
 import GradingSystemFormModal from "@/components/modals/grading-system-form-modal";
 
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
 interface GradingSystemFiltersFull extends DataTableFilters {
     status: "" | "1" | "0";
-    trashed: "" | "with" | "only";
     type: string;
 }
 
@@ -50,10 +58,12 @@ interface Props {
         create: boolean;
         update: boolean;
         delete: boolean;
-        restore: boolean;
-        forceDelete: boolean;
     };
 }
+
+/* ------------------------------------------------------------------ */
+/* Presentational helpers                                              */
+/* ------------------------------------------------------------------ */
 
 function StatusBadge({ active }: { active: boolean }) {
     return (
@@ -71,6 +81,10 @@ function StatusBadge({ active }: { active: boolean }) {
     );
 }
 
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
 export default function GradingSystemIndex({
     gradingSystems,
     filters,
@@ -84,12 +98,7 @@ export default function GradingSystemIndex({
         null,
     );
     const [deleting, setDeleting] = useState(false);
-    const [restoreTarget, setRestoreTarget] = useState<GradingSystem | null>(
-        null,
-    );
-    const [restoring, setRestoring] = useState(false);
-    const [forceTarget, setForceTarget] = useState<GradingSystem | null>(null);
-    const [forcing, setForcing] = useState(false);
+
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<GradingSystem | null>(null);
 
@@ -102,6 +111,7 @@ export default function GradingSystemIndex({
         setEditing(null);
         setModalOpen(true);
     };
+
     const openEdit = (s: GradingSystem) => {
         setEditing(s);
         setModalOpen(true);
@@ -111,39 +121,11 @@ export default function GradingSystemIndex({
         if (!deleteTarget || deleting) return;
         const target = deleteTarget;
         setDeleting(true);
-        router.delete(route("grading-systems.destroy", target.id), {
+        router.delete(gradingSystemsDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to remove grading system."),
             onFinish: () => setDeleting(false),
-        });
-    };
-
-    const confirmRestore = () => {
-        if (!restoreTarget || restoring) return;
-        const target = restoreTarget;
-        setRestoring(true);
-        router.post(
-            route("grading-systems.restore", target.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setRestoreTarget(null),
-                onError: () => toast.error("Failed to restore grading system."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    };
-
-    const confirmForceDelete = () => {
-        if (!forceTarget || forcing) return;
-        const target = forceTarget;
-        setForcing(true);
-        router.delete(route("grading-systems.force-destroy", target.id), {
-            preserveScroll: true,
-            onSuccess: () => setForceTarget(null),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
         });
     };
 
@@ -157,7 +139,7 @@ export default function GradingSystemIndex({
                 headerClassName: "w-[34%]",
                 cell: (s) => (
                     <Link
-                        href={route("grading-systems.show", s.id)}
+                        href={gradingSystemsShow(s.id)}
                         className="flex min-w-0 items-center gap-3 rounded-md -m-1 p-1 transition-colors hover:bg-muted/50"
                         title={`View ${s.name}`}
                     >
@@ -289,12 +271,13 @@ export default function GradingSystemIndex({
                     paginator={gradingSystems}
                     filters={filters}
                     columns={columns}
-                    routeName="grading-systems.index"
+                    routeAction={gradingSystemsIndex}
                     rowKey={(s) => s.id}
                     searchPlaceholder="Search by name or code…"
+                    emptyIcon={ClipboardCheck}
                     emptyTitle="No grading systems found"
                     emptyDescription={
-                        filters.search || filters.status || filters.trashed
+                        filters.search || filters.status || filters.type
                             ? "Try adjusting your filters."
                             : "Get started by adding your first grading system."
                     }
@@ -308,34 +291,11 @@ export default function GradingSystemIndex({
                     }
                     actions={(s) => {
                         const isTrashed = !!s.deleted_at;
+
                         if (isTrashed) {
-                            return (
-                                <>
-                                    {can.restore && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                            onClick={() => setRestoreTarget(s)}
-                                            aria-label={`Restore ${s.name}`}
-                                        >
-                                            <RotateCcw className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.forceDelete && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => setForceTarget(s)}
-                                            aria-label={`Permanently delete ${s.name}`}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </>
-                            );
+                            return null;
                         }
+
                         return (
                             <>
                                 <Button
@@ -345,12 +305,7 @@ export default function GradingSystemIndex({
                                     asChild
                                     aria-label={`View ${s.name}`}
                                 >
-                                    <Link
-                                        href={route(
-                                            "grading-systems.show",
-                                            s.id,
-                                        )}
-                                    >
+                                    <Link href={gradingSystemsShow(s.id)}>
                                         <Eye className="h-4 w-4" />
                                     </Link>
                                 </Button>
@@ -388,6 +343,7 @@ export default function GradingSystemIndex({
                 gradingSystem={editing}
             />
 
+            {/* Soft delete */}
             <AlertDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => {
@@ -424,86 +380,6 @@ export default function GradingSystemIndex({
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog
-                open={!!restoreTarget}
-                onOpenChange={(open) => {
-                    if (!open && !restoring) setRestoreTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>
-                            Restore grading system?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{restoreTarget?.name}</strong> will be
-                            restored and visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog
-                open={!!forceTarget}
-                onOpenChange={(open) => {
-                    if (!open && !forcing) setForceTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{forceTarget?.name}</strong> and its grade
-                            scales will be permanently deleted. This action
-                            cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

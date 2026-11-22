@@ -24,6 +24,8 @@ import {
     toOptions,
 } from "@/components/ui/form-select";
 import { cn } from "@/lib/utils";
+
+import staffRoutes from "@/routes/staff";
 import type {
     AssignmentContext,
     AssignmentOptions,
@@ -275,24 +277,30 @@ export function ManageTeacherSubjectsDialog({
             rows,
         };
 
-        router.post(route("staff.subjects.sync", { staff: staffId }), payload, {
-            preserveScroll: true,
-            onSuccess: () => {
-                toast.success("Subject assignments updated.");
-                onOpenChange(false);
+        router.post(
+            staffRoutes.subjects.sync.url({ staff: staffId }),
+            payload,
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    toast.success("Subject assignments updated.");
+                    onOpenChange(false);
+                },
+                onError: (errs) => {
+                    console.error("Subject sync failed", { payload, errs });
+                    setErrors(errs as Record<string, string>);
+                    const first = Object.values(
+                        errs as Record<string, string>,
+                    )[0];
+                    toast.error(
+                        first
+                            ? `Could not save: ${first}`
+                            : "Could not save subject assignments.",
+                    );
+                },
+                onFinish: () => setProcessing(false),
             },
-            onError: (errs) => {
-                console.error("Subject sync failed", { payload, errs });
-                setErrors(errs as Record<string, string>);
-                const first = Object.values(errs as Record<string, string>)[0];
-                toast.error(
-                    first
-                        ? `Could not save: ${first}`
-                        : "Could not save subject assignments.",
-                );
-            },
-            onFinish: () => setProcessing(false),
-        });
+        );
     };
 
     const grouped = useMemo(() => {

@@ -17,8 +17,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { StatsCards, type StatCardData } from "@/components/stats-cards";
 import { Button } from "@/components/ui/button";
@@ -34,8 +34,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
-import type { Invoice, InvoiceStatus } from "@/types";
-import type { PaginatedData } from "@/types/pagination";
+// Wayfinder-generated route helpers
+import {
+    index as invoicesIndex,
+    create as invoicesCreate,
+    show as invoicesShow,
+    edit as invoicesEdit,
+    destroy as invoicesDestroy,
+} from "@/routes/invoices";
+
+import type { Invoice, InvoiceStatus, PaginatedData } from "@/types";
 
 /* ------------------------------------------------------------------ */
 /* Formatting                                                          */
@@ -51,11 +59,17 @@ const currency = new Intl.NumberFormat("en-US", {
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
+/**
+ * ✅ Nullable fields removed — the base `DataTableFilters` index signature
+ * only allows `string | number | boolean | undefined`, so `null` is not
+ * permitted on extending interfaces. Optional fields (`?:`) already map
+ * to `X | undefined`, which satisfies the index signature.
+ */
 interface InvoiceFiltersFull extends DataTableFilters {
     status: "" | InvoiceStatus;
-    tenant_id: number | string | null;
-    date_from: string | null;
-    date_to: string | null;
+    tenant_id?: number | string;
+    date_from?: string;
+    date_to?: string;
     overdue: boolean;
 }
 
@@ -158,7 +172,7 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("invoices.destroy", target.id), {
+        router.delete(invoicesDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to delete invoice."),
@@ -167,7 +181,6 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
     };
 
     const toggleOverdue = () => {
-        // Build query params explicitly so no `as any` is needed.
         const params: Record<string, string | number | boolean> = {
             overdue: !filters.overdue,
         };
@@ -179,7 +192,7 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
         if (filters.sort) params.sort = filters.sort;
         if (filters.dir) params.dir = filters.dir;
 
-        router.get(route("invoices.index"), params, {
+        router.get(invoicesIndex().url, params, {
             preserveScroll: true,
             preserveState: true,
             replace: true,
@@ -240,7 +253,7 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                 cell: (inv) => (
                     <div className="min-w-0">
                         <Link
-                            href={route("invoices.show", inv.id)}
+                            href={invoicesShow(inv.id).url}
                             className="truncate font-medium text-foreground hover:underline"
                         >
                             {inv.invoice_number}
@@ -340,7 +353,7 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                     }
                     actions={
                         <Button asChild>
-                            <Link href={route("invoices.create")}>
+                            <Link href={invoicesCreate().url}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Create Invoice
                             </Link>
@@ -354,9 +367,10 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                     paginator={invoices}
                     filters={filters}
                     columns={columns}
-                    routeName="invoices.index"
+                    routeAction={invoicesIndex}
                     rowKey={(inv) => inv.id}
                     searchPlaceholder="Search by invoice number, tenant, or description…"
+                    emptyIcon={Receipt}
                     emptyTitle="No invoices found"
                     emptyDescription={
                         filters.search || filters.status || filters.overdue
@@ -365,7 +379,7 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                     }
                     emptyAction={
                         <Button asChild size="sm">
-                            <Link href={route("invoices.create")}>
+                            <Link href={invoicesCreate().url}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Create Invoice
                             </Link>
@@ -391,7 +405,7 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("invoices.show", inv.id)}
+                                    href={invoicesShow(inv.id).url}
                                     aria-label={`View ${inv.invoice_number}`}
                                 >
                                     <Eye className="h-4 w-4" />
@@ -404,7 +418,7 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("invoices.edit", inv.id)}
+                                    href={invoicesEdit(inv.id).url}
                                     aria-label={`Edit ${inv.invoice_number}`}
                                 >
                                     <Pencil className="h-4 w-4" />

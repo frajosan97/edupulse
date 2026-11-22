@@ -5,23 +5,17 @@ import {
     CalendarRange,
     ClipboardList,
     Eye,
-    Hash,
     Layers,
     Loader2,
     Pencil,
     Plus,
     Power,
-    RotateCcw,
     Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type {
-    Column,
-    DataTableFilters,
-    LaravelPaginator,
-} from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -37,21 +31,26 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+import {
+    index as examsIndex,
+    show as examsShow,
+    destroy as examsDestroy,
+} from "@/routes/exams";
+
 import type {
     Exam,
     ExamPermissions,
     ExamStatus,
     ExamStatusColor,
+    PaginatedData,
 } from "@/types";
 import ExamFormModal from "@/components/modals/exam-form-modal";
 
 // ─── Types ──────────────────────────────────────────────────────
 
-// Must match `IndexExamRequest::filters()` on the backend.
 interface ExamFiltersFull extends DataTableFilters {
     status: "" | "active" | "inactive";
     published: "" | "1" | "0";
-    trashed: "" | "with" | "only";
     term_id: string;
 }
 
@@ -61,7 +60,7 @@ interface Option {
 }
 
 interface Props {
-    exams: LaravelPaginator<Exam>;
+    exams: PaginatedData<Exam>;
     filters: ExamFiltersFull;
     terms: Option[];
     classes: Option[];
@@ -70,10 +69,6 @@ interface Props {
 
 // ─── Helpers ────────────────────────────────────────────────────
 
-/**
- * Outline-style classes for the index table. Keyed by `ExamStatusColor`
- * so a new color fails the build until it's styled.
- */
 const STATUS_CLASSES: Record<ExamStatusColor, string> = {
     green: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:text-emerald-400",
     blue: "bg-sky-500/10 text-sky-600 border-sky-500/20 dark:text-sky-400",
@@ -82,8 +77,6 @@ const STATUS_CLASSES: Record<ExamStatusColor, string> = {
     red: "bg-destructive/10 text-destructive border-destructive/20",
 };
 
-/** Mirrors `Exam::statusColor()` so the badge still renders if the
- *  backend omits `status_color`. */
 const STATUS_COLOR_FALLBACK: Record<ExamStatus, ExamStatusColor> = {
     draft: "yellow",
     scheduled: "blue",
@@ -143,10 +136,6 @@ export default function ExamIndex({
 
     const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
     const [deleting, setDeleting] = useState(false);
-    const [restoreTarget, setRestoreTarget] = useState<Exam | null>(null);
-    const [restoring, setRestoring] = useState(false);
-    const [forceTarget, setForceTarget] = useState<Exam | null>(null);
-    const [forcing, setForcing] = useState(false);
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Exam | null>(null);
 
@@ -155,7 +144,6 @@ export default function ExamIndex({
         if (flash?.error) toast.error(flash.error);
     }, [flash?.success, flash?.error]);
 
-    // Stable callbacks — prevents `columns` memo from invalidating.
     const openCreate = useCallback(() => {
         setEditing(null);
         setModalOpen(true);
@@ -170,41 +158,13 @@ export default function ExamIndex({
         if (!deleteTarget || deleting) return;
         const target = deleteTarget;
         setDeleting(true);
-        router.delete(route("exams.destroy", target.id), {
+        router.delete(examsDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to remove exam."),
             onFinish: () => setDeleting(false),
         });
     }, [deleteTarget, deleting]);
-
-    const confirmRestore = useCallback(() => {
-        if (!restoreTarget || restoring) return;
-        const target = restoreTarget;
-        setRestoring(true);
-        router.post(
-            route("exams.restore", target.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setRestoreTarget(null),
-                onError: () => toast.error("Failed to restore exam."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    }, [restoreTarget, restoring]);
-
-    const confirmForceDelete = useCallback(() => {
-        if (!forceTarget || forcing) return;
-        const target = forceTarget;
-        setForcing(true);
-        router.delete(route("exams.force-destroy", target.id), {
-            preserveScroll: true,
-            onSuccess: () => setForceTarget(null),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
-        });
-    }, [forceTarget, forcing]);
 
     const columns: Column<Exam>[] = useMemo(
         () => [
@@ -336,12 +296,16 @@ export default function ExamIndex({
                     paginator={exams}
                     filters={filters}
                     columns={columns}
-                    routeName="exams.index"
+                    routeAction={examsIndex}
                     rowKey={(e) => e.id}
                     searchPlaceholder="Search by name or code…"
+                    emptyIcon={ClipboardList}
                     emptyTitle="No exams found"
                     emptyDescription={
-                        filters.search || filters.status || filters.trashed
+                        filters.search ||
+                        filters.status ||
+                        filters.published ||
+                        filters.term_id
                             ? "Try adjusting your filters."
                             : "Get started by adding your first exam."
                     }
@@ -355,49 +319,11 @@ export default function ExamIndex({
                     }
                     actions={(e) => {
                         const isTrashed = !!e.deleted_at;
+
                         if (isTrashed) {
-                            return (
-                                <>
-                                    {can.show && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            onClick={() =>
-                                                router.visit(
-                                                    route("exams.show", e.id),
-                                                )
-                                            }
-                                            aria-label={`View ${e.name}`}
-                                        >
-                                            <Eye className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.restore && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                            onClick={() => setRestoreTarget(e)}
-                                            aria-label={`Restore ${e.name}`}
-                                        >
-                                            <RotateCcw className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.forceDelete && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => setForceTarget(e)}
-                                            aria-label={`Permanently delete ${e.name}`}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </>
-                            );
+                            return null;
                         }
+
                         return (
                             <>
                                 {can.show && (
@@ -406,9 +332,7 @@ export default function ExamIndex({
                                         size="icon"
                                         className="h-8 w-8"
                                         onClick={() =>
-                                            router.visit(
-                                                route("exams.show", e.id),
-                                            )
+                                            router.visit(examsShow(e.id).url)
                                         }
                                         aria-label={`View ${e.name}`}
                                     >
@@ -486,85 +410,6 @@ export default function ExamIndex({
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* ─── Restore ─── */}
-            <AlertDialog
-                open={!!restoreTarget}
-                onOpenChange={(open) => {
-                    if (!open && !restoring) setRestoreTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Restore exam?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{restoreTarget?.name}</strong> will be
-                            restored and visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(ev) => {
-                                ev.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* ─── Force-delete ─── */}
-            <AlertDialog
-                open={!!forceTarget}
-                onOpenChange={(open) => {
-                    if (!open && !forcing) setForceTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{forceTarget?.name}</strong> and all its
-                            related records will be permanently deleted.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(ev) => {
-                                ev.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

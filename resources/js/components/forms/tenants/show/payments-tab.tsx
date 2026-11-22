@@ -18,20 +18,16 @@ function statusVariant(
     switch (status) {
         case "completed":
         case "paid":
-        case "succeeded":
             return "default";
         case "pending":
-        case "processing":
             return "outline";
         case "failed":
         case "refunded":
-        case "cancelled":
             return "destructive";
         default:
             return "secondary";
     }
 }
-
 function methodLabel(payment: Payment): string {
     return payment.payment_method?.name ?? payment.provider ?? "Manual";
 }

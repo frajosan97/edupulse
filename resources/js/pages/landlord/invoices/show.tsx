@@ -49,6 +49,13 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+// Wayfinder Imports
+import {
+    index as invoicesIndex,
+    edit as invoicesEdit,
+    destroy as invoicesDestroy,
+} from "@/routes/invoices";
+
 import type { Invoice, InvoiceItem, InvoiceStatus, Payment } from "@/types";
 
 const currency = new Intl.NumberFormat("en-US", {
@@ -331,7 +338,8 @@ export default function InvoiceShow({ invoice }: Props) {
 
     const confirmDelete = () => {
         setDeleting(true);
-        router.delete(route("invoices.destroy", { invoice: invoice.id }), {
+        // Wayfinder: use destroy.url() to get the URL for the DELETE route
+        router.delete(invoicesDestroy.url(invoice.id), {
             onSuccess: () => toast.success(`Invoice deleted.`),
             onError: () => toast.error("Failed to delete invoice."),
             onFinish: () => setDeleting(false),
@@ -478,7 +486,7 @@ export default function InvoiceShow({ invoice }: Props) {
                             )}
                         </>
                     }
-                    backHref={route("invoices.index")}
+                    backHref={invoicesIndex.url()}
                     onRefresh={handleRefresh}
                     isRefreshing={isRefreshing}
                     actions={
@@ -489,11 +497,7 @@ export default function InvoiceShow({ invoice }: Props) {
                                 size="icon"
                                 className="h-8 w-8 text-muted-foreground"
                             >
-                                <Link
-                                    href={route("invoices.edit", {
-                                        invoice: invoice.id,
-                                    })}
-                                >
+                                <Link href={invoicesEdit.url(invoice.id)}>
                                     <Pencil className="h-4 w-4" />
                                 </Link>
                             </Button>

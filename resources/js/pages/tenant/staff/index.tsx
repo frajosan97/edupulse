@@ -15,8 +15,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+import {
+    index as staffIndex,
+    create as staffCreate,
+    show as staffShow,
+    edit as staffEdit,
+    destroy as staffDestroy,
+} from "@/routes/staff";
+
 import type { PaginatedData, Staff, StaffRole } from "@/types";
 
 /* ------------------------------------------------------------------ */
@@ -45,7 +53,6 @@ interface StaffFiltersFull extends DataTableFilters {
 interface Props {
     staff: PaginatedData<Staff>;
     filters: StaffFiltersFull;
-    roles: StaffRole[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -94,9 +101,7 @@ function RoleBadge({ role }: { role?: string | null }) {
         );
     }
 
-    // Normalize the role to lowercase so it matches our keys ("Teacher" -> "teacher")
     const normalizedRole = role.toLowerCase();
-
     const style =
         ROLE_STYLES[normalizedRole] ??
         "bg-muted text-muted-foreground border-border";
@@ -131,7 +136,7 @@ export default function StaffIndex({ staff, filters }: Props) {
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("staff.destroy", target.id), {
+        router.delete(staffDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to delete staff member."),
@@ -183,7 +188,6 @@ export default function StaffIndex({ staff, filters }: Props) {
                 sortable: false,
                 icon: ShieldCheck,
                 headerClassName: "w-[20%]",
-                // ✅ Updated to use `primary_role` to match your TypeScript definition
                 cell: (s) => <RoleBadge role={s.primary_role} />,
             },
             {
@@ -223,7 +227,7 @@ export default function StaffIndex({ staff, filters }: Props) {
                     }
                     actions={
                         <Button asChild>
-                            <Link href={route("staff.create")}>
+                            <Link href={staffCreate()}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Staff
                             </Link>
@@ -235,9 +239,10 @@ export default function StaffIndex({ staff, filters }: Props) {
                     paginator={staff}
                     filters={filters}
                     columns={columns}
-                    routeName="staff.index"
+                    routeAction={staffIndex}
                     rowKey={(s) => s.id}
                     searchPlaceholder="Search by name, email or phone…"
+                    emptyIcon={Users}
                     emptyTitle="No staff found"
                     emptyDescription={
                         filters.search || filters.role
@@ -246,7 +251,7 @@ export default function StaffIndex({ staff, filters }: Props) {
                     }
                     emptyAction={
                         <Button asChild size="sm">
-                            <Link href={route("staff.create")}>
+                            <Link href={staffCreate()}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Staff
                             </Link>
@@ -261,7 +266,7 @@ export default function StaffIndex({ staff, filters }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("staff.show", s.id)}
+                                    href={staffShow(s.id)}
                                     aria-label={`View ${s.name}`}
                                 >
                                     <Eye className="h-4 w-4" />
@@ -274,7 +279,7 @@ export default function StaffIndex({ staff, filters }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={route("staff.edit", s.id)}
+                                    href={staffEdit(s.id)}
                                     aria-label={`Edit ${s.name}`}
                                 >
                                     <Pencil className="h-4 w-4" />

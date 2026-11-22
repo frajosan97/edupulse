@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 
+import curricula from "@/routes/curricula";
 import type { Curriculum } from "@/types";
 
 interface Props {
@@ -123,9 +124,9 @@ export default function CurriculumFormModal({
         };
 
         if (curriculum) {
-            put(route("curricula.update", curriculum.id), options);
+            put(curricula.update.url(curriculum.id), options);
         } else {
-            post(route("curricula.store"), options);
+            post(curricula.store.url(), options);
         }
     };
 

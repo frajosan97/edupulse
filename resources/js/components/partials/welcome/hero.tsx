@@ -13,16 +13,30 @@ const AUTOPLAY_MS = 6500;
 
 const container: Variants = {
     hidden: {},
-    show: { transition: { staggerChildren: 0.1, delayChildren: 0.15 } },
-    exit: { opacity: 0, transition: { duration: 0.2 } },
+    show: {
+        transition: {
+            staggerChildren: 0.1,
+            delayChildren: 0.15,
+        },
+    },
+    exit: {
+        opacity: 0,
+        transition: { duration: 0.2 },
+    },
 };
 
 const item: Variants = {
-    hidden: { opacity: 0, y: 22 },
+    hidden: {
+        opacity: 0,
+        y: 22,
+    },
     show: {
         opacity: 1,
         y: 0,
-        transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] },
+        transition: {
+            duration: 0.55,
+            ease: [0.22, 1, 0.36, 1],
+        },
     },
 };
 
@@ -32,22 +46,25 @@ interface HeroProps {
 }
 
 export default function Hero({ index, setIndex }: HeroProps) {
-    const { slides, themes } = useAppData();
+    const { slides } = useAppData();
+
     const reduce = useReducedMotion();
     const [paused, setPaused] = useState(false);
-
-    const primary = themes.primary_color || "#0070c0";
 
     const count = slides.length;
 
     useEffect(() => {
         if (count === 0) return;
-        if (index >= count) setIndex(0);
+
+        if (index >= count) {
+            setIndex(0);
+        }
     }, [count, index, setIndex]);
 
     const go = useCallback(
         (n: number) => {
             if (count === 0) return;
+
             setIndex(((n % count) + count) % count);
         },
         [setIndex, count],
@@ -55,8 +72,12 @@ export default function Hero({ index, setIndex }: HeroProps) {
 
     useEffect(() => {
         if (paused || reduce || count < 2) return;
-        const t = setTimeout(() => go(index + 1), AUTOPLAY_MS);
-        return () => clearTimeout(t);
+
+        const timeout = setTimeout(() => {
+            go(index + 1);
+        }, AUTOPLAY_MS);
+
+        return () => clearTimeout(timeout);
     }, [index, paused, reduce, count, go]);
 
     if (count === 0) return null;
@@ -67,14 +88,14 @@ export default function Hero({ index, setIndex }: HeroProps) {
     return (
         <section
             id="home"
-            className="relative h-[clamp(560px,80vh,680px)] overflow-hidden text-white"
+            className="relative h-[clamp(560px,80vh,680px)] overflow-hidden bg-primary text-primary-foreground"
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
             onFocus={() => setPaused(true)}
             onBlur={() => setPaused(false)}
             aria-roledescription="carousel"
             aria-label="Featured modules"
-            style={{ touchAction: "pan-y", backgroundColor: primary }}
+            style={{ touchAction: "pan-y" }}
         >
             {/* Background cross-fade */}
             <AnimatePresence initial={false}>
@@ -84,7 +105,10 @@ export default function Hero({ index, setIndex }: HeroProps) {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    transition={{ duration: 1.1, ease: "easeInOut" }}
+                    transition={{
+                        duration: 1.1,
+                        ease: "easeInOut",
+                    }}
                 >
                     <img
                         src={slide.image}
@@ -97,13 +121,10 @@ export default function Hero({ index, setIndex }: HeroProps) {
                 </motion.div>
             </AnimatePresence>
 
-            {/* Tinted overlay driven by the tenant primary color */}
+            {/* Background overlay */}
             <div
-                className="absolute inset-0"
+                className="absolute inset-0 bg-gradient-to-r from-primary/95 via-primary/75 to-primary/45"
                 aria-hidden="true"
-                style={{
-                    backgroundImage: `linear-gradient(to right, ${primary}e6, ${primary}b3, ${primary}73)`,
-                }}
             />
 
             {/* Copy */}
@@ -126,23 +147,21 @@ export default function Hero({ index, setIndex }: HeroProps) {
                         >
                             {slide.title}
                         </motion.h1>
+
                         <motion.p
                             variants={item}
-                            className="mt-5 max-w-[540px] text-base leading-relaxed text-white/90 sm:text-lg"
+                            className="mt-5 max-w-[540px] text-base leading-relaxed text-primary-foreground/90 sm:text-lg"
                         >
                             {slide.text}
                         </motion.p>
+
                         <motion.div variants={item} className="mt-7">
                             <a
                                 href={slide.href}
-                                className="group inline-flex items-center gap-2.5 rounded-xl bg-white px-6 py-3 text-base font-semibold shadow-lg shadow-black/10 transition hover:bg-sky-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2"
-                                style={{
-                                    color: primary,
-                                    ["--tw-ring-offset-color" as string]:
-                                        primary,
-                                }}
+                                className="group inline-flex items-center gap-2.5 rounded-xl bg-background px-6 py-3 text-base font-semibold text-foreground shadow-lg shadow-black/10 transition-colors hover:bg-accent hover:text-accent-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
                             >
                                 {slide.cta}
+
                                 <ArrowRight
                                     size={18}
                                     className="transition-transform group-hover:translate-x-1"
@@ -153,10 +172,11 @@ export default function Hero({ index, setIndex }: HeroProps) {
                 </AnimatePresence>
             </div>
 
-            {/* Controls */}
+            {/* Carousel Controls */}
             <div
                 className={`${shell} absolute inset-x-0 bottom-12 flex items-center justify-between gap-4`}
             >
+                {/* Slide Indicators */}
                 <div
                     className="flex items-center gap-2"
                     role="tablist"
@@ -170,34 +190,34 @@ export default function Hero({ index, setIndex }: HeroProps) {
                             aria-selected={i === safeIndex}
                             aria-label={s.title}
                             onClick={() => go(i)}
-                            className="group relative h-6 focus:outline-none"
-                            style={{
-                                ["--tw-ring-color" as string]: "#ffffff",
-                            }}
+                            className="group relative h-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
                         >
                             <span
-                                className={`relative block h-1.5 rounded-full bg-white/35 transition-all duration-300 group-focus-visible:ring-2 ${
+                                className={`relative block h-1.5 rounded-full transition-all duration-300 ${
                                     i === safeIndex
-                                        ? "w-12 bg-white"
-                                        : "w-6 group-hover:bg-white/60"
+                                        ? "w-12 bg-primary-foreground"
+                                        : "w-6 bg-primary-foreground/35 group-hover:bg-primary-foreground/60"
                                 }`}
                             />
                         </button>
                     ))}
                 </div>
+
+                {/* Previous / Next */}
                 <div className="flex items-center gap-2">
                     <button
                         type="button"
                         onClick={() => go(index - 1)}
-                        className="flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-white/10 backdrop-blur transition hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        className="flex h-10 w-10 items-center justify-center rounded-full border border-primary-foreground/40 bg-primary-foreground/10 text-primary-foreground backdrop-blur transition-colors hover:bg-primary-foreground/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground"
                         aria-label="Previous slide"
                     >
                         <ChevronLeft size={20} />
                     </button>
+
                     <button
                         type="button"
                         onClick={() => go(index + 1)}
-                        className="flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-white/10 backdrop-blur transition hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        className="flex h-10 w-10 items-center justify-center rounded-full border border-primary-foreground/40 bg-primary-foreground/10 text-primary-foreground backdrop-blur transition-colors hover:bg-primary-foreground/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground"
                         aria-label="Next slide"
                     >
                         <ChevronRight size={20} />

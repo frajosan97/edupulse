@@ -1,5 +1,5 @@
 // create.tsx
-import { InvoiceForm } from "@/components/forms/invoices";
+import { InvoiceForm } from "@/components/forms/invoices/invoice-form";
 import type { Tenant } from "@/types";
 
 interface Props {

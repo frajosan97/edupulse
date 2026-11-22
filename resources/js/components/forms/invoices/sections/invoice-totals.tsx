@@ -1,13 +1,16 @@
 // resources/js/components/invoices/sections/invoice-totals.tsx
 import { Separator } from "@/components/ui/separator";
-import { computeTotals, currency, type LineItem } from "../invoice-form-types";
+
+import { computeInvoiceTotals, currency } from "@/lib/invoice-form";
+import type { InvoiceLineInput } from "@/types/invoice";
 
 interface Props {
-    items: LineItem[];
+    items: InvoiceLineInput[];
 }
 
 export function InvoiceTotals({ items }: Props) {
-    const totals = computeTotals(items);
+    const totals = computeInvoiceTotals(items);
+
     return (
         <div className="flex justify-end">
             <div className="w-full max-w-sm rounded-lg bg-muted/40 p-4">
@@ -15,13 +18,13 @@ export function InvoiceTotals({ items }: Props) {
                     label="Subtotal"
                     value={currency.format(totals.subtotal)}
                 />
-                {totals.discount > 0 && (
+                {totals.discount_total > 0 && (
                     <Row
                         label="Discounts"
-                        value={`- ${currency.format(totals.discount)}`}
+                        value={`- ${currency.format(totals.discount_total)}`}
                     />
                 )}
-                <Row label="Tax" value={currency.format(totals.tax)} />
+                <Row label="Tax" value={currency.format(totals.tax_total)} />
                 <Separator className="my-2" />
                 <div className="flex items-baseline justify-between py-1">
                     <span className="font-semibold text-foreground">

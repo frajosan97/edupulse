@@ -42,82 +42,126 @@ Route::middleware([
     InitializeTenancyByDomain::class,
     PreventAccessFromCentralDomains::class,
 ])->group(function () {
+
     /*
     |-----------------------------------------------------------------------
-    | Module Activation Check
+    | Public Frontend Routes
     |-----------------------------------------------------------------------
     */
 
-    if (isModule()) {
-        Route::middleware(['auth', 'verified'])->group(function () {
-            /*
-            |-----------------------------------------------------------------------
-            | Dashboard
-            |-----------------------------------------------------------------------
-            */
+    Route::get('/', [HomeController::class, 'index'])->name('tenant.home');
 
-            Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    /*
+    |-----------------------------------------------------------------------
+    | Authenticated Routes
+    |-----------------------------------------------------------------------
+    */
 
-            /*
-            |-----------------------------------------------------------------------
-            | Resource Routes (CRUD Operations)
-            |-----------------------------------------------------------------------
-            */
-
-            Route::resources([
-                'staff' => StaffController::class,
-                'students' => StudentController::class,
-                'departments' => DepartmentController::class,
-                'streams' => StreamsController::class,
-                'classes' => ClassesController::class,
-                'class-streams' => ClassStreamsController::class,
-                'curricula' => CurriculumController::class,
-                'pathways' => PathwayController::class,
-                'subjects' => SubjectController::class,
-                'grading-systems' => GradingSystemController::class,
-                'grade-scales' => GradeScaleController::class,
-                'academic-years' => AcademicYearController::class,
-                'terms' => TermController::class,
-                'exams' => ExamController::class,
-                'results' => ResultController::class,
-                'school-slides' => SchoolSlideController::class
-            ]);
-
-            Route::prefix('staff/{staff}')->group(function () {
-                Route::post('classes/sync', [StaffAssignmentController::class, 'syncClasses'])
-                    ->name('staff.classes.sync');
-                Route::post('subjects/sync', [StaffAssignmentController::class, 'syncSubjects'])
-                    ->name('staff.subjects.sync');
-            });
-
-            Route::prefix('students/{student}')->group(function () {
-                Route::put('subjects', [StudentController::class, 'syncSubjects'])
-                    ->name('students.subjects.sync');
-            });
-
-            Route::prefix('exams/{exam}')->group(function () {
-                Route::post('classes/{examClass}/publish', [ExamController::class, 'publish'])
-                    ->name('exam-classes.publish');
-                Route::post('classes/{examClass}/unpublish', [ExamController::class, 'unpublish'])
-                    ->name('exam-classes.unpublish');
-            });
-
-            Route::prefix('results')->group(function () {
-                Route::post('request-students', [ResultController::class, 'requestStudents'])
-                    ->name('results.request-students');
-                Route::get('analysis/{exam}/{class}', [ResultController::class, 'analysis'])
-                    ->name('results.analysis');
-            });
-        });
-    } else {
+    Route::middleware(['auth', 'verified'])->group(function () {
         /*
         |-----------------------------------------------------------------------
-        | Public Frontend Routes
+        | Dashboard
         |-----------------------------------------------------------------------
         */
 
-        Route::get('/', [HomeController::class, 'index'])->name('home');
-    }
+        Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/dashboard/live', [DashboardController::class, 'live'])->name('dashboard.live');
+
+        /*
+        |-----------------------------------------------------------------------
+        | Resource Routes (CRUD Operations)
+        |-----------------------------------------------------------------------
+        |
+        | NOTE: `grade-scales` is NOT in this list — it is a nested resource
+        | under `grading-systems` (see below).
+        |
+        */
+
+        Route::resources([
+            'staff' => StaffController::class,
+            'students' => StudentController::class,
+            'departments' => DepartmentController::class,
+            'streams' => StreamsController::class,
+            'classes' => ClassesController::class,
+            'class-streams' => ClassStreamsController::class,
+            'curricula' => CurriculumController::class,
+            'pathways' => PathwayController::class,
+            'subjects' => SubjectController::class,
+            'grading-systems' => GradingSystemController::class,
+            'academic-years' => AcademicYearController::class,
+            'terms' => TermController::class,
+            'exams' => ExamController::class,
+            'results' => ResultController::class,
+            'school-slides' => SchoolSlideController::class,
+        ]);
+
+        /*
+        |-----------------------------------------------------------------------
+        | Grade Scales (nested under grading-systems)
+        |-----------------------------------------------------------------------
+        |
+        | The `GradeScaleController` implements only `store`, `update`, and
+        | `destroy`. Listing and showing scales happens on the grading-system
+        | detail page, so no `index` / `show` / `create` / `edit` routes are
+        | registered here.
+        |
+        */
+
+        Route::prefix('grading-systems/{grading_system}/grade-scales')->group(function () {
+            Route::post('/', [GradeScaleController::class, 'store'])
+                ->name('grading-systems.grade-scales.store');
+            Route::put('{grade_scale}', [GradeScaleController::class, 'update'])
+                ->name('grading-systems.grade-scales.update');
+            Route::delete('{grade_scale}', [GradeScaleController::class, 'destroy'])
+                ->name('grading-systems.grade-scales.destroy');
+        });
+
+        /*
+        |-----------------------------------------------------------------------
+        | Staff / Student Assignments
+        |-----------------------------------------------------------------------
+        */
+
+        Route::prefix('staff/{staff}')->group(function () {
+            Route::post('classes/sync', [StaffAssignmentController::class, 'syncClasses'])
+                ->name('staff.classes.sync');
+            Route::post('subjects/sync', [StaffAssignmentController::class, 'syncSubjects'])
+                ->name('staff.subjects.sync');
+        });
+
+        Route::prefix('students/{student}')->group(function () {
+            Route::put('subjects', [StudentController::class, 'syncSubjects'])
+                ->name('students.subjects.sync');
+        });
+
+        /*
+        |-----------------------------------------------------------------------
+        | Exam Publishing
+        |-----------------------------------------------------------------------
+        */
+
+        Route::prefix('exams/{exam}')->group(function () {
+            Route::post('classes/{examClass}/publish', [ExamController::class, 'publish'])
+                ->name('exam-classes.publish');
+            Route::post('classes/{examClass}/unpublish', [ExamController::class, 'unpublish'])
+                ->name('exam-classes.unpublish');
+        });
+
+        /*
+        |-----------------------------------------------------------------------
+        | Results Analysis
+        |-----------------------------------------------------------------------
+        */
+
+        Route::prefix('results')->group(function () {
+            Route::post('request-students', [ResultController::class, 'requestStudents'])
+                ->name('results.request-students');
+            Route::get('analysis/{exam}/{class}', [ResultController::class, 'analysis'])
+                ->name('results.analysis');
+            Route::get('print/{exam}/{class}', [ResultController::class, 'print'])
+                ->name('results.print');
+        });
+    });
 
     /*
     |-----------------------------------------------------------------------

@@ -20,6 +20,20 @@ class ClassStream extends Model
         'is_active' => 'boolean',
     ];
 
+    /**
+     * Expose the stream's name as `class_stream.name`.
+     *
+     * The `class_streams` table has no `name` column — the real name lives on
+     * the related `Stream` model. This accessor keeps call-sites like
+     * `$classStream->name` working, provided `stream` is eager-loaded.
+     */
+    protected $appends = ['name'];
+
+    public function getNameAttribute(): ?string
+    {
+        return $this->stream?->name;
+    }
+
     // ------------------------------------------------------------------
     // Core Relationships
     // ------------------------------------------------------------------
@@ -69,20 +83,18 @@ class ClassStream extends Model
 
     /**
      * Class-level teachers inherited from the parent class.
-     *
-     * FIX: class-level assignments have class_id set and class_stream_id NULL,
-     * so we cannot pivot through class_stream_id. Delegate to the parent class.
      */
     public function classLevelTeachers()
     {
         if (!$this->class) {
-            return Teacher::whereRaw('1 = 0'); // empty query builder fallback
+            return Teacher::whereRaw('1 = 0');
         }
+
         return $this->class->classTeachers();
     }
 
     // ------------------------------------------------------------------
-    // Role-specific relationships (proper relations — no ->first())
+    // Role-specific relationships
     // ------------------------------------------------------------------
 
     public function streamPrimaryTeachers()
@@ -129,10 +141,6 @@ class ClassStream extends Model
         return $this->classLevelTeachers()->get();
     }
 
-    /**
-     * All teachers effective for this stream: class-level (inherited) plus
-     * stream-level. Deduplicated by teacher id.
-     */
     public function getAllTeachers()
     {
         return $this->classLevelTeachers()

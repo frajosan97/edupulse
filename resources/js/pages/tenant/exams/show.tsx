@@ -11,7 +11,6 @@ import {
     Loader2,
     Power,
     Printer,
-    RotateCcw,
     Send,
     Star,
     Trash2,
@@ -20,8 +19,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, LaravelPaginator } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { StatsCards, type StatCardData } from "@/components/stats-cards";
 import { Button } from "@/components/ui/button";
@@ -44,15 +43,35 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+import {
+    index as examsIndex,
+    show as examsShow,
+    destroy as examsDestroy,
+} from "@/routes/exams";
+import {
+    publish as examClassesPublish,
+    unpublish as examClassesUnpublish,
+} from "@/routes/exam-classes";
+import {
+    analysis as resultsAnalysis,
+    print as resultsPrint,
+} from "@/routes/results";
+
 import type {
     Exam,
     ExamClass,
-    ExamClassFilters,
     ExamPermissions,
     ExamStatus,
     ExamStatusColor,
+    PaginatedData,
 } from "@/types";
 import { formatDateTime } from "@/lib/formatters";
+
+/* ✅ Local filter type that extends DataTableFilters — mirrors StaffFiltersFull */
+interface ExamClassFiltersFull extends DataTableFilters {
+    status?: "" | "1" | "0";
+    level?: string;
+}
 
 const easeOut = [0.16, 1, 0.3, 1] as const;
 
@@ -60,8 +79,8 @@ const easeOut = [0.16, 1, 0.3, 1] as const;
 
 interface Props {
     exam: Exam;
-    examClasses: LaravelPaginator<ExamClass>;
-    filters: ExamClassFilters;
+    examClasses: PaginatedData<ExamClass>;
+    filters: ExamClassFiltersFull;
     can: ExamPermissions;
 }
 
@@ -75,8 +94,6 @@ const STATUS_BADGE: Record<ExamStatusColor, string> = {
     red: "bg-destructive hover:bg-destructive/90",
 };
 
-/** Mirrors `Exam::statusColor()` so the badge still renders if the backend
- *  omits `status_color` (e.g. an older resource). */
 const STATUS_COLOR_FALLBACK: Record<ExamStatus, ExamStatusColor> = {
     draft: "yellow",
     scheduled: "blue",
@@ -128,13 +145,8 @@ export default function ExamShowPage({
 
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
-    const [restoreOpen, setRestoreOpen] = useState(false);
-    const [restoring, setRestoring] = useState(false);
-    const [forceOpen, setForceOpen] = useState(false);
-    const [forcing, setForcing] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
 
-    // Per-row publish/unpublish loading flags (keyed by ExamClass row id).
     const [publishingId, setPublishingId] = useState<number | null>(null);
     const [unpublishingId, setUnpublishingId] = useState<number | null>(null);
 
@@ -145,7 +157,6 @@ export default function ExamShowPage({
 
     const isTrashed = !!exam.deleted_at;
 
-    // ─── Status badge derivation (matches analysis.tsx) ─────────
     const statusColor: ExamStatusColor =
         exam.status_color ??
         (exam.status ? STATUS_COLOR_FALLBACK[exam.status] : "gray");
@@ -159,45 +170,27 @@ export default function ExamShowPage({
 
     const confirmDelete = useCallback(() => {
         setDeleting(true);
-        router.delete(route("exams.destroy", { exam: exam.id }), {
-            onSuccess: () => toast.success(`"${exam.name}" removed.`),
+        router.delete(examsDestroy(exam.id).url, {
+            onSuccess: () => {
+                toast.success(`"${exam.name}" removed.`);
+                setDeleteOpen(false);
+            },
             onError: () => toast.error("Failed to remove exam."),
             onFinish: () => setDeleting(false),
         });
     }, [exam.id, exam.name]);
-
-    const confirmRestore = useCallback(() => {
-        setRestoring(true);
-        router.post(
-            route("exams.restore", { id: exam.id }),
-            {},
-            {
-                onSuccess: () => toast.success(`"${exam.name}" restored.`),
-                onError: () => toast.error("Failed to restore exam."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    }, [exam.id, exam.name]);
-
-    const confirmForceDelete = useCallback(() => {
-        setForcing(true);
-        router.delete(route("exams.force-delete", { id: exam.id }), {
-            onSuccess: () => toast.success("Exam permanently deleted."),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
-        });
-    }, [exam.id]);
 
     const handleRefresh = () => {
         setIsRefreshing(true);
         router.reload({ onFinish: () => setIsRefreshing(false) });
     };
 
-    // ─── Row actions ────────────────────────────────────────────
-
     const handlePrint = (c: ExamClass) => {
         window.open(
-            route("results.print", { exam: exam.id, class: c.class_id }),
+            resultsPrint({
+                exam: exam.id,
+                class: c.class_id,
+            }).url,
             "_blank",
             "noopener,noreferrer",
         );
@@ -206,10 +199,10 @@ export default function ExamShowPage({
     const handlePublish = (c: ExamClass) => {
         setPublishingId(c.id);
         router.post(
-            route("exam-classes.publish", {
+            examClassesPublish({
                 exam: exam.id,
                 examClass: c.id,
-            }),
+            }).url,
             {},
             {
                 preserveScroll: true,
@@ -223,10 +216,10 @@ export default function ExamShowPage({
     const handleUnpublish = (c: ExamClass) => {
         setUnpublishingId(c.id);
         router.post(
-            route("exam-classes.unpublish", {
+            examClassesUnpublish({
                 exam: exam.id,
                 examClass: c.id,
-            }),
+            }).url,
             {},
             {
                 preserveScroll: true,
@@ -240,7 +233,6 @@ export default function ExamShowPage({
     const classCount = exam.exam_classes_count ?? examClasses.total;
     const resultsCount = exam.results_count ?? 0;
 
-    // ─── Stat Cards ─────────────────────────────────────────────
     const statCards: StatCardData[] = [
         {
             id: "classes",
@@ -277,7 +269,6 @@ export default function ExamShowPage({
         },
     ];
 
-    // ─── Columns (DataTable) ────────────────────────────────────
     const columns: Column<ExamClass>[] = useMemo(
         () => [
             {
@@ -406,7 +397,6 @@ export default function ExamShowPage({
                     }
                     statuses={
                         <>
-                            {/* Primary status badge — driven by status_color / status_label */}
                             <Badge
                                 className={cn(
                                     "rounded-full px-3 py-1 font-semibold text-white border-none",
@@ -444,70 +434,43 @@ export default function ExamShowPage({
                             )}
                         </>
                     }
-                    backHref={route("exams.index")}
+                    backHref={examsIndex().url}
                     onRefresh={handleRefresh}
                     isRefreshing={isRefreshing}
                     actions={
-                        <>
-                            {!isTrashed && can.delete && (
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                    onClick={() => setDeleteOpen(true)}
-                                >
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
-                            )}
-
-                            {isTrashed && can.restore && (
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                    onClick={() => setRestoreOpen(true)}
-                                >
-                                    <RotateCcw className="h-4 w-4" />
-                                </Button>
-                            )}
-
-                            {isTrashed && can.forceDelete && (
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                    onClick={() => setForceOpen(true)}
-                                >
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
-                            )}
-                        </>
+                        !isTrashed &&
+                        can.delete && (
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() => setDeleteOpen(true)}
+                            >
+                                <Trash2 className="h-4 w-4" />
+                            </Button>
+                        )
                     }
                 />
 
-                {/* Stats grid */}
                 <StatsCards data={statCards} />
 
-                {/* Classes DataTable */}
                 <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.25, ease: easeOut }}
                 >
-                    <DataTable<ExamClass, ExamClassFilters>
+                    <DataTable<ExamClass, ExamClassFiltersFull>
                         paginator={examClasses}
                         filters={filters}
                         columns={columns}
-                        routeName="exams.show"
+                        routeAction={examsShow}
                         routeParams={{ exam: exam.id }}
                         rowKey={(c) => c.id}
                         searchPlaceholder="Search classes or streams…"
+                        emptyIcon={Users}
                         emptyTitle="No classes assigned"
                         emptyDescription={
-                            filters.search ||
-                            filters.status ||
-                            filters.level ||
-                            filters.trashed
+                            filters.search || filters.status || filters.level
                                 ? "Try adjusting your filters."
                                 : "This exam has no classes yet."
                         }
@@ -517,7 +480,6 @@ export default function ExamShowPage({
 
                             return (
                                 <>
-                                    {/* Analyze */}
                                     <Tooltip>
                                         <TooltipTrigger asChild>
                                             <Button
@@ -527,13 +489,12 @@ export default function ExamShowPage({
                                                 asChild
                                             >
                                                 <Link
-                                                    href={route(
-                                                        "results.analysis",
-                                                        {
+                                                    href={
+                                                        resultsAnalysis({
                                                             exam: exam.id,
                                                             class: c.class_id,
-                                                        },
-                                                    )}
+                                                        }).url
+                                                    }
                                                 >
                                                     <BarChart3 className="h-4 w-4" />
                                                     <span className="sr-only">
@@ -547,7 +508,6 @@ export default function ExamShowPage({
                                         </TooltipContent>
                                     </Tooltip>
 
-                                    {/* Print */}
                                     <Tooltip>
                                         <TooltipTrigger asChild>
                                             <Button
@@ -567,7 +527,6 @@ export default function ExamShowPage({
                                         </TooltipContent>
                                     </Tooltip>
 
-                                    {/* Publish / Unpublish */}
                                     {c.is_active ? (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
@@ -657,75 +616,6 @@ export default function ExamShowPage({
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* ─── Restore ─── */}
-            <AlertDialog open={restoreOpen} onOpenChange={setRestoreOpen}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Restore exam?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{exam.name}</strong> will be restored and
-                            visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(ev) => {
-                                ev.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* ─── Force-delete ─── */}
-            <AlertDialog open={forceOpen} onOpenChange={setForceOpen}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{exam.name}</strong> and all its related
-                            records will be permanently deleted.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(ev) => {
-                                ev.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

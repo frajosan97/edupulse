@@ -13,7 +13,7 @@ export interface DomainRow {
     id?: number | string;
     domain: string;
     is_primary: boolean;
-    status: "active" | "inactive";
+    status: "active" | "inactive" | "pending";
     auto_generated?: boolean;
     dismissed?: boolean;
 }

@@ -12,10 +12,10 @@ use App\Http\Requests\Tenant\UpdateResultRequest;
 use App\Models\Classes;
 use App\Models\Exam;
 use App\Models\ExamClass;
+use App\Models\Pathway;
 use App\Models\Result;
 use App\Services\Tenant\ResultReportingService;
 use App\Services\Tenant\ResultService;
-use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -46,21 +46,18 @@ class ResultController extends Controller
 
     /*
     |--------------------------------------------------------------------------
-    | Analysis (Aggregates for a specific exam + class)
+    | Analysis
     |--------------------------------------------------------------------------
     |
-    | All aggregation goes through ResultReportingService:
-    |   - classSummary()       → DB aggregate, 1 query
-    |   - meritList()          → DB-paginated, correctly scoped search
-    |   - subjectStats()       → DB GROUP BY per subject
-    |   - gradeDistribution()  → driver-agnostic grade bucketing
-    |   - classImprovement()   → current vs previous exam delta
-    |   - topStudents()        → top N
+    | Aggregations are delegated to ResultReportingService.
     |
     */
 
-    public function analysis(IndexAnalysisRequest $request, Exam $exam, int $class)
-    {
+    public function analysis(
+        IndexAnalysisRequest $request,
+        Exam $exam,
+        int $class
+    ) {
         $examClass = ExamClass::where('exam_id', $exam->id)
             ->where('class_id', $class)
             ->first();
@@ -69,54 +66,23 @@ class ResultController extends Controller
             abort(404, 'This class is not assigned to the requested exam.');
         }
 
-        $examClass->loadMissing(['class', 'exam', 'classStream']);
+        $examClass->loadMissing([
+            'class',
+            'exam',
+            'classStream',
+            'classStream.stream',
+        ]);
 
         $classModel = Classes::findOrFail($class);
+
         $filters = $request->filters();
 
-        /* -----------------------------------------------------------------
-         | Summary (header stats)
-         |----------------------------------------------------------------- */
         $summary = array_merge(
             $this->reports->classSummary($examClass),
             [
                 'is_exam_published' => (bool) $exam->is_published,
             ]
         );
-
-        /* -----------------------------------------------------------------
-         | Merit list (paginated, DB-ranked, correctly scoped search)
-         |
-         | The search + grade filters are applied to the *query* before
-         | pagination — not to the paginator afterwards. Filtering a
-         | paginator after it's been built cannot work because the SQL has
-         | already executed.
-         |----------------------------------------------------------------- */
-        $merit = $this->reports->meritList(
-            $examClass,
-            $request,
-            $this->meritScopeClosure($filters['search'] ?? '', $filters['grade'] ?? ''),
-        );
-
-        /* -----------------------------------------------------------------
-         | Subject stats
-         |----------------------------------------------------------------- */
-        $subjects = $this->reports->subjectStats($examClass);
-
-        /* -----------------------------------------------------------------
-         | Grade distribution (overall / subject / gender / stream / pathway)
-         |----------------------------------------------------------------- */
-        $distribution = $this->reports->gradeDistribution($examClass);
-
-        /* -----------------------------------------------------------------
-         | Improvement vs previous exam
-         |----------------------------------------------------------------- */
-        $improvement = $this->reports->classImprovement($examClass);
-
-        /* -----------------------------------------------------------------
-         | Top students
-         |----------------------------------------------------------------- */
-        $top = $this->reports->topStudents($examClass, 10);
 
         return Inertia::render('tenant/results/analysis', [
             'exam' => $exam->only([
@@ -129,15 +95,125 @@ class ResultController extends Controller
                 'status_color',
                 'is_published',
             ]),
-            'class' => $classModel->only(['id', 'name']),
-            'merit' => $merit,
-            'subjects' => $subjects,
-            'distribution' => $distribution,
-            'improvement' => $improvement,
-            'top' => $top,
+
+            'class' => [
+                'id' => $classModel->id,
+                'name' => $classModel->name,
+                'is_cbc' => (bool) $classModel->is_cbc,
+            ],
+
+            // Class is always first, followed by streams or pathways.
+            'reportGroups' => $this->reportGroupsForClass($classModel),
+
+            'merit' => $this->reports->meritList($examClass, $request),
+
+            'subjects' => $this->reports->subjectStats($examClass),
+
+            'distribution' => $this->reports->gradeDistribution($examClass),
+
+            'improvement' => $this->reports->classImprovement($examClass),
+
+            'top' => $this->reports->topStudents($examClass, 10),
+
             'summary' => $summary,
+
             'filters' => $filters,
         ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Report Groups
+    |--------------------------------------------------------------------------
+    |
+    | Builds the options used by the Merit List and Report Forms dropdowns.
+    |
+    | 8-4-4:
+    |   1. Class
+    |   2. Actual class streams
+    |
+    | CBC:
+    |   1. Class
+    |   2. CBC pathways
+    |
+    | The class is deliberately placed first.
+    |
+    */
+
+    private function reportGroupsForClass(Classes $class): array
+    {
+        // Always include the entire class as the first option.
+        $groups = [
+            [
+                'id' => (int) $class->id,
+                'label' => $class->name,
+                'code' => null,
+                'type' => 'class',
+            ],
+        ];
+
+        /*
+        |--------------------------------------------------------------------------
+        | CBC pathways
+        |--------------------------------------------------------------------------
+        */
+
+        if ($class->is_cbc) {
+            $pathways = Pathway::CBC()
+                ->get()
+                ->sortBy(
+                    fn($pathway) => $pathway->name
+                        ?: $pathway->code
+                        ?: ('Pathway ' . $pathway->id)
+                )
+                ->values();
+
+            foreach ($pathways as $pathway) {
+                $groups[] = [
+                    'id' => (int) $pathway->id,
+
+                    'label' => $pathway->name
+                        ?: $pathway->code
+                        ?: ('Pathway ' . $pathway->id),
+
+                    'code' => $pathway->code,
+
+                    'type' => 'pathway',
+                ];
+            }
+
+            return $groups;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 8-4-4 class streams
+        |--------------------------------------------------------------------------
+        */
+
+        $classStreams = $class->classStreams()
+            ->with('stream')
+            ->get()
+            ->sortBy(
+                fn($classStream) => $classStream->stream?->name
+                    ?: ('Stream ' . $classStream->id)
+            )
+            ->values();
+
+        foreach ($classStreams as $classStream) {
+            $groups[] = [
+                'id' => (int) $classStream->id,
+
+                'label' => $classStream->stream?->name
+                    ?: ('Stream ' . $classStream->id),
+
+                'code' => null,
+
+                'type' => 'stream',
+            ];
+        }
+
+        return $groups;
     }
 
     /*
@@ -189,11 +265,6 @@ class ResultController extends Controller
     |--------------------------------------------------------------------------
     | Show
     |--------------------------------------------------------------------------
-    |
-    | Uses ResultReportingService::studentResultDetail() which returns the
-    | result, the student summary and the improvement delta vs the previous
-    | exam.
-    |
     */
 
     public function show(Result $result)
@@ -208,11 +279,14 @@ class ResultController extends Controller
             'student' => $detail['student'],
             'subjects' => $detail['subjects'],
             'improvement' => $detail['improvement'],
+
             'summary' => [
                 'percentage' => $loaded->percentage,
                 'is_published' => $loaded->isPublished(),
                 'subjects_count' => $loaded->resultSubjects->count(),
-                'locked_count' => $loaded->resultSubjects->where('is_locked', true)->count(),
+                'locked_count' => $loaded->resultSubjects
+                    ->where('is_locked', true)
+                    ->count(),
             ],
         ]);
     }
@@ -239,8 +313,10 @@ class ResultController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function update(UpdateResultRequest $request, Result $result)
-    {
+    public function update(
+        UpdateResultRequest $request,
+        Result $result
+    ) {
         $this->results->update($result, $request->validated());
 
         return back()->with('success', 'Result updated successfully.');
@@ -252,9 +328,12 @@ class ResultController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function publish(PublishResultRequest $request, Result $result)
-    {
+    public function publish(
+        PublishResultRequest $request,
+        Result $result
+    ) {
         $isPublished = $request->boolean('is_published');
+
         $this->results->publish($result, $isPublished);
 
         return back()->with(
@@ -274,42 +353,5 @@ class ResultController extends Controller
         $result->delete();
 
         return back()->with('success', 'Result archived.');
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Private helpers
-    |--------------------------------------------------------------------------
-    */
-
-    /**
-     * Build a closure that scopes the merit query by search + grade.
-     *
-     * Passed into `ResultReportingService::meritList()` and applied *before*
-     * pagination, so the SQL reflects the filters. Previously the controller
-     * tried to apply filters to the paginator after it had already been
-     * built — that's a no-op because the query has already executed.
-     */
-    private function meritScopeClosure(string $search, string $grade): ?callable
-    {
-        if ($search === '' && $grade === '') {
-            return null;
-        }
-
-        return function (Builder $query) use ($search, $grade) {
-            if ($search !== '') {
-                $term = '%' . $search . '%';
-                $query->where(function (Builder $q) use ($term) {
-                    $q->whereHas('student', function (Builder $student) use ($term) {
-                        $student->where('name', 'like', $term)
-                            ->orWhere('admission_number', 'like', $term);
-                    });
-                });
-            }
-
-            if ($grade !== '') {
-                $query->where('grade', $grade);
-            }
-        };
     }
 }

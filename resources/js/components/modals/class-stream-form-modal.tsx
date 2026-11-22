@@ -26,6 +26,7 @@ import {
     toOptions,
 } from "@/components/ui/form-select";
 
+import classStreams from "@/routes/class-streams";
 import type { ClassStream } from "@/types";
 
 /* ------------------------------------------------------------------ */
@@ -152,9 +153,9 @@ export default function ClassStreamFormModal({
         };
 
         if (classStream) {
-            put(route("class-streams.update", classStream.id), options);
+            put(classStreams.update.url(classStream.id), options);
         } else {
-            post(route("class-streams.store"), options);
+            post(classStreams.store.url(), options);
         }
     };
 

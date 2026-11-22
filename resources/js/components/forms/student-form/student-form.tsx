@@ -1,35 +1,36 @@
 // resources/js/components/forms/student-form/student-form.tsx
 import { Head, useForm } from "@inertiajs/react";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     AlertCircle,
+    Check,
+    ChevronRight,
     GraduationCap,
     Hash,
-    Image as ImageIcon,
+    Info,
     Loader2,
-    Pencil,
-    PenTool,
+    Lock,
     Save,
-    Upload,
     User,
     UserPlus,
     Users,
+    X,
 } from "lucide-react";
 
-import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader } from "@/components/page-header";
+import { cn } from "@/lib/utils";
 import useAppData from "@/hooks/use-app-data";
+import StudentController from "@/routes/students";
 import type { GuardianFormRow } from "@/types/student";
+import { DEFAULT_GENDERS, DEFAULT_STATUSES } from "../../../lib/student-form";
 
-import { FieldError } from "./shared/field-error";
 import { PersonalTab } from "./tabs/personal-tab";
 import { AdmissionTab } from "./tabs/admission-tab";
 import { PlacementTab } from "./tabs/placement-tab";
 import { GuardiansTab } from "./tabs/guardians-tab";
-import { submitStudentForm, todayISO } from "./submit";
-import { DEFAULT_GENDERS, DEFAULT_STATUSES } from "./constants";
+
 import { TAB_ORDER, tabForErrorKey } from "./types";
 import type {
     GenderValue,
@@ -37,6 +38,132 @@ import type {
     StudentFormProps,
     StudentTab,
 } from "./types";
+
+/* -------------------------------------------------------------------------- */
+/*                                  Constants                                 */
+/* -------------------------------------------------------------------------- */
+
+const TABS: {
+    key: StudentTab;
+    label: string;
+    description: string;
+    icon: React.ComponentType<{ className?: string }>;
+}[] = [
+    {
+        key: "personal",
+        label: "Personal",
+        description: "Name, contact & photo",
+        icon: User,
+    },
+    {
+        key: "admission",
+        label: "Admission",
+        description: "Numbers & dates",
+        icon: Hash,
+    },
+    {
+        key: "placement",
+        label: "Placement",
+        description: "Class, stream & pathway",
+        icon: GraduationCap,
+    },
+    {
+        key: "guardians",
+        label: "Guardians",
+        description: "Parents & primary contact",
+        icon: Users,
+    },
+];
+
+function todayISO(): string {
+    return new Date().toISOString().slice(0, 10);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                Tab nav                                     */
+/* -------------------------------------------------------------------------- */
+
+function TabNav({
+    active,
+    onSelect,
+    errorMap,
+}: {
+    active: StudentTab;
+    onSelect: (t: StudentTab) => void;
+    errorMap: Record<StudentTab, boolean>;
+}) {
+    return (
+        // ✅ FIX: w-full + min-w-0 so nav can't push the parent grid wider on mobile.
+        //    overflow-x-auto is preserved but now contained.
+        <nav
+            aria-label="Form sections"
+            className="flex w-full min-w-0 gap-1 overflow-x-auto overscroll-x-contain rounded-xl border bg-card p-1 scrollbar-thin lg:flex-col lg:gap-0.5 lg:overflow-visible lg:p-2"
+        >
+            {TABS.map((t, i) => {
+                const isActive = active === t.key;
+                const hasError = errorMap[t.key];
+                const Icon = t.icon;
+                return (
+                    <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => onSelect(t.key)}
+                        aria-current={isActive ? "step" : undefined}
+                        className={cn(
+                            // ✅ FIX: shrink-0 on mobile so buttons don't squash inside
+                            //    the scroll container; lg:shrink back on desktop column.
+                            "group relative flex shrink-0 min-w-fit items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors lg:w-full lg:shrink",
+                            isActive
+                                ? "bg-primary text-primary-foreground shadow-sm"
+                                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                    >
+                        <span
+                            className={cn(
+                                "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold",
+                                isActive
+                                    ? "border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground"
+                                    : hasError
+                                      ? "border-rose-300 bg-rose-50 text-rose-600 dark:bg-rose-900/20"
+                                      : "border-muted bg-background text-muted-foreground group-hover:border-foreground/20",
+                            )}
+                        >
+                            {hasError ? (
+                                <Info className="h-3.5 w-3.5" />
+                            ) : isActive ? (
+                                <Check className="h-3.5 w-3.5" />
+                            ) : (
+                                i + 1
+                            )}
+                        </span>
+                        <span className="hidden min-w-0 flex-col lg:flex">
+                            <span className="truncate text-xs font-semibold">
+                                {t.label}
+                            </span>
+                            <span
+                                className={cn(
+                                    "truncate text-[11px]",
+                                    isActive
+                                        ? "text-primary-foreground/70"
+                                        : "text-muted-foreground/80",
+                                )}
+                            >
+                                {t.description}
+                            </span>
+                        </span>
+                        <span className="text-xs font-medium lg:hidden">
+                            {t.label}
+                        </span>
+                        {!isActive && (
+                            <ChevronRight className="ml-auto hidden h-4 w-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 lg:block" />
+                        )}
+                        <Icon className="ml-auto h-4 w-4 shrink-0 opacity-60 lg:hidden" />
+                    </button>
+                );
+            })}
+        </nav>
+    );
+}
 
 /* -------------------------------------------------------------------------- */
 /*                                  Component                                 */
@@ -54,17 +181,14 @@ export function StudentForm({
     guardianOptions = [],
 }: StudentFormProps) {
     const isEdit = mode === "edit" && !!student;
-
     const { tenant, contacts } = useAppData();
 
     const primaryDomain = useMemo(() => {
         const fromTenant = (tenant as { domain?: string } | null)?.domain;
         if (fromTenant)
             return fromTenant.trim().toLowerCase().replace(/^@/, "");
-
         const fromEmail = contacts?.email?.split("@")[1];
         if (fromEmail) return fromEmail.trim().toLowerCase();
-
         return "school.ac.ke";
     }, [tenant, contacts]);
 
@@ -83,6 +207,8 @@ export function StudentForm({
     const {
         data,
         setData,
+        post,
+        put,
         processing,
         errors,
         reset,
@@ -99,14 +225,10 @@ export function StudentForm({
         status: (student?.user?.status as any) ?? "active",
         avatar: null,
         signature: null,
-
         admission_number: student?.admission_number ?? "",
         assessment_number: student?.assessment_number ?? "",
         date_of_birth: student?.date_of_birth ?? "",
-
-        // Auto-fill today on create; keep the stored value on edit.
         admission_date: student?.admission_date ?? todayISO(),
-
         curriculum_id: student?.curriculum_id
             ? String(student.curriculum_id)
             : "",
@@ -116,73 +238,30 @@ export function StudentForm({
             ? String(student.class_stream_id)
             : "",
         kcpe_marks:
-            student?.kcpe_marks !== null && student?.kcpe_marks !== undefined
-                ? String(student.kcpe_marks)
-                : "",
-        points:
-            student?.points !== null && student?.points !== undefined
-                ? String(student.points)
-                : "",
+            student?.kcpe_marks != null ? String(student.kcpe_marks) : "",
+        points: student?.points != null ? String(student.points) : "",
         guardians: initialGuardians,
     });
-
-    /**
-     * Re-seed today's date after a successful create so the reset form
-     * comes back with a fresh "today" rather than an empty field (or a
-     * stale date captured at mount time).
-     */
-    const setDefaultsWithToday = () => {
-        setDefaults();
-        setData("admission_date", todayISO());
-    };
 
     const [submitting, setSubmitting] = useState(false);
     const [activeTab, setActiveTab] = useState<StudentTab>("personal");
     const busy = processing || submitting;
 
-    const avatarInputRef = useRef<HTMLInputElement>(null);
-    const signatureInputRef = useRef<HTMLInputElement>(null);
-
+    /* -------------------- Generated email -------------------- */
     const generatedEmail = useMemo(() => {
         const local = (data.admission_number ?? "")
             .trim()
             .toLowerCase()
             .replace(/[^a-z0-9._-]/g, "");
-        if (!local) return "";
-        return `${local}@${primaryDomain}`;
+        return local ? `${local}@${primaryDomain}` : "";
     }, [data.admission_number, primaryDomain]);
 
     useEffect(() => {
-        if (data.email !== generatedEmail) {
-            setData("email", generatedEmail);
-        }
+        if (data.email !== generatedEmail) setData("email", generatedEmail);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [generatedEmail]);
 
-    const avatarPreview = useMemo(() => {
-        if (data.avatar) return URL.createObjectURL(data.avatar);
-        return student?.user?.avatar_url ?? null;
-    }, [data.avatar, student?.user?.avatar_url]);
-
-    const signaturePreview = useMemo(() => {
-        if (data.signature) return URL.createObjectURL(data.signature);
-        return student?.user?.signature_url ?? null;
-    }, [data.signature, student?.user?.signature_url]);
-
-    useEffect(() => {
-        if (avatarPreview?.startsWith("blob:")) {
-            return () => URL.revokeObjectURL(avatarPreview);
-        }
-    }, [avatarPreview]);
-
-    useEffect(() => {
-        if (signaturePreview?.startsWith("blob:")) {
-            return () => URL.revokeObjectURL(signaturePreview);
-        }
-    }, [signaturePreview]);
-
     /* -------------------- Guardian handlers -------------------- */
-
     const addGuardian = () => {
         setData("guardians", [
             ...data.guardians,
@@ -198,84 +277,119 @@ export function StudentForm({
             },
         ]);
     };
-
     const updateGuardian = (index: number, patch: Partial<GuardianFormRow>) => {
         const next = data.guardians.map((g, i) =>
             i === index ? { ...g, ...patch } : g,
         );
-
-        if (patch.is_primary === true) {
+        if (patch.is_primary === true)
             next.forEach((g, i) => {
                 if (i !== index) g.is_primary = false;
             });
-        }
-
         setData("guardians", next);
     };
-
     const removeGuardian = (index: number) => {
         const next = data.guardians.filter((_, i) => i !== index);
-
-        if (!next.some((g) => g.is_primary) && next.length > 0) {
+        if (!next.some((g) => g.is_primary) && next.length > 0)
             next[0].is_primary = true;
-        }
-
         setData("guardians", next);
     };
 
+    /* -------------------- Error → tab mapping -------------------- */
+    const errorMap = useMemo<Record<StudentTab, boolean>>(() => {
+        const keys = Object.keys(errors as Record<string, unknown>);
+        const has = (fields: string[]) => fields.some((f) => keys.includes(f));
+        return {
+            personal: has([
+                "first_name",
+                "other_name",
+                "last_name",
+                "email",
+                "phone",
+                "gender",
+                "status",
+                "avatar",
+                "signature",
+                "date_of_birth",
+            ]),
+            admission: has([
+                "admission_number",
+                "assessment_number",
+                "admission_date",
+                "kcpe_marks",
+                "points",
+            ]),
+            placement: has([
+                "curriculum_id",
+                "pathway_id",
+                "class_id",
+                "class_stream_id",
+            ]),
+            guardians: keys.some((k) => k.startsWith("guardians")),
+        };
+    }, [errors]);
+
+    const submittedOnce = useRef(false);
+    useEffect(() => {
+        if (!submittedOnce.current || processing) return;
+        const firstErrorTab = TAB_ORDER.find((t) => errorMap[t]);
+        if (firstErrorTab) setActiveTab(firstErrorTab);
+    }, [errorMap, processing]);
+
     /* -------------------- Submit -------------------- */
-
-    const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-        submitStudentForm({
-            e,
-            data,
-            student,
+    const submit = useCallback(
+        (e: React.FormEvent) => {
+            e.preventDefault();
+            submittedOnce.current = true;
+            setSubmitting(true);
+            const options = {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setSubmitting(false);
+                    reset();
+                    setDefaults();
+                    setData("admission_date", todayISO());
+                },
+                onError: (errs: Record<string, string>) => {
+                    setSubmitting(false);
+                    clearErrors();
+                    setError(errs);
+                },
+                onFinish: () => setSubmitting(false),
+            };
+            if (isEdit && student)
+                put(StudentController.update.url(student.id), options);
+            else post(StudentController.store.url(), options);
+        },
+        [
             isEdit,
-            busy,
-            setSubmitting,
+            student,
+            put,
+            post,
             reset,
-            setDefaults: setDefaultsWithToday,
-            onValidationError: (serverErrors) => {
-                clearErrors();
-                setError(serverErrors);
+            setDefaults,
+            setData,
+            setError,
+            clearErrors,
+        ],
+    );
 
-                const firstTabWithError = TAB_ORDER.find((tab) =>
-                    Object.keys(serverErrors).some(
-                        (key) => tabForErrorKey(key) === tab,
-                    ),
-                );
-
-                if (firstTabWithError) {
-                    setActiveTab(firstTabWithError);
-                }
-            },
-        });
-    };
-
-    const handleReset = () => {
+    const cancel = useCallback(() => {
         reset();
         clearErrors();
-        setActiveTab("personal");
-        // Keep admission_date defaulted to today after a manual reset too.
-        setData("admission_date", todayISO());
-        toast.info("Form reset.");
-    };
+        window.location.href = StudentController.index.url();
+    }, [reset, clearErrors]);
 
-    /* -------------------- Tab-level errors map -------------------- */
-
-    const flatErrors = errors as Record<string, string>;
-
+    /* -------------------- Shared tab props -------------------- */
     const tabProps = {
         data,
         setData,
-        errors: flatErrors,
+        errors: errors as Record<string, string>,
         busy,
         generatedEmail,
         primaryDomain,
     };
 
     /* -------------------- Render -------------------- */
-
     return (
         <>
             <Head
@@ -286,13 +400,15 @@ export function StudentForm({
                 }
             />
 
-            <div className="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-6">
+            {/* ✅ FIX: min-w-0 + overflow-x-clip prevent any child from causing page-level
+                     horizontal scroll on mobile. */}
+            <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5 overflow-x-clip p-4 md:p-6">
                 <PageHeader
                     title={isEdit ? "Edit Student" : "Add Student"}
                     icon={
                         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
                             {isEdit ? (
-                                <Pencil className="h-6 w-6" />
+                                <User className="h-6 w-6" />
                             ) : (
                                 <UserPlus className="h-6 w-6" />
                             )}
@@ -301,192 +417,88 @@ export function StudentForm({
                     meta={
                         <p className="text-sm text-muted-foreground">
                             {isEdit
-                                ? `Updating ${
-                                      student?.user?.name ?? "student"
-                                  }. Changes take effect immediately.`
+                                ? `Updating ${student?.user?.name ?? "student"}. Changes take effect immediately.`
                                 : "Add a new student to your school."}
                         </p>
                     }
-                    backHref={route("students.index")}
+                    backHref={StudentController.index.url()}
                 />
 
-                <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                    {Object.keys(errors).length > 0 && (
-                        <div
-                            role="alert"
-                            className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300"
-                        >
-                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                            <div className="min-w-0">
-                                <strong className="block">
-                                    Please fix {Object.keys(errors).length}{" "}
-                                    field
-                                    {Object.keys(errors).length === 1
-                                        ? ""
-                                        : "s"}
-                                    :
-                                </strong>
-                                <ul className="mt-1 list-disc pl-5">
-                                    {Object.entries(errors).map(
-                                        ([field, msg]) => (
-                                            <li key={field}>
-                                                <span className="font-mono text-xs">
-                                                    {field}
-                                                </span>
-                                                : {msg as string}
-                                            </li>
-                                        ),
-                                    )}
-                                </ul>
-                            </div>
+                <form
+                    onSubmit={submit}
+                    // ✅ FIX: min-w-0 on grid so 1fr column can shrink below content size on mobile.
+                    className="grid min-w-0 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]"
+                >
+                    {/* ✅ FIX: min-w-0 on aside so the horizontal nav can scroll
+                             without stretching the grid column. */}
+                    <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+                        <TabNav
+                            active={activeTab}
+                            onSelect={setActiveTab}
+                            errorMap={errorMap}
+                        />
+                        <div className="mt-4 hidden rounded-xl border bg-muted/40 p-3 text-xs text-muted-foreground lg:block">
+                            <p className="flex items-start gap-1.5">
+                                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                    Required fields are marked with a red dot.
+                                    Save to validate all sections.
+                                </span>
+                            </p>
                         </div>
-                    )}
+                    </aside>
 
-                    <div className="grid gap-6 md:grid-cols-[220px_1fr]">
-                        <aside className="flex h-fit flex-col gap-5 rounded-xl border bg-card p-4 shadow-sm">
-                            <div className="flex flex-col items-center">
-                                <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-muted bg-muted shadow-sm">
-                                    {avatarPreview ? (
-                                        <img
-                                            src={avatarPreview}
-                                            alt="Avatar preview"
-                                            className="h-full w-full object-cover"
-                                        />
-                                    ) : (
-                                        <ImageIcon className="h-8 w-8 text-muted-foreground/50" />
-                                    )}
-                                </div>
-
-                                <input
-                                    type="file"
-                                    ref={avatarInputRef}
-                                    className="hidden"
-                                    accept="image/jpeg,image/png,image/gif,image/webp"
-                                    onChange={(e) =>
-                                        setData(
-                                            "avatar",
-                                            e.target.files?.[0] ?? null,
-                                        )
-                                    }
-                                />
-
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                        avatarInputRef.current?.click()
-                                    }
-                                    className="mt-4 w-full border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-400 dark:hover:bg-emerald-950"
-                                >
-                                    <Upload className="mr-2 h-3.5 w-3.5" />
-                                    Change Photo
-                                </Button>
-                                <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
-                                    JPG, PNG, GIF or WEBP. Max 2MB.
-                                </p>
-                                <FieldError message={flatErrors.avatar} />
-                            </div>
-
-                            <div className="h-px w-full bg-border" />
-
-                            <div className="flex flex-col items-center">
-                                <div className="flex h-16 w-32 items-center justify-center overflow-hidden rounded-md border border-dashed bg-muted/50">
-                                    {signaturePreview ? (
-                                        <img
-                                            src={signaturePreview}
-                                            alt="Signature preview"
-                                            className="h-full w-full object-contain"
-                                        />
-                                    ) : (
-                                        <PenTool className="h-5 w-5 text-muted-foreground/50" />
-                                    )}
-                                </div>
-
-                                <input
-                                    type="file"
-                                    ref={signatureInputRef}
-                                    className="hidden"
-                                    accept="image/*"
-                                    onChange={(e) =>
-                                        setData(
-                                            "signature",
-                                            e.target.files?.[0] ?? null,
-                                        )
-                                    }
-                                />
-
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                        signatureInputRef.current?.click()
-                                    }
-                                    className="mt-3 w-full"
-                                >
-                                    <PenTool className="mr-2 h-3.5 w-3.5" />
-                                    Upload Signature
-                                </Button>
-                                <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
-                                    Max 1MB.
-                                </p>
-                                <FieldError message={flatErrors.signature} />
-                            </div>
-                        </aside>
-
-                        <div className="rounded-xl border bg-card p-6 shadow-sm">
-                            <Tabs
-                                value={activeTab}
-                                onValueChange={(value) =>
-                                    setActiveTab(value as StudentTab)
-                                }
-                                className="w-full"
+                    <div className="flex min-w-0 flex-col gap-4">
+                        {/* Global error banner */}
+                        {Object.keys(errors).length > 0 && (
+                            <div
+                                role="alert"
+                                className="flex min-w-0 items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300"
                             >
-                                <TabsList className="grid w-full grid-cols-4">
-                                    <TabsTrigger
-                                        value="personal"
-                                        className="gap-2"
-                                    >
-                                        <User className="h-4 w-4" />
-                                        Personal
-                                    </TabsTrigger>
-                                    <TabsTrigger
-                                        value="admission"
-                                        className="gap-2"
-                                    >
-                                        <Hash className="h-4 w-4" />
-                                        Admission
-                                    </TabsTrigger>
-                                    <TabsTrigger
-                                        value="placement"
-                                        className="gap-2"
-                                    >
-                                        <GraduationCap className="h-4 w-4" />
-                                        Placement
-                                    </TabsTrigger>
-                                    <TabsTrigger
-                                        value="guardians"
-                                        className="gap-2"
-                                    >
-                                        <Users className="h-4 w-4" />
-                                        Guardians
-                                    </TabsTrigger>
-                                </TabsList>
+                                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                                <div className="min-w-0">
+                                    <strong className="block">
+                                        Please fix {Object.keys(errors).length}{" "}
+                                        field
+                                        {Object.keys(errors).length === 1
+                                            ? ""
+                                            : "s"}
+                                        :
+                                    </strong>
+                                    {/* ✅ FIX: break long field keys so they don't overflow the banner. */}
+                                    <ul className="mt-1 list-disc break-words pl-5">
+                                        {Object.entries(errors).map(
+                                            ([field, msg]) => (
+                                                <li
+                                                    key={field}
+                                                    className="break-words"
+                                                >
+                                                    <span className="font-mono text-xs">
+                                                        {field}
+                                                    </span>
+                                                    : {msg as string}
+                                                </li>
+                                            ),
+                                        )}
+                                    </ul>
+                                </div>
+                            </div>
+                        )}
 
-                                <TabsContent value="personal" className="mt-6">
+                        {/* ✅ FIX: Card gets min-w-0 so inner grids can shrink. */}
+                        <Card className="min-w-0 shadow-sm">
+                            <CardContent className="min-w-0 p-4 sm:p-5">
+                                {activeTab === "personal" && (
                                     <PersonalTab
                                         {...tabProps}
                                         genders={genders}
                                         statuses={statuses}
                                     />
-                                </TabsContent>
-
-                                <TabsContent value="admission" className="mt-6">
+                                )}
+                                {activeTab === "admission" && (
                                     <AdmissionTab {...tabProps} />
-                                </TabsContent>
-
-                                <TabsContent value="placement" className="mt-6">
+                                )}
+                                {activeTab === "placement" && (
                                     <PlacementTab
                                         {...tabProps}
                                         classes={classes}
@@ -494,9 +506,8 @@ export function StudentForm({
                                         curricula={curricula}
                                         pathways={pathways}
                                     />
-                                </TabsContent>
-
-                                <TabsContent value="guardians" className="mt-6">
+                                )}
+                                {activeTab === "guardians" && (
                                     <GuardiansTab
                                         {...tabProps}
                                         guardianOptions={guardianOptions}
@@ -504,27 +515,47 @@ export function StudentForm({
                                         onChange={updateGuardian}
                                         onRemove={removeGuardian}
                                     />
-                                </TabsContent>
-                            </Tabs>
+                                )}
+                            </CardContent>
+                        </Card>
 
-                            <div className="mt-6 flex flex-col gap-2 border-t pt-4 sm:flex-row sm:justify-between">
+                        {/* ✅ FIX: Sticky footer no longer uses negative margins.
+                                 It's a normal rounded bar inside the column, so it can't
+                                 bleed past the page padding. Buttons wrap on tiny screens. */}
+                        <div className="sticky bottom-0 z-10 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/95 px-3 py-2.5 backdrop-blur sm:px-4 sm:py-3">
+                            <p className="hidden text-xs text-muted-foreground sm:block">
+                                Section{" "}
+                                <span className="font-medium text-foreground">
+                                    {TABS.findIndex(
+                                        (t) => t.key === activeTab,
+                                    ) + 1}
+                                </span>{" "}
+                                of {TABS.length}
+                            </p>
+                            <div className="ml-auto flex flex-1 items-center justify-end gap-2 sm:flex-none">
                                 <Button
                                     type="button"
-                                    variant="outline"
-                                    onClick={handleReset}
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={cancel}
                                     disabled={busy}
                                 >
-                                    Reset form
+                                    <X className="mr-2 h-4 w-4" /> Cancel
                                 </Button>
-                                <Button type="submit" disabled={busy}>
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    disabled={busy}
+                                    className="min-w-[130px] flex-shrink-0"
+                                >
                                     {busy ? (
                                         <>
-                                            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />{" "}
                                             Saving…
                                         </>
                                     ) : (
                                         <>
-                                            <Save className="mr-1.5 h-4 w-4" />
+                                            <Save className="mr-2 h-4 w-4" />{" "}
                                             {isEdit
                                                 ? "Save changes"
                                                 : "Create student"}

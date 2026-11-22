@@ -1,6 +1,6 @@
 // resources/js/pages/tenant/staff/show.tsx
 import { Head, Link, router, usePage } from "@inertiajs/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     Bell,
@@ -60,6 +60,12 @@ import { ExpensesTab } from "@/components/partials/staff/tabs/expenses-tab";
 import { AttendanceTab } from "@/components/partials/staff/tabs/attendance-tab";
 import { NotificationsTab } from "@/components/partials/staff/tabs/notifications-tab";
 
+import {
+    index as staffIndex,
+    edit as staffEdit,
+    destroy as staffDestroy,
+} from "@/routes/staff";
+
 const easeOut = [0.16, 1, 0.3, 1] as const;
 
 interface Props {
@@ -81,33 +87,46 @@ export default function StaffShow({
     academic_period,
     options,
 }: Props) {
-    const { flash } = usePage<{ flash: { success?: string; error?: string } }>()
-        .props;
+    const { flash } = usePage<{
+        flash?: { success?: string; error?: string };
+    }>().props;
 
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [tab, setTab] = useState<StaffShowTab>("profile");
 
+    /* ---------------- Toast flash messages ---------------- */
     useEffect(() => {
         if (flash?.success) toast.success(flash.success);
         if (flash?.error) toast.error(flash.error);
-    }, [flash]);
+    }, [flash?.success, flash?.error]);
 
+    /* ---------------- Delete ---------------- */
     const confirmDelete = () => {
+        if (deleting) return;
         setDeleting(true);
-        router.delete(route("staff.destroy", staff.id), {
+
+        router.delete(staffDestroy(staff.id).url, {
+            preserveScroll: true,
             onSuccess: () => toast.success(`"${staff.name}" removed.`),
             onError: () => toast.error("Failed to delete staff member."),
             onFinish: () => setDeleting(false),
         });
     };
 
+    /* ---------------- Refresh ---------------- */
     const handleRefresh = () => {
+        if (isRefreshing) return;
         setIsRefreshing(true);
-        router.reload({ onFinish: () => setIsRefreshing(false) });
+        router.reload({
+            onSuccess: () => toast.success("Staff profile refreshed."),
+            onError: () => toast.error("Failed to refresh staff profile."),
+            onFinish: () => setIsRefreshing(false),
+        });
     };
 
+    /* ---------------- Derived flags ---------------- */
     const isActive = staff.status === "active";
     const statusLabel =
         staff.status_label ?? (isActive ? "Active" : "Inactive");
@@ -124,162 +143,193 @@ export default function StaffShow({
     const subjectsCount = staff.teaching?.counts.subjects ?? 0;
     const studentsCount = staff.teaching?.counts.students ?? 0;
 
-    // ---------------------------------------------------------
-    // Stat cards
-    // ---------------------------------------------------------
-    const statCards: StatCardData[] = [];
+    /* ---------------- Stat cards ---------------- */
+    const statCards: StatCardData[] = useMemo(() => {
+        const cards: StatCardData[] = [];
 
-    if (showTeaching) {
-        statCards.push(
+        if (showTeaching) {
+            cards.push(
+                {
+                    id: "classes",
+                    label: "Classes",
+                    value: formatNumber(classesCount),
+                    hint:
+                        classesCount === 1
+                            ? "Class assigned"
+                            : "Classes assigned",
+                    icon: Layers,
+                    accent: true,
+                },
+                {
+                    id: "subjects",
+                    label: "Subjects",
+                    value: formatNumber(subjectsCount),
+                    hint:
+                        subjectsCount === 1
+                            ? "Subject taught"
+                            : "Subjects taught",
+                    icon: BookOpen,
+                },
+                {
+                    id: "students",
+                    label: "Students",
+                    value: formatNumber(studentsCount),
+                    hint: "Under this staff member",
+                    icon: Users,
+                },
+            );
+        }
+
+        if (showFinance) {
+            cards.push(
+                {
+                    id: "invoices",
+                    label: "Invoices",
+                    value: formatNumber(staff.invoices_count ?? 0),
+                    hint: "Handled by this staff member",
+                    icon: Receipt,
+                    accent: !showTeaching,
+                },
+                {
+                    id: "payments",
+                    label: "Payments",
+                    value: formatNumber(staff.payments_count ?? 0),
+                    hint: "Recorded by this staff member",
+                    icon: Wallet,
+                },
+                {
+                    id: "expenses",
+                    label: "Expenses",
+                    value: formatNumber(staff.expenses_count ?? 0),
+                    hint: "Logged by this staff member",
+                    icon: CreditCard,
+                },
+            );
+        }
+
+        cards.push({
+            id: "status",
+            label: "Status",
+            value: (
+                <span
+                    className={cn(
+                        "inline-flex items-center gap-1.5",
+                        isActive ? "text-emerald-600" : "text-amber-600",
+                    )}
+                >
+                    {isActive ? (
+                        <CheckCircle2 className="h-4 w-4" />
+                    ) : (
+                        <XCircle className="h-4 w-4" />
+                    )}
+                    {statusLabel}
+                </span>
+            ),
+            hint: staff.can_login ? "Can sign in" : "Login disabled",
+            icon: UserCog,
+        });
+
+        return cards;
+    }, [
+        showTeaching,
+        showFinance,
+        classesCount,
+        subjectsCount,
+        studentsCount,
+        staff.invoices_count,
+        staff.payments_count,
+        staff.expenses_count,
+        staff.can_login,
+        isActive,
+        statusLabel,
+    ]);
+
+    /* ---------------- Tabs ---------------- */
+    const tabs = useMemo(() => {
+        const list: {
+            id: StaffShowTab;
+            label: string;
+            icon: React.ComponentType<{ className?: string }>;
+            badge?: number;
+        }[] = [{ id: "profile", label: "Profile", icon: UserIcon }];
+
+        if (showTeaching) {
+            list.push(
+                {
+                    id: "classes",
+                    label: "Classes",
+                    icon: Layers,
+                    badge: classesCount,
+                },
+                {
+                    id: "subjects",
+                    label: "Subjects",
+                    icon: BookOpen,
+                    badge: subjectsCount,
+                },
+            );
+        }
+
+        if (showFinance) {
+            list.push(
+                {
+                    id: "invoices",
+                    label: "Invoices",
+                    icon: Receipt,
+                    badge: staff.invoices_count ?? 0,
+                },
+                {
+                    id: "payments",
+                    label: "Payments",
+                    icon: Wallet,
+                    badge: staff.payments_count ?? 0,
+                },
+                {
+                    id: "expenses",
+                    label: "Expenses",
+                    icon: CreditCard,
+                    badge: staff.expenses_count ?? 0,
+                },
+            );
+        }
+
+        list.push(
             {
-                id: "classes",
-                label: "Classes",
-                value: formatNumber(classesCount),
-                hint:
-                    classesCount === 1 ? "Class assigned" : "Classes assigned",
-                icon: Layers,
-                accent: true,
+                id: "attendance",
+                label: "Attendance",
+                icon: CalendarCheck,
+                badge: staff.attendance_logs_count ?? 0,
             },
             {
-                id: "subjects",
-                label: "Subjects",
-                value: formatNumber(subjectsCount),
-                hint:
-                    subjectsCount === 1 ? "Subject taught" : "Subjects taught",
-                icon: BookOpen,
-            },
-            {
-                id: "students",
-                label: "Students",
-                value: formatNumber(studentsCount),
-                hint: "Under this staff member",
-                icon: Users,
+                id: "notifications",
+                label: "Notifications",
+                icon: Bell,
+                badge: staff.notifications_count ?? 0,
             },
         );
-    }
 
-    if (showFinance) {
-        statCards.push(
-            {
-                id: "invoices",
-                label: "Invoices",
-                value: formatNumber(staff.invoices_count ?? 0),
-                hint: "Handled by this staff member",
-                icon: Receipt,
-                accent: !showTeaching,
-            },
-            {
-                id: "payments",
-                label: "Payments",
-                value: formatNumber(staff.payments_count ?? 0),
-                hint: "Recorded by this staff member",
-                icon: Wallet,
-            },
-            {
-                id: "expenses",
-                label: "Expenses",
-                value: formatNumber(staff.expenses_count ?? 0),
-                hint: "Logged by this staff member",
-                icon: CreditCard,
-            },
-        );
-    }
+        return list;
+    }, [
+        showTeaching,
+        showFinance,
+        classesCount,
+        subjectsCount,
+        staff.invoices_count,
+        staff.payments_count,
+        staff.expenses_count,
+        staff.attendance_logs_count,
+        staff.notifications_count,
+    ]);
 
-    statCards.push({
-        id: "status",
-        label: "Status",
-        value: (
-            <span
-                className={cn(
-                    "inline-flex items-center gap-1.5",
-                    isActive ? "text-emerald-600" : "text-amber-600",
-                )}
-            >
-                {isActive ? (
-                    <CheckCircle2 className="h-4 w-4" />
-                ) : (
-                    <XCircle className="h-4 w-4" />
-                )}
-                {statusLabel}
-            </span>
-        ),
-        hint: staff.can_login ? "Can sign in" : "Login disabled",
-        icon: UserCog,
-    });
-
-    // ---------------------------------------------------------
-    // Tabs
-    // ---------------------------------------------------------
-    const tabs: {
-        id: StaffShowTab;
-        label: string;
-        icon: React.ComponentType<{ className?: string }>;
-        badge?: number;
-    }[] = [{ id: "profile", label: "Profile", icon: UserIcon }];
-
-    if (showTeaching) {
-        tabs.push(
-            {
-                id: "classes",
-                label: "Classes",
-                icon: Layers,
-                badge: classesCount,
-            },
-            {
-                id: "subjects",
-                label: "Subjects",
-                icon: BookOpen,
-                badge: subjectsCount,
-            },
-        );
-    }
-
-    if (showFinance) {
-        tabs.push(
-            {
-                id: "invoices",
-                label: "Invoices",
-                icon: Receipt,
-                badge: staff.invoices_count ?? 0,
-            },
-            {
-                id: "payments",
-                label: "Payments",
-                icon: Wallet,
-                badge: staff.payments_count ?? 0,
-            },
-            {
-                id: "expenses",
-                label: "Expenses",
-                icon: CreditCard,
-                badge: staff.expenses_count ?? 0,
-            },
-        );
-    }
-
-    tabs.push(
-        {
-            id: "attendance",
-            label: "Attendance",
-            icon: CalendarCheck,
-            badge: staff.attendance_logs_count ?? 0,
-        },
-        {
-            id: "notifications",
-            label: "Notifications",
-            icon: Bell,
-            badge: staff.notifications_count ?? 0,
-        },
-    );
-
+    /* Reset tab if it disappears after a role change */
     useEffect(() => {
         if (!tabs.some((t) => t.id === tab)) setTab("profile");
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [staff.primary_role]);
+    }, [tabs, tab]);
 
     return (
         <>
             <Head title={staff.name} />
+
             <div className="mx-auto w-full max-w-6xl space-y-4 p-4 md:p-6">
                 <PageHeader
                     title={staff.name}
@@ -346,7 +396,8 @@ export default function StaffShow({
                             </Badge>
                         </>
                     }
-                    backHref={route("staff.index")}
+                    /* ✅ Wayfinder index url */
+                    backHref={staffIndex().url}
                     onRefresh={handleRefresh}
                     isRefreshing={isRefreshing}
                     actions={
@@ -357,7 +408,11 @@ export default function StaffShow({
                                 size="icon"
                                 className="h-8 w-8 text-muted-foreground"
                             >
-                                <Link href={route("staff.edit", staff.id)}>
+                                {/* ✅ Wayfinder edit url */}
+                                <Link
+                                    href={staffEdit(staff.id).url}
+                                    aria-label={`Edit ${staff.name}`}
+                                >
                                     <Pencil className="h-4 w-4" />
                                 </Link>
                             </Button>
@@ -366,6 +421,8 @@ export default function StaffShow({
                                 size="icon"
                                 className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                 onClick={() => setDeleteOpen(true)}
+                                disabled={deleting}
+                                aria-label={`Delete ${staff.name}`}
                             >
                                 <Trash2 className="h-4 w-4" />
                             </Button>
@@ -545,10 +602,12 @@ export default function StaffShow({
 
 StaffShow.layout = (props: Props) => ({
     breadcrumbs: [
-        { title: "Staff", href: "/staff" },
+        { title: "Staff", href: staffIndex().url },
         {
             title: props.staff?.name ?? "Staff",
-            href: `/staff/${props.staff?.id ?? ""}`,
+            href: props.staff?.id
+                ? `/staff/${props.staff.id}`
+                : staffIndex().url,
         },
     ],
 });

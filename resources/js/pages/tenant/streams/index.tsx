@@ -1,19 +1,11 @@
 // resources/js/pages/tenant/streams/index.tsx
 import { Head, router, usePage } from "@inertiajs/react";
 import { useEffect, useMemo, useState } from "react";
-import {
-    Layers,
-    Loader2,
-    Pencil,
-    Plus,
-    Power,
-    RotateCcw,
-    Trash2,
-} from "lucide-react";
+import { Layers, Loader2, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/data-table/data-table";
-import type { Column, DataTableFilters } from "@/components/data-table/types";
+import { DataTable } from "@/components/data-table";
+import type { Column, DataTableFilters } from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +21,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+import {
+    index as streamsIndex,
+    destroy as streamsDestroy,
+} from "@/routes/streams";
+
 import type { PaginatedData, Stream } from "@/types";
 import StreamFormModal from "@/components/modals/stream-form-modal";
 
@@ -38,7 +35,6 @@ import StreamFormModal from "@/components/modals/stream-form-modal";
 
 interface StreamFiltersFull extends DataTableFilters {
     status: "" | "1" | "0";
-    trashed: "" | "with" | "only";
 }
 
 interface Props {
@@ -48,8 +44,6 @@ interface Props {
         create: boolean;
         update: boolean;
         delete: boolean;
-        restore: boolean;
-        forceDelete: boolean;
     };
 }
 
@@ -97,12 +91,6 @@ export default function StreamsIndex({ streams, filters, can }: Props) {
     const [deleteTarget, setDeleteTarget] = useState<Stream | null>(null);
     const [deleting, setDeleting] = useState(false);
 
-    const [restoreTarget, setRestoreTarget] = useState<Stream | null>(null);
-    const [restoring, setRestoring] = useState(false);
-
-    const [forceTarget, setForceTarget] = useState<Stream | null>(null);
-    const [forcing, setForcing] = useState(false);
-
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Stream | null>(null);
 
@@ -126,41 +114,11 @@ export default function StreamsIndex({ streams, filters, can }: Props) {
         const target = deleteTarget;
         setDeleting(true);
 
-        router.delete(route("streams.destroy", target.id), {
+        router.delete(streamsDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
             onError: () => toast.error("Failed to remove stream."),
             onFinish: () => setDeleting(false),
-        });
-    };
-
-    const confirmRestore = () => {
-        if (!restoreTarget || restoring) return;
-        const target = restoreTarget;
-        setRestoring(true);
-
-        router.post(
-            route("streams.restore", target.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setRestoreTarget(null),
-                onError: () => toast.error("Failed to restore stream."),
-                onFinish: () => setRestoring(false),
-            },
-        );
-    };
-
-    const confirmForceDelete = () => {
-        if (!forceTarget || forcing) return;
-        const target = forceTarget;
-        setForcing(true);
-
-        router.delete(route("streams.force-destroy", target.id), {
-            preserveScroll: true,
-            onSuccess: () => setForceTarget(null),
-            onError: () => toast.error("Failed to permanently delete."),
-            onFinish: () => setForcing(false),
         });
     };
 
@@ -171,7 +129,6 @@ export default function StreamsIndex({ streams, filters, can }: Props) {
                 label: "Stream",
                 sortable: true,
                 icon: Layers,
-                // Allow this column to take the majority of the space dynamically
                 headerClassName: "w-[70%] whitespace-nowrap",
                 className: "min-w-0",
                 cell: (s) => (
@@ -202,7 +159,6 @@ export default function StreamsIndex({ streams, filters, can }: Props) {
                 label: "Status",
                 sortable: true,
                 icon: Power,
-                // Fixed width for the status badge
                 headerClassName: "w-[15%] whitespace-nowrap",
                 cell: (s) => <StatusBadge active={s.is_active} />,
             },
@@ -242,12 +198,13 @@ export default function StreamsIndex({ streams, filters, can }: Props) {
                     paginator={streams}
                     filters={filters}
                     columns={columns}
-                    routeName="streams.index"
+                    routeAction={streamsIndex}
                     rowKey={(s) => s.id}
                     searchPlaceholder="Search by stream name…"
+                    emptyIcon={Layers}
                     emptyTitle="No streams found"
                     emptyDescription={
-                        filters.search || filters.status || filters.trashed
+                        filters.search || filters.status
                             ? "Try adjusting your filters."
                             : "Get started by adding your first stream."
                     }
@@ -263,32 +220,7 @@ export default function StreamsIndex({ streams, filters, can }: Props) {
                         const isTrashed = !!s.deleted_at;
 
                         if (isTrashed) {
-                            return (
-                                <>
-                                    {can.restore && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700"
-                                            onClick={() => setRestoreTarget(s)}
-                                            aria-label={`Restore ${s.name}`}
-                                        >
-                                            <RotateCcw className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                    {can.forceDelete && (
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => setForceTarget(s)}
-                                            aria-label={`Permanently delete ${s.name}`}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </>
-                            );
+                            return null;
                         }
 
                         return (
@@ -362,86 +294,6 @@ export default function StreamsIndex({ streams, filters, can }: Props) {
                                 </>
                             ) : (
                                 "Remove"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* Restore */}
-            <AlertDialog
-                open={!!restoreTarget}
-                onOpenChange={(open) => {
-                    if (!open && !restoring) setRestoreTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Restore stream?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{restoreTarget?.name}</strong> will be
-                            restored and visible again.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={restoring}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmRestore();
-                            }}
-                            disabled={restoring}
-                        >
-                            {restoring ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Restoring…
-                                </>
-                            ) : (
-                                "Restore"
-                            )}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* Force delete */}
-            <AlertDialog
-                open={!!forceTarget}
-                onOpenChange={(open) => {
-                    if (!open && !forcing) setForceTarget(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Permanently delete?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <strong>{forceTarget?.name}</strong> and all its
-                            related records will be permanently deleted. This
-                            action cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={forcing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
-                                confirmForceDelete();
-                            }}
-                            disabled={forcing}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {forcing ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Deleting…
-                                </>
-                            ) : (
-                                "Delete Forever"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

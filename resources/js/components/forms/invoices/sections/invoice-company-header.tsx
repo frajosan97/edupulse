@@ -8,12 +8,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+
+import { INVOICE_STATUSES } from "@/lib/invoice-form";
 import type {
     InvoiceFormData,
     InvoiceStatus,
     SetDataFn,
-} from "../invoice-form-types";
-import { INVOICE_STATUSES } from "../invoice-form-types";
+} from "@/types/invoice";
 
 interface Props {
     data: InvoiceFormData;
@@ -64,8 +65,8 @@ export function InvoiceCompanyHeader({
                     <span className="text-muted-foreground">Status</span>
                     <Select
                         value={data.status}
-                        onValueChange={(v: InvoiceStatus) =>
-                            setData("status", v)
+                        onValueChange={(v) =>
+                            setData("status", v as InvoiceStatus)
                         }
                     >
                         <SelectTrigger className="h-7 w-auto gap-1 border-0 bg-transparent px-1.5 text-xs font-medium shadow-none">

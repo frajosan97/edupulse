@@ -28,8 +28,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
+import { index as gradingSystemsIndex } from "@/routes/grading-systems";
+import { destroy as gradeScalesDestroy } from "@/routes/grading-systems/grade-scales";
+
 import type { GradeScale, GradingSystem } from "@/types";
 import GradeScaleFormModal from "@/components/modals/grade-scale-form-modal";
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
 
 interface Props {
     gradingSystem: GradingSystem & { subjects_count?: number };
@@ -41,6 +48,10 @@ interface Props {
         deleteScale: boolean;
     };
 }
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
 
 function StatusBadge({ active }: { active: boolean }) {
     return (
@@ -57,6 +68,10 @@ function StatusBadge({ active }: { active: boolean }) {
         </Badge>
     );
 }
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function GradingSystemShow({
     gradingSystem,
@@ -82,6 +97,7 @@ export default function GradingSystemShow({
         setEditing(null);
         setModalOpen(true);
     };
+
     const openEdit = (scale: GradeScale) => {
         setEditing(scale);
         setModalOpen(true);
@@ -91,11 +107,12 @@ export default function GradingSystemShow({
         if (!deleteTarget || deleting) return;
         const target = deleteTarget;
         setDeleting(true);
+
         router.delete(
-            route("grading-systems.grade-scales.destroy", [
-                gradingSystem.id,
-                target.id,
-            ]),
+            gradeScalesDestroy({
+                grading_system: gradingSystem.id,
+                grade_scale: target.id,
+            }).url,
             {
                 preserveScroll: true,
                 onSuccess: () => setDeleteTarget(null),
@@ -112,7 +129,7 @@ export default function GradingSystemShow({
             <div className="mx-auto w-full max-w-5xl space-y-5 p-4 md:p-6">
                 <div>
                     <Button variant="ghost" size="sm" asChild>
-                        <Link href={route("grading-systems.index")}>
+                        <Link href={gradingSystemsIndex()}>
                             <ArrowLeft className="mr-2 h-4 w-4" />
                             Back to grading systems
                         </Link>

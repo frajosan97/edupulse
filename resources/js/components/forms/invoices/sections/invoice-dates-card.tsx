@@ -1,8 +1,9 @@
 // resources/js/components/invoices/sections/invoice-dates-card.tsx
 import { Calendar } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Field } from "../invoice-form-field";
-import type { InvoiceFormData, SetDataFn } from "../invoice-form-types";
+import { Field } from "../../../input-form-field";
+
+import type { InvoiceFormData, SetDataFn } from "@/types/invoice";
 
 interface Props {
     data: InvoiceFormData;

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { PieChart } from "lucide-react";
 import {
     Table,
@@ -15,27 +16,299 @@ import {
 } from "@/components/ui/accordion";
 import { cn } from "@/lib/utils";
 import { formatNumber } from "@/lib/formatters";
-import type { ClassDistribution, GroupBucket } from "@/types/results";
+import type {
+    ClassDistribution,
+    GroupBucket,
+    SubjectBucket,
+    SubjectDistributionByScope,
+} from "@/types/results";
 
 interface Props {
     distribution: ClassDistribution;
 }
 
+type SubjectRow = {
+    label: string;
+    bucket: SubjectBucket;
+    isSubRow: boolean;
+};
+
 export function AnalysisGradeDistributionTab({ distribution }: Props) {
-    // Extract grade keys (A, A-, B+, etc.) from the backend payload
-    const firstBucket = Object.values(distribution.overall)[0];
+    const overallBuckets = Object.entries(distribution.overall ?? {});
+    const firstBucket = overallBuckets[0]?.[1];
     const gradeKeys = firstBucket ? Object.keys(firstBucket.distribution) : [];
 
-    // Get all subject names to set the first one as the default open accordion
-    const subjectNames = Object.keys(distribution.subjects);
-    const defaultOpenSubject =
-        subjectNames.length > 0 ? subjectNames[0] : undefined;
+    const subjectsByScope: SubjectDistributionByScope =
+        distribution.subjects ?? {};
 
-    const renderRow = (
-        label: string,
-        bucket: GroupBucket,
-        isSubRow = false,
-    ) => (
+    /**
+     * Transpose scope → subject → bucket
+     * into         subject → [{ label, bucket, isSubRow }].
+     */
+    const subjects = useMemo(() => {
+        const order: string[] = [];
+        const grouped = new Map<string, SubjectRow[]>();
+
+        const primaryScope = Object.keys(distribution.overall ?? {})[0] ?? null;
+
+        for (const [scopeName, subjectMap] of Object.entries(subjectsByScope)) {
+            for (const [subjectName, bucket] of Object.entries(subjectMap)) {
+                if (!grouped.has(subjectName)) {
+                    grouped.set(subjectName, []);
+                    order.push(subjectName);
+                }
+                grouped.get(subjectName)!.push({
+                    label: scopeName,
+                    bucket,
+                    isSubRow:
+                        primaryScope !== null && scopeName !== primaryScope,
+                });
+            }
+        }
+
+        return order.map((subjectName) => ({
+            subjectName,
+            rows: grouped.get(subjectName)!,
+        }));
+    }, [subjectsByScope, distribution.overall]);
+
+    const defaultOpenSubject = subjects[0]?.subjectName;
+
+    return (
+        <div className="space-y-8">
+            {/* 1. OVERALL DISTRIBUTION */}
+            <section className="space-y-2">
+                <SectionHeader
+                    icon={<PieChart className="h-5 w-5 text-indigo-500" />}
+                    title="Overall Performance Distribution"
+                />
+
+                <div className="overflow-hidden rounded-lg border bg-white shadow-sm">
+                    <div className="overflow-x-auto">
+                        <Table>
+                            <TableHeader>
+                                <TableRow className="bg-slate-50">
+                                    <TableHead className="min-w-[150px] font-bold text-slate-800">
+                                        Class / Stream
+                                    </TableHead>
+                                    {gradeKeys.map((g) => (
+                                        <TableHead
+                                            key={g}
+                                            className="text-center font-bold text-slate-800"
+                                        >
+                                            {g}
+                                        </TableHead>
+                                    ))}
+                                    <TableHead className="text-center font-bold text-slate-800">
+                                        Total
+                                    </TableHead>
+                                    <TableHead className="text-center font-bold text-slate-800">
+                                        Mean
+                                    </TableHead>
+                                    <TableHead className="text-center font-bold text-slate-800">
+                                        Grade
+                                    </TableHead>
+                                    <TableHead className="font-bold text-slate-800">
+                                        Teacher
+                                    </TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {overallBuckets.map(([groupName, bucket]) => (
+                                    <DistributionRow
+                                        key={`overall:${groupName}`}
+                                        label={groupName}
+                                        bucket={bucket}
+                                        gradeKeys={gradeKeys}
+                                    />
+                                ))}
+
+                                {Object.entries(distribution.gender ?? {}).map(
+                                    ([gender, bucket]) => (
+                                        <DistributionRow
+                                            key={`gender:${gender}`}
+                                            label={`↳ ${capitalise(gender)}`}
+                                            bucket={bucket}
+                                            gradeKeys={gradeKeys}
+                                            isSubRow
+                                        />
+                                    ),
+                                )}
+
+                                {Object.entries(distribution.streams ?? {}).map(
+                                    ([stream, bucket]) => (
+                                        <DistributionRow
+                                            key={`stream:${stream}`}
+                                            label={`↳ ${stream}`}
+                                            bucket={bucket}
+                                            gradeKeys={gradeKeys}
+                                            isSubRow
+                                        />
+                                    ),
+                                )}
+
+                                {Object.entries(
+                                    distribution.pathways ?? {},
+                                ).map(([pathway, bucket]) => (
+                                    <DistributionRow
+                                        key={`pathway:${pathway}`}
+                                        label={`↳ ${pathway}`}
+                                        bucket={bucket}
+                                        gradeKeys={gradeKeys}
+                                        isSubRow
+                                    />
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </div>
+                </div>
+            </section>
+
+            {/* 2. SUBJECT-WISE DISTRIBUTION */}
+            <section className="space-y-2">
+                <SectionHeader
+                    icon={<PieChart className="h-5 w-5 text-indigo-500" />}
+                    title="Subject-Wise Distribution"
+                />
+
+                {subjects.length === 0 ? (
+                    <div className="rounded-lg border border-dashed bg-white p-8 text-center text-sm text-muted-foreground">
+                        No subject data available for this class yet.
+                    </div>
+                ) : (
+                    <Accordion
+                        type="single"
+                        collapsible
+                        defaultValue={defaultOpenSubject}
+                        className="space-y-3"
+                    >
+                        {subjects.map(({ subjectName, rows }) => {
+                            const groupCount = rows.length;
+
+                            return (
+                                <AccordionItem
+                                    key={subjectName}
+                                    value={subjectName}
+                                    className="overflow-hidden rounded-lg border bg-white shadow-sm"
+                                >
+                                    <AccordionTrigger className="px-4 py-3 hover:no-underline bg-indigo-50/60 hover:bg-indigo-50 data-[state=open]:border-b">
+                                        <div className="flex w-full items-center gap-3 pr-4">
+                                            <span className="font-bold text-indigo-900">
+                                                {subjectName}
+                                            </span>
+                                            <span className="ml-auto rounded-md bg-slate-800 px-2 py-1 text-xs font-medium text-white">
+                                                {groupCount} group
+                                                {groupCount === 1 ? "" : "s"}
+                                            </span>
+                                        </div>
+                                    </AccordionTrigger>
+
+                                    <AccordionContent className="pb-0 pt-0">
+                                        <div className="overflow-x-auto">
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow className="bg-slate-50">
+                                                        <TableHead className="min-w-[150px] font-bold text-slate-800">
+                                                            Group
+                                                        </TableHead>
+                                                        {gradeKeys.map((g) => (
+                                                            <TableHead
+                                                                key={g}
+                                                                className="text-center font-bold text-slate-800"
+                                                            >
+                                                                {g}
+                                                            </TableHead>
+                                                        ))}
+                                                        <TableHead className="text-center font-bold text-slate-800">
+                                                            Total
+                                                        </TableHead>
+                                                        <TableHead className="text-center font-bold text-slate-800">
+                                                            Mean
+                                                        </TableHead>
+                                                        <TableHead className="text-center font-bold text-slate-800">
+                                                            Grade
+                                                        </TableHead>
+                                                        <TableHead className="font-bold text-slate-800">
+                                                            Teacher
+                                                        </TableHead>
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {rows.map(
+                                                        (
+                                                            {
+                                                                label,
+                                                                bucket,
+                                                                isSubRow,
+                                                            },
+                                                            idx,
+                                                        ) => (
+                                                            <DistributionRow
+                                                                key={`${subjectName}:${label}:${idx}`}
+                                                                label={
+                                                                    isSubRow
+                                                                        ? `↳ ${label}`
+                                                                        : label
+                                                                }
+                                                                bucket={bucket}
+                                                                gradeKeys={
+                                                                    gradeKeys
+                                                                }
+                                                                isSubRow={
+                                                                    isSubRow
+                                                                }
+                                                            />
+                                                        ),
+                                                    )}
+                                                </TableBody>
+                                            </Table>
+                                        </div>
+                                    </AccordionContent>
+                                </AccordionItem>
+                            );
+                        })}
+                    </Accordion>
+                )}
+            </section>
+        </div>
+    );
+}
+
+/* ---------------------------------------------------------------- */
+/* Small presentational helpers                                      */
+/* ---------------------------------------------------------------- */
+
+function SectionHeader({
+    icon,
+    title,
+}: {
+    icon: React.ReactNode;
+    title: string;
+}) {
+    return (
+        <div className="flex items-center gap-2 rounded-lg border bg-slate-100 px-3 py-2">
+            {icon}
+            <h3 className="text-sm font-bold uppercase tracking-wide text-slate-800">
+                {title}
+            </h3>
+        </div>
+    );
+}
+
+interface DistributionRowProps {
+    label: string;
+    bucket: GroupBucket;
+    gradeKeys: string[];
+    isSubRow?: boolean;
+}
+
+function DistributionRow({
+    label,
+    bucket,
+    gradeKeys,
+    isSubRow = false,
+}: DistributionRowProps) {
+    return (
         <TableRow
             className={cn(
                 isSubRow
@@ -43,7 +316,12 @@ export function AnalysisGradeDistributionTab({ distribution }: Props) {
                     : "bg-white hover:bg-slate-50",
             )}
         >
-            <TableCell className="font-semibold text-slate-700">
+            <TableCell
+                className={cn(
+                    "font-semibold text-slate-700",
+                    isSubRow && "pl-6 font-medium text-slate-600",
+                )}
+            >
                 {label}
             </TableCell>
             {gradeKeys.map((g) => (
@@ -51,7 +329,7 @@ export function AnalysisGradeDistributionTab({ distribution }: Props) {
                     key={g}
                     className="text-center text-sm text-slate-600"
                 >
-                    {bucket.distribution[g] || 0}
+                    {bucket.distribution[g] ?? 0}
                 </TableCell>
             ))}
             <TableCell className="text-center font-bold text-slate-800">
@@ -68,142 +346,8 @@ export function AnalysisGradeDistributionTab({ distribution }: Props) {
             </TableCell>
         </TableRow>
     );
+}
 
-    return (
-        <div className="space-y-8">
-            {/* 1. OVERALL DISTRIBUTION */}
-            <div>
-                <div className="flex items-center gap-2 bg-slate-100 p-3 border border-b-0">
-                    <PieChart className="h-5 w-5 text-indigo-500" />
-                    <h3 className="font-bold text-slate-800 uppercase tracking-wide">
-                        Overall Performance Distribution
-                    </h3>
-                </div>
-                <div className="border overflow-x-auto">
-                    <Table>
-                        <TableHeader>
-                            <TableRow className="bg-white">
-                                <TableHead className="font-bold text-slate-800 min-w-[150px]">
-                                    Class/Stream
-                                </TableHead>
-                                {gradeKeys.map((g) => (
-                                    <TableHead
-                                        key={g}
-                                        className="text-center font-bold text-slate-800"
-                                    >
-                                        {g}
-                                    </TableHead>
-                                ))}
-                                <TableHead className="text-center font-bold text-slate-800">
-                                    Total
-                                </TableHead>
-                                <TableHead className="text-center font-bold text-slate-800">
-                                    Mean
-                                </TableHead>
-                                <TableHead className="text-center font-bold text-slate-800">
-                                    Grade
-                                </TableHead>
-                                <TableHead className="font-bold text-slate-800">
-                                    Teacher
-                                </TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {/* Main Class Row */}
-                            {Object.entries(distribution.overall).map(
-                                ([groupName, bucket]) =>
-                                    renderRow(groupName, bucket),
-                            )}
-
-                            {/* Gender/Stream Rows */}
-                            {Object.entries(distribution.gender).map(
-                                ([gender, bucket]) =>
-                                    renderRow(gender, bucket, true),
-                            )}
-                            {Object.entries(distribution.streams).map(
-                                ([stream, bucket]) =>
-                                    renderRow(stream, bucket, true),
-                            )}
-                        </TableBody>
-                    </Table>
-                </div>
-            </div>
-
-            {/* 2. SUBJECT-WISE DISTRIBUTION */}
-            <div>
-                <div className="flex items-center gap-2 bg-slate-100 p-3 border border-b-0">
-                    <PieChart className="h-5 w-5 text-indigo-500" />
-                    <h3 className="font-bold text-slate-800 uppercase tracking-wide">
-                        Subject-Wise Distribution
-                    </h3>
-                </div>
-
-                {/* Changed to type="single" so only one opens, and set defaultValue to the first subject */}
-                <Accordion
-                    type="single"
-                    collapsible
-                    defaultValue={defaultOpenSubject}
-                    className="w-full"
-                >
-                    {Object.entries(distribution.subjects).map(
-                        ([subjectName, bucket]) => (
-                            <AccordionItem
-                                key={subjectName}
-                                value={subjectName}
-                                className="border-b border-x border-t-0 rounded-none bg-white overflow-hidden shadow-none"
-                            >
-                                <AccordionTrigger className="rounded-none hover:no-underline px-4 py-3 bg-indigo-100/50 hover:bg-indigo-100/80 transition-colors data-[state=open]:border-b">
-                                    <div className="flex items-center gap-3 w-full pr-4">
-                                        <span className="font-bold text-indigo-900">
-                                            {subjectName}
-                                        </span>
-                                        <span className="text-xs bg-slate-800 text-white font-medium px-2 py-1 rounded-md ml-auto">
-                                            {bucket.total_students} group(s)
-                                        </span>
-                                    </div>
-                                </AccordionTrigger>
-
-                                <AccordionContent className="pt-0 pb-0">
-                                    <div className="overflow-x-auto">
-                                        <Table>
-                                            <TableHeader>
-                                                <TableRow className="bg-white">
-                                                    <TableHead className="font-bold text-slate-800 min-w-[150px]">
-                                                        Group
-                                                    </TableHead>
-                                                    {gradeKeys.map((g) => (
-                                                        <TableHead
-                                                            key={g}
-                                                            className="text-center font-bold text-slate-800"
-                                                        >
-                                                            {g}
-                                                        </TableHead>
-                                                    ))}
-                                                    <TableHead className="text-center font-bold text-slate-800">
-                                                        Total
-                                                    </TableHead>
-                                                    <TableHead className="text-center font-bold text-slate-800">
-                                                        Mean
-                                                    </TableHead>
-                                                    <TableHead className="text-center font-bold text-slate-800">
-                                                        Grade
-                                                    </TableHead>
-                                                    <TableHead className="font-bold text-slate-800">
-                                                        Teacher
-                                                    </TableHead>
-                                                </TableRow>
-                                            </TableHeader>
-                                            <TableBody>
-                                                {renderRow(subjectName, bucket)}
-                                            </TableBody>
-                                        </Table>
-                                    </div>
-                                </AccordionContent>
-                            </AccordionItem>
-                        ),
-                    )}
-                </Accordion>
-            </div>
-        </div>
-    );
+function capitalise(s: string): string {
+    return s.charAt(0).toUpperCase() + s.slice(1);
 }

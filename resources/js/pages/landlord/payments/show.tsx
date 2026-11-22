@@ -1,8 +1,7 @@
 // resources/js/pages/payments/show.tsx
-import { Head, Link } from "@inertiajs/react";
+import { Head } from "@inertiajs/react";
 import {
     AlertCircle,
-    ArrowLeft,
     CheckCircle2,
     Clock,
     CreditCard,
@@ -32,6 +31,9 @@ import {
     SETTING_FIELDS,
 } from "@/components/forms/payments/payment-form-types";
 
+// Wayfinder Imports
+import { index as paymentsIndex } from "@/routes/payments";
+
 /* -------------------------------------------------------------------------- */
 /*                                   Types                                    */
 /* -------------------------------------------------------------------------- */
@@ -40,6 +42,10 @@ interface Props {
     payment: Payment;
 }
 
+/**
+ * ✅ Complete map for every PaymentStatus value. Adding a new status to
+ * `PaymentStatus` will now fail to compile until it's styled here.
+ */
 const STATUS_MAP: Record<
     PaymentStatus,
     {
@@ -77,6 +83,12 @@ const STATUS_MAP: Record<
             "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
         icon: AlertCircle,
     },
+    cancelled: {
+        label: "Cancelled",
+        className:
+            "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+        icon: XCircle,
+    },
 };
 
 function StatusBadge({ status }: { status: PaymentStatus }) {
@@ -101,9 +113,7 @@ function StatusBadge({ status }: { status: PaymentStatus }) {
 
 export default function PaymentShow({ payment }: Props) {
     // Derive settings fields to show (only non-null values)
-    const settingsEntries = Object.entries(
-        ((payment as any).settings as Record<string, any> | null) ?? {},
-    ).filter(
+    const settingsEntries = Object.entries(payment.settings ?? {}).filter(
         ([, value]) => value !== null && value !== "" && value !== undefined,
     );
 
@@ -151,7 +161,7 @@ export default function PaymentShow({ payment }: Props) {
                         </p>
                     }
                     statuses={<StatusBadge status={payment.status} />}
-                    backHref={route("payments.index")}
+                    backHref={paymentsIndex().url}
                 />
 
                 {/* Summary strip */}
@@ -185,10 +195,10 @@ export default function PaymentShow({ payment }: Props) {
                                 label="Payer name"
                                 value={payment.payer_name}
                             />
-                            {(payment as any).payer_phone && (
+                            {payment.payer_phone && (
                                 <DetailRow
                                     label="Payer phone"
-                                    value={(payment as any).payer_phone}
+                                    value={payment.payer_phone}
                                 />
                             )}
                             <DetailRow
@@ -328,16 +338,16 @@ export default function PaymentShow({ payment }: Props) {
                             label="Last updated"
                             value={payment.updated_at ?? "—"}
                         />
-                        {(payment as any).confirmed_at && (
+                        {payment.confirmed_at && (
                             <DetailRow
                                 label="Confirmed"
-                                value={(payment as any).confirmed_at}
+                                value={payment.confirmed_at}
                             />
                         )}
-                        {(payment as any).processed_at && (
+                        {payment.processed_at && (
                             <DetailRow
                                 label="Processed"
-                                value={(payment as any).processed_at}
+                                value={payment.processed_at}
                             />
                         )}
                     </CardContent>
@@ -381,6 +391,9 @@ function DetailRow({
 PaymentShow.layout = (props: Props) => ({
     breadcrumbs: [
         { title: "Payments", href: "/payments" },
-        { title: props.payment?.id ?? "Payment", href: "/payments/edit" },
+        {
+            title: props.payment ? `Payment #${props.payment.id}` : "Payment",
+            href: `/payments/${props.payment?.id ?? ""}`,
+        },
     ],
 });

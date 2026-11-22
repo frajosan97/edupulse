@@ -111,6 +111,9 @@ class ActiveContextService
         return array_replace($defaults, [
             'platform_name' => $tenant->name,
 
+            // Tenant's active subscribed modules.
+            'modules' => $this->activeModules($tenant),
+
             'contacts' => [
                 'name' => $tenant->name,
                 'phone' => $contacts['phone'] ?? '',
@@ -170,6 +173,47 @@ class ActiveContextService
 
             'slides' => $this->tenantSlides($tenant),
         ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Active Tenant Modules
+    |--------------------------------------------------------------------------
+    |
+    | Only return modules with active subscriptions.
+    |
+    | A subscription is considered active when:
+    | - Its status is active.
+    | - It has no expiry date OR its expiry date has not passed.
+    |
+    */
+
+    private function activeModules(Tenant $tenant): array
+    {
+        return $tenant->modules()
+            ->wherePivot('status', 'active')
+            ->where(function ($query) {
+                $query->whereNull('tenant_module.expires_at')
+                    ->orWhereDate('tenant_module.expires_at', '>=', today());
+            })
+            ->get()
+            ->map(fn($module) => [
+                'id' => $module->id,
+                'name' => $module->name,
+                'slug' => $module->slug,
+                'description' => $module->description,
+                'subscription' => [
+                    'status' => $module->pivot->status,
+                    'student_count' => $module->pivot->student_count,
+                    'billing_cycle' => $module->pivot->billing_cycle,
+                    'activated_at' => $module->pivot->activated_at,
+                    'expires_at' => $module->pivot->expires_at,
+                    'billing_start_date' => $module->pivot->billing_start_date,
+                    'billing_end_date' => $module->pivot->billing_end_date,
+                ],
+            ])
+            ->values()
+            ->all();
     }
 
     /*
@@ -261,6 +305,9 @@ class ActiveContextService
     private function defaults(): array
     {
         return [
+            // Consistent structure for landlord and tenant contexts.
+            'modules' => [],
+
             'themes' => [
                 'primary_color' => '#0071BC',
                 'secondary_color' => '#16a34a',
@@ -287,10 +334,10 @@ class ActiveContextService
     }
 
     /*
-|--------------------------------------------------------------------------
-| System Portals
-|--------------------------------------------------------------------------
-*/
+    |--------------------------------------------------------------------------
+    | System Portals
+    |--------------------------------------------------------------------------
+    */
 
     private function systemPortals(Tenant $tenant): array
     {

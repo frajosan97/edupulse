@@ -32,6 +32,13 @@ import {
     type AssessmentKey,
 } from "@/components/modals/config-dialog";
 
+/* ✅ Wayfinder */
+import {
+    index as resultsIndex,
+    store as resultsStore,
+    requestStudents as resultsRequestStudents,
+} from "@/routes/results";
+
 /* -------------------------------------------------------------------------- */
 /*                                   Types                                    */
 /* -------------------------------------------------------------------------- */
@@ -136,12 +143,6 @@ function computeRaw(row: MarksRow, config: AssessmentConfig) {
     return { score, outOf };
 }
 
-/**
- * The displayed score:
- *  - No components → raw row.score, denominator = config.scoreOutOf (bulk).
- *  - Components on → raw sum scaled to config.scoreOutOf.
- * In both modes, the denominator comes from the config dialog.
- */
 function computeDisplayScore(row: MarksRow, config: AssessmentConfig) {
     const hasComponents = ASSESSMENTS.some(
         (a) => config.components[a.key].enabled,
@@ -345,7 +346,7 @@ export default function MarksEntry({
         setRequested(null);
 
         try {
-            const res = await fetch(route("results.request-students"), {
+            const res = await fetch(resultsRequestStudents().url, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -514,7 +515,7 @@ export default function MarksEntry({
         };
 
         setSubmitting(true);
-        router.post(route("results.store"), payload, {
+        router.post(resultsStore().url, payload, {
             preserveScroll: true,
             onSuccess: () => toast.success("Marks saved successfully."),
             onError: () => toast.error("Please fix the highlighted fields."),
@@ -546,7 +547,7 @@ export default function MarksEntry({
                             {heroDescription}
                         </p>
                     }
-                    backHref={route("results.index")}
+                    backHref={resultsIndex().url}
                     actions={
                         <div className="flex items-center gap-2">
                             <Button
@@ -840,10 +841,6 @@ export default function MarksEntry({
                                                         ),
                                                     )}
 
-                                                    {/* Score cell:
-                                                        - Components on: read-only input showing the computed score
-                                                        - Score-first:  editable input
-                                                        Denominators live in the header only. */}
                                                     <td className="p-0 align-middle">
                                                         <Input
                                                             type="number"

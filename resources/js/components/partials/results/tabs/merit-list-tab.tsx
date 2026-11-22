@@ -22,36 +22,52 @@ interface Props {
 }
 
 export function AnalysisMeritListTab({ merit, filters, applyFilters }: Props) {
+    /**
+     * Discover subject columns from the current page.
+     * Sorted by subject_id for consistent ordering.
+     */
     const subjects = useMemo(() => {
-        const map = new Map<number, { name: string; code: string }>();
+        const map = new Map<
+            number,
+            { name: string; code: string; shortName: string | null }
+        >();
+
         merit.forEach((student) => {
             student.result_subjects?.forEach((rs) => {
                 if (!map.has(rs.subject_id)) {
                     map.set(rs.subject_id, {
                         name: rs.subject_name,
                         code: rs.subject_code,
+                        shortName: rs.short_name ?? null,
                     });
                 }
             });
         });
-        return Array.from(map.entries()).sort((a, b) =>
-            a[1].name.localeCompare(b[1].name),
-        );
+
+        return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
     }, [merit]);
 
     const getGradeColor = (grade: string | null) => {
         if (!grade) return "text-muted-foreground";
+
         if (grade.startsWith("E") || grade.startsWith("D"))
             return "text-rose-500";
+
         if (grade.startsWith("C")) return "text-amber-500";
+
         return "text-emerald-600";
     };
 
     const toggleSort = (column: string) => {
         if (filters.sort === column) {
-            applyFilters({ dir: filters.dir === "asc" ? "desc" : "asc" });
+            applyFilters({
+                dir: filters.dir === "asc" ? "desc" : "asc",
+            });
         } else {
-            applyFilters({ sort: column, dir: "asc" });
+            applyFilters({
+                sort: column,
+                dir: "asc",
+            });
         }
     };
 
@@ -63,6 +79,7 @@ export function AnalysisMeritListTab({ merit, filters, applyFilters }: Props) {
         column: string;
     }) => {
         const isSorted = filters.sort === column;
+
         return (
             <button
                 type="button"
@@ -70,6 +87,7 @@ export function AnalysisMeritListTab({ merit, filters, applyFilters }: Props) {
                 className="group inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
             >
                 {label}
+
                 <span
                     className={cn(
                         "inline-flex transition-opacity",
@@ -79,9 +97,11 @@ export function AnalysisMeritListTab({ merit, filters, applyFilters }: Props) {
                     )}
                 >
                     {!isSorted && <ArrowUpDown className="h-3 w-3" />}
+
                     {isSorted && filters.dir === "asc" && (
                         <ArrowUp className="h-3 w-3 text-primary" />
                     )}
+
                     {isSorted && filters.dir === "desc" && (
                         <ArrowDown className="h-3 w-3 text-primary" />
                     )}
@@ -91,159 +111,225 @@ export function AnalysisMeritListTab({ merit, filters, applyFilters }: Props) {
     };
 
     return (
-        <div className="overflow-x-auto">
-            <Table>
+        <div className="relative w-full overflow-x-auto rounded-lg border">
+            <Table className="w-max min-w-full border-separate border-spacing-0">
+                {/* TABLE HEADER */}
                 <TableHeader>
-                    <TableRow className="border-b bg-muted/50 hover:bg-muted/50">
-                        <TableHead className="w-[60px] text-center sticky left-0 bg-muted/50 z-20">
+                    <TableRow className="hover:bg-transparent">
+                        {/* POSITION HEADER */}
+                        <TableHead
+                            className={cn(
+                                "sticky left-0 z-50",
+                                "w-[60px] min-w-[60px] max-w-[60px]",
+                                "border-b text-center",
+                                "!bg-muted",
+                            )}
+                        >
                             <SortButton label="Pos" column="class_rank" />
                         </TableHead>
-                        <TableHead className="min-w-[200px] sticky left-[60px] bg-muted/50 z-20 border-r">
+
+                        {/* NAME HEADER */}
+                        <TableHead
+                            className={cn(
+                                "sticky left-[60px] z-50",
+                                "min-w-[200px] w-[200px]",
+                                "border-b border-r",
+                                "!bg-muted",
+                            )}
+                        >
                             <SortButton label="Name" column="student_name" />
                         </TableHead>
 
-                        {subjects.map((sub) => (
+                        {/* SUBJECT HEADERS */}
+                        {subjects.map(([subjectId, sub]) => (
                             <TableHead
-                                key={sub[0]}
-                                className="text-center"
-                                title={sub[1].name}
+                                key={subjectId}
+                                className="border-b text-center whitespace-nowrap"
+                                title={sub.name}
                             >
-                                {sub[1].code || sub[1].name.substring(0, 4)}
+                                {sub.shortName ||
+                                    sub.code ||
+                                    sub.name.substring(0, 4)}
                             </TableHead>
                         ))}
 
-                        <TableHead className="text-center border-l bg-muted/30">
+                        {/* SUMMARY HEADERS */}
+                        <TableHead className="border-b border-l bg-muted/30 text-center">
                             <SortButton label="Marks" column="total_marks" />
                         </TableHead>
-                        <TableHead className="text-center bg-muted/30">
+
+                        <TableHead className="border-b bg-muted/30 text-center">
                             <SortButton label="Mean" column="mean_marks" />
                         </TableHead>
-                        <TableHead className="text-center bg-muted/30">
+
+                        <TableHead className="border-b bg-muted/30 text-center">
                             <SortButton label="Points" column="total_points" />
                         </TableHead>
-                        <TableHead className="text-center bg-muted/30">
+
+                        <TableHead className="border-b bg-muted/30 text-center">
                             <SortButton label="Grade" column="mean_grade" />
                         </TableHead>
                     </TableRow>
                 </TableHeader>
+
+                {/* TABLE BODY */}
                 <TableBody>
-                    {merit.map((student, idx) => (
-                        <TableRow
-                            key={student.id}
-                            className={cn(
-                                idx % 2 === 0 ? "bg-background" : "bg-muted/20",
-                                "hover:bg-muted/50 transition-colors group h-16",
-                            )}
-                        >
-                            <TableCell
+                    {merit.map((student, idx) => {
+                        const isEven = idx % 2 === 0;
+
+                        /**
+                         * IMPORTANT:
+                         * Sticky columns use fully opaque backgrounds.
+                         * Never use bg-background/20 or bg-muted/20 here.
+                         */
+                        const stickyBackground = isEven
+                            ? "!bg-background"
+                            : "!bg-muted";
+
+                        return (
+                            <TableRow
+                                key={student.id}
                                 className={cn(
-                                    "text-center font-bold text-muted-foreground sticky left-0 z-10",
-                                    idx % 2 === 0
-                                        ? "bg-background group-hover:bg-muted/50"
-                                        : "bg-muted/20 group-hover:bg-muted/50",
+                                    "group h-16 transition-colors",
+                                    isEven
+                                        ? "bg-background hover:bg-muted/50"
+                                        : "bg-muted hover:bg-muted/70",
                                 )}
                             >
-                                {student.class_rank ?? idx + 1}
-                            </TableCell>
-
-                            <TableCell
-                                className={cn(
-                                    "sticky left-[60px] z-10 border-r",
-                                    idx % 2 === 0
-                                        ? "bg-background group-hover:bg-muted/50"
-                                        : "bg-muted/20 group-hover:bg-muted/50",
-                                )}
-                            >
-                                <div className="flex flex-col">
-                                    <span className="font-semibold text-foreground">
-                                        {student.student_name}
-                                    </span>
-                                    <span className="text-xs text-pink-600/70 dark:text-pink-400">
-                                        {student.admission_number || "—"}
-                                    </span>
-                                </div>
-                            </TableCell>
-
-                            {subjects.map((sub) => {
-                                const result = student.result_subjects?.find(
-                                    (rs) => rs.subject_id === sub[0],
-                                );
-                                if (!result || result.score === null) {
-                                    return (
-                                        <TableCell
-                                            key={sub[0]}
-                                            className="text-center text-muted-foreground"
-                                        >
-                                            --
-                                        </TableCell>
-                                    );
-                                }
-                                return (
-                                    <TableCell
-                                        key={sub[0]}
-                                        className="text-center p-2"
-                                    >
-                                        <span className="text-sm">
-                                            {result.score}
-                                        </span>{" "}
-                                        <span
-                                            className={cn(
-                                                "text-xs font-bold ml-1",
-                                                getGradeColor(result.grade),
-                                            )}
-                                        >
-                                            {result.grade}
-                                        </span>
-                                    </TableCell>
-                                );
-                            })}
-
-                            <TableCell className="text-center font-bold bg-muted/10 group-hover:bg-muted/50 border-l">
-                                {formatNumber(Number(student.total_marks))}
-                            </TableCell>
-                            <TableCell className="text-center font-semibold bg-muted/10 group-hover:bg-muted/50">
-                                {formatNumber(Number(student.mean_marks))}
-                            </TableCell>
-                            <TableCell className="text-center font-semibold bg-muted/10 group-hover:bg-muted/50">
-                                {formatNumber(Number(student.total_points))}
-                            </TableCell>
-                            <TableCell className="text-center bg-muted/10 group-hover:bg-muted/50">
-                                <Badge
-                                    variant="outline"
+                                {/* POSITION DATA CELL */}
+                                <TableCell
                                     className={cn(
-                                        "font-bold",
-                                        student.mean_grade?.startsWith("A")
-                                            ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                                            : student.mean_grade?.startsWith(
-                                                    "B",
-                                                )
-                                              ? "bg-sky-500/10 text-sky-600 border-sky-500/20"
-                                              : student.mean_grade?.startsWith(
-                                                      "C",
-                                                  )
-                                                ? "bg-amber-500/10 text-amber-600 border-amber-500/20"
-                                                : "bg-rose-500/10 text-rose-600 border-rose-500/20",
+                                        "sticky left-0 z-40",
+                                        "w-[60px] min-w-[60px] max-w-[60px]",
+                                        "text-center font-bold text-muted-foreground",
+                                        "border-b",
+                                        stickyBackground,
+                                        "group-hover:!bg-accent",
                                     )}
                                 >
-                                    {student.mean_grade}
-                                </Badge>
-                            </TableCell>
-                        </TableRow>
-                    ))}
+                                    {student.class_rank ?? idx + 1}
+                                </TableCell>
+
+                                {/* NAME DATA CELL */}
+                                <TableCell
+                                    className={cn(
+                                        "sticky left-[60px] z-40",
+                                        "w-[200px] min-w-[200px]",
+                                        "border-b border-r",
+                                        stickyBackground,
+                                        "group-hover:!bg-accent",
+                                    )}
+                                >
+                                    <div className="flex flex-col">
+                                        <span className="font-semibold text-foreground">
+                                            {student.student_name}
+                                        </span>
+
+                                        <span className="text-xs text-pink-600/70 dark:text-pink-400">
+                                            {student.admission_number || "—"}
+                                        </span>
+                                    </div>
+                                </TableCell>
+
+                                {/* SUBJECT SCORES */}
+                                {subjects.map(([subjectId]) => {
+                                    const result =
+                                        student.result_subjects?.find(
+                                            (rs) => rs.subject_id === subjectId,
+                                        );
+
+                                    if (!result || result.score === null) {
+                                        return (
+                                            <TableCell
+                                                key={subjectId}
+                                                className="border-b text-center text-muted-foreground whitespace-nowrap"
+                                            >
+                                                --
+                                            </TableCell>
+                                        );
+                                    }
+
+                                    return (
+                                        <TableCell
+                                            key={subjectId}
+                                            className="border-b p-2 text-center whitespace-nowrap"
+                                        >
+                                            <span
+                                                className={cn(
+                                                    "text-sm",
+                                                    result.is_locked &&
+                                                        "italic text-muted-foreground",
+                                                )}
+                                                title={
+                                                    result.is_locked
+                                                        ? "Locked result"
+                                                        : undefined
+                                                }
+                                            >
+                                                {result.score} {result.grade}
+                                            </span>
+                                        </TableCell>
+                                    );
+                                })}
+
+                                {/* TOTAL MARKS */}
+                                <TableCell className="border-b border-l bg-muted/10 text-center font-bold group-hover:bg-muted/50">
+                                    {formatNumber(Number(student.total_marks))}
+                                </TableCell>
+
+                                {/* MEAN MARKS */}
+                                <TableCell className="border-b bg-muted/10 text-center font-semibold group-hover:bg-muted/50">
+                                    {formatNumber(Number(student.mean_marks))}
+                                </TableCell>
+
+                                {/* TOTAL POINTS */}
+                                <TableCell className="border-b bg-muted/10 text-center font-semibold group-hover:bg-muted/50">
+                                    {formatNumber(Number(student.total_points))}
+                                </TableCell>
+
+                                {/* MEAN GRADE */}
+                                <TableCell className="border-b bg-muted/10 text-center group-hover:bg-muted/50">
+                                    <Badge
+                                        variant="outline"
+                                        className={cn(
+                                            "font-bold",
+                                            student.mean_grade?.startsWith("A")
+                                                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600"
+                                                : student.mean_grade?.startsWith(
+                                                        "B",
+                                                    )
+                                                  ? "border-sky-500/20 bg-sky-500/10 text-sky-600"
+                                                  : student.mean_grade?.startsWith(
+                                                          "C",
+                                                      )
+                                                    ? "border-amber-500/20 bg-amber-500/10 text-amber-600"
+                                                    : "border-rose-500/20 bg-rose-500/10 text-rose-600",
+                                        )}
+                                    >
+                                        {student.mean_grade}
+                                    </Badge>
+                                </TableCell>
+                            </TableRow>
+                        );
+                    })}
+
+                    {/* EMPTY STATE */}
                     {merit.length === 0 && (
                         <TableRow>
                             <TableCell
-                                colSpan={subjects.length + 7}
+                                colSpan={subjects.length + 6}
                                 className="h-[14rem] text-center"
                             >
                                 <div className="flex flex-col items-center gap-3">
                                     <div className="rounded-2xl bg-muted p-4">
                                         <Search className="h-7 w-7 text-muted-foreground" />
                                     </div>
+
                                     <div className="space-y-1">
                                         <p className="font-medium text-foreground">
                                             No results found
                                         </p>
+
                                         <p className="text-sm text-muted-foreground">
                                             Try adjusting your search or grade
                                             filter.

@@ -1,4 +1,4 @@
-// resources/js/components/modals/manage-subjects-dialog.tsx
+// resources/js/components/modals/manage-student-subjects-dialog.tsx
 import { useMemo, useState } from "react";
 import { router } from "@inertiajs/react";
 import { BookOpen, Loader2, Search } from "lucide-react";
@@ -16,6 +16,8 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+
+import students from "@/routes/students";
 import type { StudentSubject } from "@/types/student";
 
 interface ManageSubjectsDialogProps {
@@ -109,7 +111,7 @@ export function ManageSubjectsDialog({
     const handleSave = () => {
         setProcessing(true);
         router.put(
-            route("students.subjects.sync", studentId),
+            students.subjects.sync.url(studentId),
             { subject_ids: Array.from(selected) },
             {
                 preserveScroll: true,

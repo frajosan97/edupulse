@@ -1,7 +1,6 @@
-// resources/js/components/modals/school-slide-form-modal.tsx
 import { useForm } from "@inertiajs/react";
 import { useEffect, useRef } from "react";
-import { ImageIcon, Loader2, X } from "lucide-react";
+import { ImageIcon, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -12,19 +11,29 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 
+import schoolSlides from "@/routes/school-slides";
 import type { SchoolSlide } from "@/types";
+
+// --------------------------------------------------
+// PROPS
+// --------------------------------------------------
 
 interface Props {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     slide: SchoolSlide | null;
 }
+
+// --------------------------------------------------
+// FORM DATA
+// --------------------------------------------------
 
 interface FormData {
     title: string;
@@ -38,6 +47,10 @@ interface FormData {
     image: File | null;
 }
 
+// --------------------------------------------------
+// DEFAULT FORM VALUES
+// --------------------------------------------------
+
 const emptyForm: FormData = {
     title: "",
     description: "",
@@ -50,28 +63,56 @@ const emptyForm: FormData = {
     image: null,
 };
 
+// --------------------------------------------------
+// HELPERS
+// --------------------------------------------------
+
 function toDateInput(value: string | null): string {
     if (!value) return "";
+
     return new Date(value).toISOString().slice(0, 10);
 }
+
+// --------------------------------------------------
+// COMPONENT
+// --------------------------------------------------
 
 export default function SchoolSlideFormModal({
     open,
     onOpenChange,
     slide,
 }: Props) {
-    const { data, setData, post, processing, errors, reset, clearErrors } =
-        useForm<FormData>({ ...emptyForm });
+    const {
+        data,
+        setData,
+        post,
+        transform,
+        processing,
+        errors,
+        reset,
+        clearErrors,
+    } = useForm<FormData>({ ...emptyForm });
+
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    // --------------------------------------------------
+    // INITIALIZE FORM
+    // --------------------------------------------------
 
     useEffect(() => {
         if (!open) {
             reset();
             clearErrors();
-            if (fileInputRef.current) fileInputRef.current.value = "";
+
+            if (fileInputRef.current) {
+                fileInputRef.current.value = "";
+            }
+
             return;
         }
+
         clearErrors();
+
         if (slide) {
             setData({
                 title: slide.title ?? "",
@@ -87,8 +128,17 @@ export default function SchoolSlideFormModal({
         } else {
             setData({ ...emptyForm });
         }
+
+        if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+        }
+
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, slide?.id]);
+
+    // --------------------------------------------------
+    // SUBMIT FORM
+    // --------------------------------------------------
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -96,33 +146,63 @@ export default function SchoolSlideFormModal({
         const options = {
             preserveScroll: true,
             forceFormData: true,
+
             onSuccess: () => {
                 reset();
                 clearErrors();
+
+                if (fileInputRef.current) {
+                    fileInputRef.current.value = "";
+                }
+
                 onOpenChange(false);
+
                 toast.success(
                     slide
                         ? "Slide updated successfully."
                         : "Slide created successfully.",
                 );
             },
-            onError: () => toast.error("Please fix the highlighted errors."),
+
+            onError: () => {
+                toast.error("Please fix the highlighted errors.");
+            },
+
+            onFinish: () => {
+                // Restore normal form data after submission.
+                transform((data) => data);
+            },
         };
 
         if (slide) {
-            post(route("school-slides.update", slide.id), {
-                ...options,
-                method: "put" as unknown as "post",
-            });
+            // Laravel method spoofing for multipart updates.
+            transform((data) => ({
+                ...data,
+                _method: "PUT",
+            }));
+
+            post(schoolSlides.update.url(slide.id), options);
         } else {
-            post(route("school-slides.store"), options);
+            // Normal POST request for creating slides.
+            transform((data) => data);
+
+            post(schoolSlides.store.url(), options);
         }
     };
 
+    // --------------------------------------------------
+    // MODAL HANDLING
+    // --------------------------------------------------
+
     const handleOpenChange = (next: boolean) => {
         if (processing) return;
+
         onOpenChange(next);
     };
+
+    // --------------------------------------------------
+    // RENDER
+    // --------------------------------------------------
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -131,6 +211,7 @@ export default function SchoolSlideFormModal({
                     <DialogTitle>
                         {slide ? "Edit Slide" : "Create Slide"}
                     </DialogTitle>
+
                     <DialogDescription>
                         {slide
                             ? "Update the slide details below."
@@ -139,10 +220,12 @@ export default function SchoolSlideFormModal({
                 </DialogHeader>
 
                 <form onSubmit={submit} className="space-y-4">
+                    {/* TITLE */}
                     <div className="space-y-1.5">
                         <Label htmlFor="title">
                             Title <span className="text-destructive">*</span>
                         </Label>
+
                         <Input
                             id="title"
                             value={data.title}
@@ -151,6 +234,7 @@ export default function SchoolSlideFormModal({
                             autoFocus
                             aria-invalid={!!errors.title}
                         />
+
                         {errors.title && (
                             <p className="text-xs text-destructive">
                                 {errors.title}
@@ -158,8 +242,10 @@ export default function SchoolSlideFormModal({
                         )}
                     </div>
 
+                    {/* DESCRIPTION */}
                     <div className="space-y-1.5">
                         <Label htmlFor="description">Description</Label>
+
                         <Textarea
                             id="description"
                             value={data.description}
@@ -171,6 +257,7 @@ export default function SchoolSlideFormModal({
                             placeholder="Optional description..."
                             aria-invalid={!!errors.description}
                         />
+
                         {errors.description && (
                             <p className="text-xs text-destructive">
                                 {errors.description}
@@ -178,6 +265,7 @@ export default function SchoolSlideFormModal({
                         )}
                     </div>
 
+                    {/* IMAGE */}
                     <div className="space-y-1.5">
                         <Label htmlFor="image">
                             Image{" "}
@@ -185,6 +273,7 @@ export default function SchoolSlideFormModal({
                                 <span className="text-destructive">*</span>
                             )}
                         </Label>
+
                         <div className="flex items-center gap-3">
                             {(slide?.image_url || data.image) && (
                                 <div className="relative">
@@ -201,6 +290,7 @@ export default function SchoolSlideFormModal({
                                     />
                                 </div>
                             )}
+
                             <label
                                 htmlFor="image"
                                 className="flex h-16 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-border text-xs text-muted-foreground hover:bg-muted"
@@ -222,9 +312,11 @@ export default function SchoolSlideFormModal({
                                 />
                             </label>
                         </div>
+
                         <p className="text-xs text-muted-foreground">
                             JPG, PNG, or WebP up to 5MB. Recommended 1920×1080.
                         </p>
+
                         {errors.image && (
                             <p className="text-xs text-destructive">
                                 {errors.image}
@@ -232,9 +324,11 @@ export default function SchoolSlideFormModal({
                         )}
                     </div>
 
+                    {/* LINKS */}
                     <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1.5">
                             <Label htmlFor="link_url">Link URL</Label>
+
                             <Input
                                 id="link_url"
                                 type="url"
@@ -245,14 +339,17 @@ export default function SchoolSlideFormModal({
                                 placeholder="https://…"
                                 aria-invalid={!!errors.link_url}
                             />
+
                             {errors.link_url && (
                                 <p className="text-xs text-destructive">
                                     {errors.link_url}
                                 </p>
                             )}
                         </div>
+
                         <div className="space-y-1.5">
                             <Label htmlFor="link_text">Link text</Label>
+
                             <Input
                                 id="link_text"
                                 value={data.link_text}
@@ -263,6 +360,7 @@ export default function SchoolSlideFormModal({
                                 maxLength={100}
                                 aria-invalid={!!errors.link_text}
                             />
+
                             {errors.link_text && (
                                 <p className="text-xs text-destructive">
                                     {errors.link_text}
@@ -271,9 +369,11 @@ export default function SchoolSlideFormModal({
                         </div>
                     </div>
 
+                    {/* ORDER AND DATES */}
                     <div className="grid grid-cols-3 gap-3">
                         <div className="space-y-1.5">
                             <Label htmlFor="display_order">Order</Label>
+
                             <Input
                                 id="display_order"
                                 type="number"
@@ -284,14 +384,17 @@ export default function SchoolSlideFormModal({
                                 }
                                 aria-invalid={!!errors.display_order}
                             />
+
                             {errors.display_order && (
                                 <p className="text-xs text-destructive">
                                     {errors.display_order}
                                 </p>
                             )}
                         </div>
+
                         <div className="space-y-1.5">
                             <Label htmlFor="start_date">Start</Label>
+
                             <Input
                                 id="start_date"
                                 type="date"
@@ -299,15 +402,19 @@ export default function SchoolSlideFormModal({
                                 onChange={(e) =>
                                     setData("start_date", e.target.value)
                                 }
+                                aria-invalid={!!errors.start_date}
                             />
+
                             {errors.start_date && (
                                 <p className="text-xs text-destructive">
                                     {errors.start_date}
                                 </p>
                             )}
                         </div>
+
                         <div className="space-y-1.5">
                             <Label htmlFor="end_date">End</Label>
+
                             <Input
                                 id="end_date"
                                 type="date"
@@ -315,7 +422,9 @@ export default function SchoolSlideFormModal({
                                 onChange={(e) =>
                                     setData("end_date", e.target.value)
                                 }
+                                aria-invalid={!!errors.end_date}
                             />
+
                             {errors.end_date && (
                                 <p className="text-xs text-destructive">
                                     {errors.end_date}
@@ -324,6 +433,7 @@ export default function SchoolSlideFormModal({
                         </div>
                     </div>
 
+                    {/* ACTIVE STATUS */}
                     <div className="flex items-center justify-between rounded-lg border p-3">
                         <div className="space-y-0.5">
                             <Label
@@ -332,11 +442,13 @@ export default function SchoolSlideFormModal({
                             >
                                 Active
                             </Label>
+
                             <p className="text-xs text-muted-foreground">
                                 Inactive slides are hidden from the landing
                                 page.
                             </p>
                         </div>
+
                         <Switch
                             id="is_active"
                             checked={data.is_active}
@@ -344,6 +456,7 @@ export default function SchoolSlideFormModal({
                         />
                     </div>
 
+                    {/* FOOTER */}
                     <DialogFooter>
                         <Button
                             type="button"
@@ -353,10 +466,12 @@ export default function SchoolSlideFormModal({
                         >
                             Cancel
                         </Button>
+
                         <Button type="submit" disabled={processing}>
                             {processing && (
                                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                             )}
+
                             {slide ? "Update" : "Create"}
                         </Button>
                     </DialogFooter>

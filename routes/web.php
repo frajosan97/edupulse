@@ -3,6 +3,7 @@
 use App\Http\Controllers\Landlord\DashboardController;
 use App\Http\Controllers\Landlord\DatabaseController;
 use App\Http\Controllers\Landlord\DemoRequestController;
+use App\Http\Controllers\Landlord\HomeController;
 use App\Http\Controllers\Landlord\InvoiceController;
 use App\Http\Controllers\Landlord\MessageController;
 use App\Http\Controllers\Landlord\ModuleController;
@@ -12,46 +13,43 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |-----------------------------------------------------------------------
-| Module Activation Check
+| Public Frontend Routes
 |-----------------------------------------------------------------------
 */
 
-if (isModule()) {
-    Route::middleware(['auth', 'verified'])->group(function () {
-        /*
-        |-----------------------------------------------------------------------
-        | Dashboard
-        |-----------------------------------------------------------------------
-        */
+Route::get('/', [HomeController::class, 'index'])->name('landlord.home');
 
-        Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
-        Route::get('/live', [DashboardController::class, 'live'])->name('dashboard.live');
-
-        /*
-        |-----------------------------------------------------------------------
-        | Resource Routes (CRUD Operations)
-        |-----------------------------------------------------------------------
-        */
-
-        Route::resources([
-            'modules' => ModuleController::class,
-            'tenants' => TenantController::class,
-            'invoices' => InvoiceController::class,
-            'payments' => PaymentController::class,
-            'messages' => MessageController::class,
-            'databases' => DatabaseController::class,
-            'demo-requests' => DemoRequestController::class,
-        ]);
-    });
-} else {
+/*
+|-----------------------------------------------------------------------
+| Authenticated Routes
+|-----------------------------------------------------------------------
+*/
+Route::middleware(['auth', 'verified'])->group(function () {
     /*
     |-----------------------------------------------------------------------
-    | Public Frontend Routes
+    | Dashboard
     |-----------------------------------------------------------------------
     */
 
-    Route::inertia('/', 'landlord/welcome')->name('home');
-}
+    Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/live', [DashboardController::class, 'live'])->name('dashboard.live');
+
+    /*
+    |-----------------------------------------------------------------------
+    | Resource Routes (CRUD Operations)
+    |-----------------------------------------------------------------------
+    */
+
+    Route::resources([
+        'modules' => ModuleController::class,
+        'tenants' => TenantController::class,
+        'invoices' => InvoiceController::class,
+        'payments' => PaymentController::class,
+        'messages' => MessageController::class,
+        'databases' => DatabaseController::class,
+        'demo-requests' => DemoRequestController::class,
+    ]);
+});
 
 /*
 |-----------------------------------------------------------------------

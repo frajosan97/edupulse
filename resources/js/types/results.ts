@@ -1,6 +1,6 @@
 // resources/js/types/results.ts
 
-import type { DataTableFilters } from "@/components/data-table/types";
+import type { DataTableFilters } from "@/types/data-table";
 
 export type Numeric = number | string;
 
@@ -71,6 +71,7 @@ export interface Result {
 
     created_at?: string;
     updated_at?: string;
+    deleted_at?: string | null;
 }
 
 /* ─────────────────────────────────────────────────────────
@@ -138,14 +139,40 @@ export interface GroupBucket {
     std_dev_marks: number;
     pass_count: number;
     pass_rate: number;
-    /** Included to support the new Distribution table layout */
+    /** Included to support the Distribution table layout (optional — not always populated). */
     teacher_name?: string;
 }
+
+/**
+ * A single subject's aggregate bucket within one scope
+ * (class / stream / pathway). Structurally identical to `GroupBucket`,
+ * aliased for clarity at call sites that operate on subject data.
+ */
+export type SubjectBucket = GroupBucket;
+
+/**
+ * Subject distribution grouped by scope.
+ *
+ * Shape:
+ *   {
+ *     "Form 4":   { "Mathematics": SubjectBucket, "English": SubjectBucket },
+ *     "Stream A": { "Mathematics": SubjectBucket, ... },
+ *     "STEM":     { ... },  // CBC only
+ *   }
+ *
+ * On a scoped request (stream/pathway filter), only the single matching
+ * scope key is present.
+ */
+export type SubjectDistributionByScope = Record<
+    string,
+    Record<string, SubjectBucket>
+>;
 
 export interface SubjectStat {
     subject_id: number;
     subject_name: string;
     subject_code: string;
+    short_name: string;
     total_students: number;
     mean_marks: number;
     total_points: number;
@@ -185,7 +212,8 @@ export interface ClassImprovement {
 
 export interface ClassDistribution {
     overall: Record<string, GroupBucket>;
-    subjects: Record<string, GroupBucket>;
+    /** Scope → subject → bucket. See `SubjectDistributionByScope`. */
+    subjects: SubjectDistributionByScope;
     gender: Record<string, GroupBucket>;
     streams: Record<string, GroupBucket>;
     pathways: Record<string, GroupBucket>;
@@ -195,16 +223,18 @@ export interface MeritSubjectRow {
     subject_id: number;
     subject_name: string;
     subject_code: string;
-    score: Numeric | null;
+    short_name?: string | null;
+    score: number | null;
     grade: string | null;
-    points: Numeric | null;
+    points: number | null;
+    is_locked: boolean; // Add this
 }
 
 export interface MeritRow {
     id: number;
     student_id: number;
     student_name: string;
-    admission_number: string | null; // Added to support the custom merit grid
+    admission_number: string | null;
 
     total_marks: Numeric;
     mean_marks: Numeric;

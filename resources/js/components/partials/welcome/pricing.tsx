@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Gift, Minus, Package, Plus } from "lucide-react";
 import { useState } from "react";
-import { GREEN, kes, shell } from "../../shared/tokens";
+import { kes, shell } from "../../shared/tokens";
 import {
     BUNDLES,
     MODULES,
@@ -23,15 +23,16 @@ function SelectButton({ selected, onClick, children }: SelectButtonProps) {
             onClick={onClick}
             whileTap={{ scale: 0.97 }}
             aria-pressed={selected}
-            className={`flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#0b6fb8] py-3 text-[15px] font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b6fb8] focus-visible:ring-offset-2 ${
+            className={`flex w-full items-center justify-center gap-2 rounded-xl border-2 border-primary py-3 text-[15px] font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                 selected
-                    ? "bg-[#0b6fb8] text-white"
-                    : "bg-transparent text-[#0b6fb8] hover:bg-[#0b6fb8]/10 dark:text-sky-300"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-transparent text-primary hover:bg-primary/10"
             }`}
         >
             {selected ? (
                 <>
-                    <Check size={18} strokeWidth={3} /> Selected
+                    <Check size={18} strokeWidth={3} />
+                    Selected
                 </>
             ) : (
                 children
@@ -60,21 +61,27 @@ function PlanCard({ item, selected, onToggle, label }: PlanCardProps) {
                 show: {
                     opacity: 1,
                     y: 0,
-                    transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] },
+                    transition: {
+                        duration: 0.5,
+                        ease: [0.22, 1, 0.36, 1],
+                    },
                 },
             }}
             whileHover={{ y: -6 }}
-            className={`relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm transition-shadow hover:shadow-xl dark:bg-slate-800 ${
+            className={`relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm transition-shadow hover:shadow-xl ${
                 selected
-                    ? "border-[#0b6fb8] ring-2 ring-[#0b6fb8]/30"
-                    : "border-slate-200 dark:border-slate-700"
+                    ? "border-primary ring-2 ring-primary/30"
+                    : "border-border"
             }`}
         >
+            {/* Best value badge */}
             {item.best && (
-                <span className="absolute right-3 top-3 z-10 rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-amber-950 shadow">
+                <span className="absolute right-3 top-3 z-10 rounded-full border border-primary/20 bg-primary px-3 py-1 text-xs font-bold text-primary-foreground shadow">
                     Best value
                 </span>
             )}
+
+            {/* Image */}
             <div className="relative">
                 <Img
                     src={item.image}
@@ -83,48 +90,58 @@ function PlanCard({ item, selected, onToggle, label }: PlanCardProps) {
                     className="h-36 w-full"
                     imgClassName="transition-transform duration-700 hover:scale-110"
                 />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0a4f86]/70 to-transparent" />
-                <span className="absolute -bottom-5 left-5 flex h-11 w-11 items-center justify-center rounded-xl bg-white text-[#0b6fb8] shadow-lg dark:bg-slate-900 dark:text-sky-300">
+
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-primary/80 to-transparent" />
+
+                <span className="absolute -bottom-5 left-5 flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-card text-primary shadow-lg">
                     <Icon size={22} strokeWidth={1.75} />
                 </span>
             </div>
 
             <div className="flex flex-1 flex-col px-5 pb-5 pt-9">
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white">
+                <h3 className="text-xl font-bold text-foreground">
                     {item.name}
                 </h3>
-                <p className="mt-1.5 min-h-[44px] text-sm leading-snug text-slate-500 dark:text-slate-300">
+
+                <p className="mt-1.5 min-h-[44px] text-sm leading-snug text-muted-foreground">
                     {item.description}
                 </p>
 
-                <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-700">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <div className="mt-4 border-t border-border pt-4">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                         {label}
                     </h4>
+
                     <ul className="mt-3 space-y-2">
-                        {item.features.map((f) => (
+                        {item.features.map((feature) => (
                             <li
-                                key={f}
-                                className="flex items-start gap-2.5 text-sm leading-snug text-slate-600 dark:text-slate-300"
+                                key={feature}
+                                className="flex items-start gap-2.5 text-sm leading-snug text-muted-foreground"
                             >
                                 <Check
                                     size={15}
                                     strokeWidth={3}
-                                    className="mt-0.5 shrink-0"
-                                    style={{ color: GREEN }}
+                                    className="mt-0.5 shrink-0 text-primary"
                                 />
-                                <span>{f}</span>
+                                <span>{feature}</span>
                             </li>
                         ))}
                     </ul>
 
+                    {/* Additional features */}
                     <AnimatePresence initial={false}>
                         {open && hasMore && (
                             <motion.ul
                                 key="more"
                                 initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: "auto", opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
+                                animate={{
+                                    height: "auto",
+                                    opacity: 1,
+                                }}
+                                exit={{
+                                    height: 0,
+                                    opacity: 0,
+                                }}
                                 transition={{
                                     duration: 0.28,
                                     ease: "easeInOut",
@@ -132,18 +149,17 @@ function PlanCard({ item, selected, onToggle, label }: PlanCardProps) {
                                 className="overflow-hidden"
                             >
                                 <div className="space-y-2 pt-2">
-                                    {item.more!.map((f) => (
+                                    {item.more!.map((feature) => (
                                         <li
-                                            key={f}
-                                            className="flex items-start gap-2.5 text-sm leading-snug text-slate-600 dark:text-slate-300"
+                                            key={feature}
+                                            className="flex items-start gap-2.5 text-sm leading-snug text-muted-foreground"
                                         >
                                             <Check
                                                 size={15}
                                                 strokeWidth={3}
-                                                className="mt-0.5 shrink-0"
-                                                style={{ color: GREEN }}
+                                                className="mt-0.5 shrink-0 text-primary"
                                             />
-                                            <span>{f}</span>
+                                            <span>{feature}</span>
                                         </li>
                                     ))}
                                 </div>
@@ -151,14 +167,16 @@ function PlanCard({ item, selected, onToggle, label }: PlanCardProps) {
                         )}
                     </AnimatePresence>
 
+                    {/* Show more */}
                     {hasMore && (
                         <button
                             type="button"
-                            onClick={() => setOpen((v) => !v)}
+                            onClick={() => setOpen((value) => !value)}
                             aria-expanded={open}
-                            className="mt-4 flex items-center gap-1.5 rounded text-sm font-semibold text-[#0b6fb8] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b6fb8] dark:text-sky-300"
+                            className="mt-4 flex items-center gap-1.5 rounded text-sm font-semibold text-primary transition-colors hover:text-primary/80 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                             {open ? <Minus size={14} /> : <Plus size={14} />}
+
                             {open
                                 ? "Show Less"
                                 : `Show More (${item.more!.length} more)`}
@@ -166,20 +184,24 @@ function PlanCard({ item, selected, onToggle, label }: PlanCardProps) {
                     )}
                 </div>
 
+                {/* Pricing and selection */}
                 <div className="mt-auto pt-6">
                     {item.was && (
-                        <div className="text-sm text-slate-400 line-through">
+                        <div className="text-sm text-muted-foreground line-through">
                             {kes(item.was)}
                         </div>
                     )}
+
                     <div className="flex items-baseline gap-1.5">
-                        <span className="text-[28px] font-extrabold leading-none text-[#0b6fb8] dark:text-sky-300">
+                        <span className="text-[28px] font-extrabold leading-none text-primary">
                             {kes(item.price)}
                         </span>
-                        <span className="text-sm font-medium text-slate-500 dark:text-slate-300">
+
+                        <span className="text-sm font-medium text-muted-foreground">
                             / Yearly
                         </span>
                     </div>
+
                     <div className="mt-4">
                         <SelectButton selected={selected} onClick={onToggle}>
                             {item.id.startsWith("bundle")
@@ -200,32 +222,37 @@ interface PricingProps {
 
 export default function Pricing({ selected, toggle }: PricingProps) {
     const [tab, setTab] = useState<"modules" | "bundles">("modules");
+
     const tabs = [
         {
             id: "modules" as const,
             label: "Buy Individual Modules",
             icon: Package,
         },
-        { id: "bundles" as const, label: "Save with Bundles", icon: Gift },
+        {
+            id: "bundles" as const,
+            label: "Save with Bundles",
+            icon: Gift,
+        },
     ];
+
     const list: ModuleItem[] = tab === "modules" ? MODULES : BUNDLES;
 
     return (
-        <section
-            id="pricing"
-            className="scroll-mt-20 bg-slate-50 pb-24 pt-20 dark:bg-slate-900"
-        >
+        <section id="pricing" className="scroll-mt-20 bg-muted/50 pb-24 pt-20">
             <div className={shell}>
+                {/* Heading */}
                 <div className="text-center">
                     <motion.h2
                         initial={{ opacity: 0, y: 16 }}
                         whileInView={{ opacity: 1, y: 0 }}
                         viewport={{ once: true }}
-                        className="text-3xl font-extrabold tracking-tight text-[#1a8fd8] sm:text-4xl"
+                        className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl"
                     >
                         Flexible Pricing for Every School
                     </motion.h2>
-                    <p className="mx-auto mt-3 max-w-xl text-base text-slate-500 sm:text-lg dark:text-slate-300">
+
+                    <p className="mx-auto mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
                         Buy modules individually or save big with bundles
                     </p>
 
@@ -233,27 +260,28 @@ export default function Pricing({ selected, toggle }: PricingProps) {
                     <div
                         role="tablist"
                         aria-label="Pricing type"
-                        className="mx-auto mt-8 inline-flex flex-wrap justify-center gap-1 rounded-full border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-800"
+                        className="mx-auto mt-8 inline-flex flex-wrap justify-center gap-1 rounded-full border border-border bg-card p-1 shadow-sm"
                     >
                         {tabs.map(({ id, label, icon: Icon }) => {
-                            const on = tab === id;
+                            const active = tab === id;
+
                             return (
                                 <button
                                     key={id}
                                     role="tab"
-                                    aria-selected={on}
+                                    aria-selected={active}
                                     type="button"
                                     onClick={() => setTab(id)}
-                                    className={`relative flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b6fb8] sm:text-[15px] ${
-                                        on
-                                            ? "text-white"
-                                            : "text-[#0b6fb8] hover:bg-[#0b6fb8]/10 dark:text-sky-300"
+                                    className={`relative flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:text-[15px] ${
+                                        active
+                                            ? "text-primary-foreground"
+                                            : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                                     }`}
                                 >
-                                    {on && (
+                                    {active && (
                                         <motion.span
                                             layoutId="price-pill"
-                                            className="absolute inset-0 rounded-full bg-[#0b6fb8]"
+                                            className="absolute inset-0 rounded-full bg-primary"
                                             transition={{
                                                 type: "spring",
                                                 stiffness: 380,
@@ -261,6 +289,7 @@ export default function Pricing({ selected, toggle }: PricingProps) {
                                             }}
                                         />
                                     )}
+
                                     <span className="relative flex items-center gap-2">
                                         <Icon size={18} />
                                         {label}
@@ -271,12 +300,16 @@ export default function Pricing({ selected, toggle }: PricingProps) {
                     </div>
                 </div>
 
+                {/* Pricing cards */}
                 <AnimatePresence mode="wait">
                     <motion.div
                         key={tab}
                         initial="hidden"
                         whileInView="show"
-                        viewport={{ once: true, margin: "-80px" }}
+                        viewport={{
+                            once: true,
+                            margin: "-80px",
+                        }}
                         exit={{
                             opacity: 0,
                             y: 10,
@@ -284,7 +317,11 @@ export default function Pricing({ selected, toggle }: PricingProps) {
                         }}
                         variants={{
                             hidden: {},
-                            show: { transition: { staggerChildren: 0.09 } },
+                            show: {
+                                transition: {
+                                    staggerChildren: 0.09,
+                                },
+                            },
                         }}
                         className={`mt-12 grid items-stretch gap-6 ${
                             tab === "modules"

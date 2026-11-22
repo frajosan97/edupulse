@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+
+import staff from "@/routes/staff";
 import type {
     AssignmentContext,
     AssignmentOptions,
@@ -131,7 +133,7 @@ export function ManageClassesDialog({
             rows: desired,
         };
 
-        router.post(route("staff.classes.sync", { staff: staffId }), payload, {
+        router.post(staff.classes.sync.url({ staff: staffId }), payload, {
             preserveScroll: true,
             onSuccess: () => {
                 toast.success("Class assignments updated.");

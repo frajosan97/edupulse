@@ -25,6 +25,7 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 
+import gradingSystems from "@/routes/grading-systems";
 import type { GradingSystem } from "@/types";
 
 interface Props {
@@ -141,9 +142,9 @@ export default function GradingSystemFormModal({
         };
 
         if (gradingSystem) {
-            put(route("grading-systems.update", gradingSystem.id), options);
+            put(gradingSystems.update.url(gradingSystem.id), options);
         } else {
-            post(route("grading-systems.store"), options);
+            post(gradingSystems.store.url(), options);
         }
     };
 
