@@ -381,21 +381,23 @@ export default function About() {
                         {description}
                     </p>
 
-                    {/* About points */}
-                    <ul className="mt-6 space-y-3">
-                        {ABOUT_POINTS.map((point) => (
-                            <li
-                                key={point}
-                                className="flex items-start gap-3 text-[15px] text-foreground"
-                            >
-                                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                                    <Check size={13} strokeWidth={3.5} />
-                                </span>
+                    {/* About points - landlords only */}
+                    {isLandlord && (
+                        <ul className="mt-6 space-y-3">
+                            {ABOUT_POINTS.map((point) => (
+                                <li
+                                    key={point}
+                                    className="flex items-start gap-3 text-[15px] text-foreground"
+                                >
+                                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                                        <Check size={13} strokeWidth={3.5} />
+                                    </span>
 
-                                {point}
-                            </li>
-                        ))}
-                    </ul>
+                                    {point}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
 
                     {/* Mission and Vision */}
                     <div className="mt-8 grid gap-4 sm:grid-cols-2">
@@ -422,23 +424,38 @@ export default function About() {
 
                     {/* Action buttons */}
                     <div className="mt-8 flex flex-wrap gap-3">
-                        <a
-                            href="#contact"
-                            className="group inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                        >
-                            Talk to our team
-                            <ArrowRight
-                                size={18}
-                                className="transition-transform group-hover:translate-x-1"
-                            />
-                        </a>
+                        {isLandlord ? (
+                            <>
+                                <a
+                                    href="#contact"
+                                    className="group inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                                >
+                                    Talk to our team
+                                    <ArrowRight
+                                        size={18}
+                                        className="transition-transform group-hover:translate-x-1"
+                                    />
+                                </a>
 
-                        <a
-                            href="#pricing"
-                            className="inline-flex items-center gap-2 rounded-xl border-2 border-primary px-6 py-3 font-semibold text-primary transition-colors hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                        >
-                            See pricing
-                        </a>
+                                <a
+                                    href="#pricing"
+                                    className="inline-flex items-center gap-2 rounded-xl border-2 border-primary px-6 py-3 font-semibold text-primary transition-colors hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                                >
+                                    See pricing
+                                </a>
+                            </>
+                        ) : (
+                            <a
+                                href="#contact"
+                                className="group inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                            >
+                                Learn more
+                                <ArrowRight
+                                    size={18}
+                                    className="transition-transform group-hover:translate-x-1"
+                                />
+                            </a>
+                        )}
                     </div>
                 </motion.div>
             </div>
