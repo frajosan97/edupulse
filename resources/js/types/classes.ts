@@ -1,8 +1,6 @@
 // resources/js/types/classes.ts
-export interface TeacherRef {
-    id: number;
-    name: string;
-}
+import type { IdNameRef } from "./common";
+export type TeacherRef = IdNameRef;
 
 export interface Classes {
     id: number;
@@ -14,12 +12,9 @@ export interface Classes {
     students_count?: number;
     subjects_count?: number;
     teachers_count?: number;
-
-    // Teacher assignments
     class_teacher?: TeacherRef | null;
     assistant_teachers?: TeacherRef[];
     teachers?: TeacherRef[];
-
     created_at?: string;
     updated_at?: string;
 }

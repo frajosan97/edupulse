@@ -1,22 +1,30 @@
-// resources/js/components/invoices/invoice-form-field.tsx
+// resources/js/components/input-form-field.tsx
+import type { ReactNode } from "react";
 import { Label } from "@/components/ui/label";
 import InputError from "@/components/input-error";
+import FieldHint from "./field-hint";
+import { cn } from "@/lib/utils";
 
 export function Field({
     label,
     error,
+    hint,
+    className,
     children,
 }: {
-    label: string;
+    label: ReactNode; // ← widened from string
     error?: string;
-    children: React.ReactNode;
+    hint?: string;
+    className?: string;
+    children: ReactNode;
 }) {
     return (
-        <div>
+        <div className={cn(className)}>
             <Label className="text-[11px] font-semibold text-muted-foreground">
                 {label}
             </Label>
             <div className="mt-1">{children}</div>
+            {hint && FieldHint({ children: hint })}
             {error && InputError({ message: error })}
         </div>
     );

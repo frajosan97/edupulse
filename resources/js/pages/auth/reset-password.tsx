@@ -1,11 +1,14 @@
-import { Form, Head } from '@inertiajs/react';
-import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
-import { update } from '@/routes/password';
+import { Form, Head } from "@inertiajs/react";
+import { useAppData } from "@/hooks/use-app-data";
+import InputError from "@/components/input-error";
+import PasswordInput from "@/components/password-input";
+import SectionHeading from "@/components/section-heading";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
+import { update } from "@/routes/password";
+import { portalLabel } from "@/lib/portal-label";
 
 type Props = {
     token: string;
@@ -14,24 +17,44 @@ type Props = {
 };
 
 export default function ResetPassword({ token, email, passwordRules }: Props) {
+    const { currentModule } = useAppData();
+    const label = portalLabel(currentModule);
+    const isStudent = currentModule === "student";
+
+    const pageTitle = label ? `Reset password` : "Reset password";
+    const description = isStudent
+        ? "Please enter a new password for your student account below."
+        : "Please enter your new password below";
+
     return (
         <>
-            <Head title="Reset password" />
+            <Head title={pageTitle} />
+
+            <SectionHeading
+                title={pageTitle}
+                description={description}
+                align="center"
+                size="sm"
+            />
 
             <Form
                 {...update.form()}
                 transform={(data) => ({ ...data, token, email })}
-                resetOnSuccess={['password', 'password_confirmation']}
+                resetOnSuccess={["password", "password_confirmation"]}
             >
                 {({ processing, errors }) => (
                     <div className="grid gap-6">
                         <div className="grid gap-2">
-                            <Label htmlFor="email">Email</Label>
+                            <Label htmlFor="email">
+                                {isStudent
+                                    ? "Admission / Registration Number"
+                                    : "Email"}
+                            </Label>
                             <Input
                                 id="email"
-                                type="email"
+                                type={isStudent ? "text" : "email"}
                                 name="email"
-                                autoComplete="email"
+                                autoComplete={isStudent ? "username" : "email"}
                                 value={email}
                                 className="mt-1 block w-full"
                                 readOnly
@@ -91,6 +114,6 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
 }
 
 ResetPassword.layout = {
-    title: 'Reset password',
-    description: 'Please enter your new password below',
+    title: "Reset password",
+    description: "Please enter your new password below",
 };

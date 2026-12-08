@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Student extends Model
@@ -13,150 +15,176 @@ class Student extends Model
 
     protected $fillable = [
         'user_id',
-        'curriculum_id',
-        'pathway_id',
         'admission_number',
-        'date_of_birth',
-        'assessment_number',
-        'points',
-        'kcpe_marks',
         'admission_date',
-        'class_id',
-        'class_stream_id',
+        'leaving_date',
+        'date_of_birth',
+        'birth_certificate_entry_number',
+        'citizenship',
+        'nationality',
+        'disability_status',
+        'special_needs_details',
+        'residential_address',
+        'student_status',
+        'notes',
     ];
 
     protected $casts = [
-        'date_of_birth' => 'date',
         'admission_date' => 'date',
-        'points' => 'decimal:2',
-        'kcpe_marks' => 'integer',
+        'leaving_date' => 'date',
+        'date_of_birth' => 'date',
     ];
 
-    /* -----------------------------------------------------------------
-     | Scopes
-     |-----------------------------------------------------------------*/
+    // ---------------------------------------------------------------------
+    // Relationships
+    // ---------------------------------------------------------------------
 
-    public function scopeActive(Builder $query): Builder
-    {
-        return $query->whereHas('user', fn($q) => $q->where('is_active', true));
-    }
-
-    public function scopeByCurriculum(Builder $query, string $code): Builder
-    {
-        return $query->whereHas('curriculum', fn($q) => $q->where('code', $code));
-    }
-
-    public function scopeWithPathway(Builder $query): Builder
-    {
-        return $query->whereNotNull('pathway_id');
-    }
-
-    public function scopeWithoutPathway(Builder $query): Builder
-    {
-        return $query->whereNull('pathway_id');
-    }
-
-    public function scopeInPathway(Builder $query, $pathwayId): Builder
-    {
-        return $query->where('pathway_id', $pathwayId);
-    }
-
-    /* -----------------------------------------------------------------
-     | Relationships
-     |-----------------------------------------------------------------*/
-
-    public function user()
+    public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
 
-    public function curriculum()
+    public function identifiers(): HasMany
     {
-        return $this->belongsTo(Curriculum::class);
+        return $this->hasMany(StudentIdentifier::class);
     }
 
-    public function pathway()
+    public function guardians(): BelongsToMany
     {
-        return $this->belongsTo(Pathway::class);
-    }
-
-    public function class()
-    {
-        return $this->belongsTo(Classes::class);
-    }
-
-    public function classStream()
-    {
-        return $this->belongsTo(ClassStream::class);
-    }
-
-    public function parents()
-    {
-        return $this->belongsToMany(User::class, 'parent_student', 'student_id', 'parent_id')
-            ->withPivot('relationship_type', 'is_primary')
+        return $this->belongsToMany(Guardian::class, 'student_guardian')
+            ->withPivot([
+                'relationship',
+                'is_primary',
+                'is_emergency_contact',
+                'can_pickup_student',
+                'receives_academic_notifications',
+                'receives_financial_notifications',
+            ])
             ->withTimestamps();
     }
 
-    public function parentRelationships()
+    public function primaryGuardian(): BelongsToMany
     {
-        return $this->hasMany(ParentStudent::class);
+        return $this->guardians()->wherePivot('is_primary', true);
     }
 
-    public function subjects()
+    public function emergencyContacts(): BelongsToMany
     {
-        return $this->belongsToMany(Subject::class, 'student_subjects')
-            ->withPivot('class_id', 'is_active')
-            ->withTimestamps();
+        return $this->guardians()->wherePivot('is_emergency_contact', true);
+    }
+
+    // Class enrolments (primary / secondary)
+    public function classEnrolments(): HasMany
+    {
+        return $this->hasMany(StudentClassEnrolment::class);
+    }
+
+    // Programme enrolments (college / university)
+    public function programmeEnrolments(): HasMany
+    {
+        return $this->hasMany(StudentProgrammeEnrolment::class);
+    }
+
+    // ---------------------------------------------------------------------
+    // Scopes
+    // ---------------------------------------------------------------------
+
+    public function scopeActive($query)
+    {
+        return $query->where('student_status', 'active');
+    }
+
+    public function scopeInactive($query)
+    {
+        return $query->whereIn('student_status', ['inactive', 'graduated', 'transferred', 'withdrawn']);
+    }
+
+    public function scopeGraduated($query)
+    {
+        return $query->where('student_status', 'graduated');
+    }
+
+    public function scopeWithDisability($query)
+    {
+        return $query->where('disability_status', '!=', 'none');
+    }
+
+    public function scopeSearch($query, string $term)
+    {
+        return $query->where(function ($q) use ($term) {
+            $q->where('admission_number', 'like', "%{$term}%")
+                ->orWhereHas('user', function ($uq) use ($term) {
+                    $uq->where('name', 'like', "%{$term}%")
+                        ->orWhere('email', 'like', "%{$term}%")
+                        ->orWhere('phone', 'like', "%{$term}%");
+                });
+        });
+    }
+
+    // ---------------------------------------------------------------------
+    // Accessors
+    // ---------------------------------------------------------------------
+
+    public function getFullNameAttribute(): ?string
+    {
+        return $this->user?->name;
+    }
+
+    public function getAgeAttribute(): ?int
+    {
+        return $this->date_of_birth?->age;
+    }
+
+    public function getIsActiveAttribute(): bool
+    {
+        return $this->student_status === 'active';
+    }
+
+    public function getHasSpecialNeedsAttribute(): bool
+    {
+        return $this->disability_status !== 'none';
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------
+
+    /**
+     * Get an identifier of a given type (e.g. 'upi', 'knec_index').
+     */
+    public function getIdentifier(string $type, ?string $authority = null): ?StudentIdentifier
+    {
+        return $this->identifiers()
+            ->where('identifier_type', $type)
+            ->when($authority, fn($q) => $q->where('issuing_authority', $authority))
+            ->first();
     }
 
     /**
-     * Subjects where the enrolment row is still active.
-     *
-     * Prefer this over `wherePivot()` inside `loadCount()` / `withCount()`
-     * closures — those resolve pivot conditions as plain columns and break
-     * with `Unknown column 'pivot'`.
+     * Assign or update an identifier.
      */
-    public function activeSubjects()
-    {
-        return $this->subjects()->wherePivot('is_active', true);
+    public function setIdentifier(
+        string $authority,
+        string $type,
+        string $value,
+        array $attributes = []
+    ): StudentIdentifier {
+        return $this->identifiers()->updateOrCreate(
+            [
+                'issuing_authority' => $authority,
+                'identifier_type' => $type,
+                'identifier_value' => $value,
+            ],
+            $attributes
+        );
     }
 
-    public function studentSubjects()
+    /**
+     * Get the student's primary guardian.
+     */
+    public function getPrimaryGuardian(): ?Guardian
     {
-        return $this->hasMany(StudentSubject::class);
-    }
-
-    public function results()
-    {
-        return $this->hasMany(Result::class);
-    }
-
-    /* -----------------------------------------------------------------
-     | Helpers
-     |-----------------------------------------------------------------*/
-
-    public function isCBC(): bool
-    {
-        return $this->curriculum?->code === 'CBC';
-    }
-
-    public function isEightFourFour(): bool
-    {
-        return $this->curriculum?->code === '844';
-    }
-
-    public function hasPathway(): bool
-    {
-        return !is_null($this->pathway_id);
-    }
-
-    public function getActiveSubjects()
-    {
-        return $this->activeSubjects()->orderBy('name')->get();
-    }
-
-    public function getFullNameAttribute(): string
-    {
-        return $this->user?->full_name ?? '';
+        return $this->primaryGuardian()->first()
+            ?? $this->guardians()->first();
     }
 }

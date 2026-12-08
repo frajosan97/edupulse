@@ -2,167 +2,86 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 
-class ClassStream extends Model
+class ClassStream extends Pivot
 {
-    use HasFactory, SoftDeletes;
+    protected $table = 'class_streams';
+
+    public $incrementing = true;
 
     protected $fillable = [
         'class_id',
         'stream_id',
+        'capacity',
         'is_active',
     ];
 
     protected $casts = [
+        'capacity' => 'integer',
         'is_active' => 'boolean',
     ];
 
-    /**
-     * Expose the stream's name as `class_stream.name`.
-     *
-     * The `class_streams` table has no `name` column — the real name lives on
-     * the related `Stream` model. This accessor keeps call-sites like
-     * `$classStream->name` working, provided `stream` is eager-loaded.
-     */
-    protected $appends = ['name'];
+    // ---------------------------------------------------------------------
+    // Relationships
+    // ---------------------------------------------------------------------
 
-    public function getNameAttribute(): ?string
+    public function class(): BelongsTo
     {
-        return $this->stream?->name;
+        return $this->belongsTo(ClassModel::class, 'class_id');
     }
 
-    // ------------------------------------------------------------------
-    // Core Relationships
-    // ------------------------------------------------------------------
-
-    public function class()
+    public function stream(): BelongsTo
     {
-        return $this->belongsTo(Classes::class, 'class_id');
+        return $this->belongsTo(Stream::class);
     }
 
-    public function stream()
+    public function enrolments(): HasMany
     {
-        return $this->belongsTo(Stream::class, 'stream_id');
+        return $this->hasMany(StudentClassEnrolment::class, 'class_stream_id');
     }
 
-    public function students()
-    {
-        return $this->hasMany(Student::class, 'class_stream_id');
-    }
-
-    public function teacherAssignments()
-    {
-        return $this->hasMany(TeacherClass::class, 'class_stream_id');
-    }
-
-    // ------------------------------------------------------------------
-    // Teacher Relationships
-    // ------------------------------------------------------------------
-
-    /** Active teachers assigned directly to this stream. */
-    public function teachers()
-    {
-        return $this->belongsToMany(Teacher::class, 'teacher_classes', 'class_stream_id', 'teacher_id')
-            ->withPivot([
-                'id',
-                'role',
-                'level',
-                'class_id',
-                'is_active',
-                'assigned_date',
-                'end_date',
-                'notes',
-            ])
-            ->wherePivot('level', 'stream')
-            ->wherePivot('is_active', true)
-            ->whereNull('teacher_classes.deleted_at');
-    }
-
-    /**
-     * Class-level teachers inherited from the parent class.
-     */
-    public function classLevelTeachers()
-    {
-        if (!$this->class) {
-            return Teacher::whereRaw('1 = 0');
-        }
-
-        return $this->class->classTeachers();
-    }
-
-    // ------------------------------------------------------------------
-    // Role-specific relationships
-    // ------------------------------------------------------------------
-
-    public function streamPrimaryTeachers()
-    {
-        return $this->teachers()->wherePivot('role', 'primary');
-    }
-
-    public function streamAssistantTeachers()
-    {
-        return $this->teachers()->wherePivot('role', 'assistant');
-    }
-
-    public function streamSubstituteTeachers()
-    {
-        return $this->teachers()->wherePivot('role', 'substitute');
-    }
-
-    // ------------------------------------------------------------------
-    // Convenience getters
-    // ------------------------------------------------------------------
-
-    public function getStreamPrimaryTeacher(): ?Teacher
-    {
-        return $this->streamPrimaryTeachers()->first();
-    }
-
-    public function getStreamAssistantTeacher(): ?Teacher
-    {
-        return $this->streamAssistantTeachers()->first();
-    }
-
-    public function getStreamSubstituteTeacher(): ?Teacher
-    {
-        return $this->streamSubstituteTeachers()->first();
-    }
-
-    public function getAllStreamTeachers()
-    {
-        return $this->teachers()->get();
-    }
-
-    public function getAllClassLevelTeachers()
-    {
-        return $this->classLevelTeachers()->get();
-    }
-
-    public function getAllTeachers()
-    {
-        return $this->classLevelTeachers()
-            ->get()
-            ->merge($this->teachers()->get())
-            ->unique('id')
-            ->values();
-    }
-
-    // ------------------------------------------------------------------
+    // ---------------------------------------------------------------------
     // Scopes
-    // ------------------------------------------------------------------
+    // ---------------------------------------------------------------------
 
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
     }
 
-    public function scopeWithTeachers($query)
+    // ---------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------
+
+    /**
+     * Number of enrolled students currently in this class stream.
+     */
+    public function getEnrolledCountAttribute(): int
     {
-        return $query->with([
-            'teachers' => fn($q) => $q->wherePivot('is_active', true),
-        ]);
+        return $this->enrolments()
+            ->whereIn('status', ['enrolled', 'repeated'])
+            ->count();
+    }
+
+    /**
+     * Whether the stream has reached its capacity.
+     */
+    public function getIsFullAttribute(): bool
+    {
+        return $this->capacity !== null
+            && $this->enrolled_count >= $this->capacity;
+    }
+
+    /**
+     * Remaining seats.
+     */
+    public function getAvailableSlotsAttribute(): ?int
+    {
+        return $this->capacity !== null
+            ? max(0, $this->capacity - $this->enrolled_count)
+            : null;
     }
 }

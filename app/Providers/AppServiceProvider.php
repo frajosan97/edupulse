@@ -2,7 +2,6 @@
 
 namespace App\Providers;
 
-use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +26,6 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         JsonResource::withoutWrapping();
-        User::observe(\App\Observers\UserObserver::class);
     }
 
     /**

@@ -18,7 +18,7 @@ class StudentPolicy
     }
 
     /**
-     * Staff with visibility into the student roster.
+     * Users allowed to access the student roster.
      */
     public function viewAny(User $user): bool
     {
@@ -31,11 +31,16 @@ class StudentPolicy
     }
 
     /**
-     * Teachers can only view students in classes/streams they teach.
+     * View an individual student.
      */
     public function view(User $user, Student $student): bool
     {
-        if ($user->hasAnyRole([User::ROLE_SALES, User::ROLE_FINANCE])) {
+        if (
+            $user->hasAnyRole([
+                User::ROLE_SALES,
+                User::ROLE_FINANCE,
+            ])
+        ) {
             return true;
         }
 
@@ -46,23 +51,48 @@ class StudentPolicy
         return false;
     }
 
+    /**
+     * Users allowed to create students.
+     */
     public function create(User $user): bool
     {
         return $user->hasAnyRole([
-            User::ROLE_ADMIN,
             User::ROLE_SALES,
         ]);
     }
 
+    /**
+     * Class-level permission used by the index page.
+     */
+    public function updateAny(User $user): bool
+    {
+        return $user->hasAnyRole([
+            User::ROLE_SALES,
+        ]);
+    }
+
+    /**
+     * Update an individual student.
+     */
     public function update(User $user, Student $student): bool
     {
         return $user->hasAnyRole([
-            User::ROLE_ADMIN,
             User::ROLE_SALES,
         ]);
     }
 
+    /**
+     * Delete an individual student.
+     */
     public function delete(User $user, Student $student): bool
+    {
+        return $user->isAdmin;
+    }
+
+    /**
+     * Class-level delete permission, if needed by the index.
+     */
+    public function deleteAny(User $user): bool
     {
         return $user->isAdmin;
     }
@@ -72,8 +102,8 @@ class StudentPolicy
      |-----------------------------------------------------------------*/
 
     /**
-     * A teacher may view a student only when assigned to their class
-     * or stream (via the teacher_classes pivot).
+     * A teacher can view a student enrolled in a class or stream
+     * assigned to that teacher.
      */
     private function teacherHasStudent(User $user, Student $student): bool
     {
@@ -83,15 +113,22 @@ class StudentPolicy
             return false;
         }
 
-        return $teacher->classes()
-            ->where('classes.id', $student->class_id)
+        $assignedClasses = $teacher->classes()
             ->wherePivot('is_active', true)
             ->whereNull('teacher_classes.deleted_at')
-            ->exists()
-            || $teacher->classStreams()
-                ->where('class_streams.id', $student->class_stream_id)
-                ->wherePivot('is_active', true)
-                ->whereNull('teacher_classes.deleted_at')
-                ->exists();
+            ->select('classes.id');
+
+        $assignedStreams = $teacher->classStreams()
+            ->wherePivot('is_active', true)
+            ->whereNull('teacher_classes.deleted_at')
+            ->select('class_streams.id');
+
+        return $student->classEnrolments()
+            ->where(function ($query) use ($assignedClasses, $assignedStreams) {
+                $query
+                    ->whereIn('class_id', $assignedClasses)
+                    ->orWhereIn('class_stream_id', $assignedStreams);
+            })
+            ->exists();
     }
 }

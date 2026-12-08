@@ -6,6 +6,35 @@ import AppLayout from "@/layouts/app-layout";
 import AuthLayout from "@/layouts/auth-layout";
 import SettingsLayout from "@/layouts/settings/layout";
 
+type InjectedTheme = {
+    primary: string;
+    primaryForeground: string;
+    secondary: string;
+    secondaryForeground: string;
+};
+
+declare global {
+    interface Window {
+        __THEME__?: InjectedTheme;
+    }
+}
+
+if (typeof window !== "undefined" && window.__THEME__) {
+    const root = document.documentElement;
+    root.style.setProperty("--primary", window.__THEME__.primary);
+    root.style.setProperty(
+        "--primary-foreground",
+        window.__THEME__.primaryForeground,
+    );
+    root.style.setProperty("--secondary", window.__THEME__.secondary);
+    root.style.setProperty(
+        "--secondary-foreground",
+        window.__THEME__.secondaryForeground,
+    );
+}
+
+initializeTheme();
+
 const appName = import.meta.env.VITE_APP_NAME || "Laravel";
 
 void createInertiaApp({
@@ -33,6 +62,3 @@ void createInertiaApp({
         color: "#4B5563",
     },
 });
-
-// This will set light / dark mode on load...
-initializeTheme();

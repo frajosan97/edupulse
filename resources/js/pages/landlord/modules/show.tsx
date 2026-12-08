@@ -1,5 +1,6 @@
+// resources/js/pages/modules/show.tsx
 import { Head, Link, router, usePage } from "@inertiajs/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
     BookOpen,
@@ -14,7 +15,6 @@ import {
     LayoutGrid,
     Loader2,
     Pencil,
-    Repeat,
     Sparkles,
     Star,
     Trash2,
@@ -43,7 +43,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 
 // Wayfinder-generated route helpers
 import {
@@ -54,21 +54,15 @@ import {
 
 import type { Module } from "@/types";
 
-const currency = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "KES",
-    maximumFractionDigits: 0,
-});
-
 const easeOut = [0.16, 1, 0.3, 1] as const;
 
 interface Props {
     module: Module;
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                    Icons                                   */
-/* -------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------ */
+/* Module icon                                                         */
+/* ------------------------------------------------------------------ */
 
 function ModuleIcon({
     icon,
@@ -82,38 +76,40 @@ function ModuleIcon({
             ? "h-16 w-16 text-3xl"
             : size === "lg"
               ? "h-14 w-14 text-2xl"
-              : "h-12 w-12 text-xl";
+              : "h-9 w-9 text-base";
 
     if (!icon) {
         return (
             <div
                 className={cn(
-                    "flex shrink-0 items-center justify-center rounded-2xl bg-muted text-muted-foreground",
+                    "flex shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground",
                     dims,
                 )}
+                aria-hidden="true"
             >
                 <Layers className="h-1/2 w-1/2" />
             </div>
         );
     }
 
-    const className = icon.startsWith("bi-") ? icon : `bi-${icon}`;
+    const biClass = icon.startsWith("bi-") ? icon : `bi-${icon}`;
 
     return (
         <div
             className={cn(
-                "flex shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20",
+                "flex shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/20",
                 dims,
             )}
+            aria-hidden="true"
         >
-            <i className={cn("bi", className, "leading-none")} />
+            <i className={cn("bi", biClass, "leading-none")} />
         </div>
     );
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                  DetailRow                                 */
-/* -------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------ */
+/* DetailRow                                                           */
+/* ------------------------------------------------------------------ */
 
 function DetailRow({
     icon: Icon,
@@ -139,9 +135,9 @@ function DetailRow({
     );
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                  CopyChip                                  */
-/* -------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------ */
+/* CopyChip                                                            */
+/* ------------------------------------------------------------------ */
 
 function CopyChip({ value }: { value: string }) {
     const copy = async () => {
@@ -172,15 +168,15 @@ function CopyChip({ value }: { value: string }) {
     );
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                    Page                                    */
-/* -------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 type Tab = "overview" | "features" | "pricing";
 
 export default function ModuleShow({ module }: Props) {
     const { flash } = usePage<{
-        flash: { success?: string; error?: string };
+        flash?: { success?: string | null; error?: string | null } | null;
     }>().props;
 
     const [deleteOpen, setDeleteOpen] = useState(false);
@@ -191,83 +187,118 @@ export default function ModuleShow({ module }: Props) {
     useEffect(() => {
         if (flash?.success) toast.success(flash.success);
         if (flash?.error) toast.error(flash.error);
-    }, [flash]);
+    }, [flash?.success, flash?.error]);
 
-    const confirmDelete = () => {
+    const confirmDelete = useCallback(() => {
+        if (deleting) return;
         setDeleting(true);
         router.delete(modulesDestroy(module.id).url, {
-            onSuccess: () => toast.success(`"${module.name}" deleted.`),
+            preserveScroll: true,
+            onSuccess: () => {
+                toast.success(`"${module.name}" deleted.`);
+                router.visit(modulesIndex().url);
+            },
             onError: () => toast.error("Failed to delete module."),
-            onFinish: () => setDeleting(false),
+            onFinish: () => {
+                setDeleting(false);
+                setDeleteOpen(false);
+            },
         });
-    };
+    }, [module.id, module.name, deleting]);
 
-    const handleRefresh = () => {
+    const handleRefresh = useCallback(() => {
         setIsRefreshing(true);
         router.reload({
+            only: ["module"],
             onFinish: () => setIsRefreshing(false),
         });
-    };
+    }, []);
 
-    const features = module.features ?? [];
+    const features = useMemo(() => module.features ?? [], [module.features]);
     const featureCount = features.length;
-    const hasBillRange =
-        module.min_bill_amount !== null || module.max_bill_amount !== null;
 
-    const tabs: {
-        id: Tab;
-        label: string;
-        icon: React.ComponentType<{ className?: string }>;
-        badge?: number;
-    }[] = [
-        { id: "overview", label: "Overview", icon: Info },
-        {
-            id: "features",
-            label: "Features",
-            icon: Sparkles,
-            badge: featureCount,
-        },
-        { id: "pricing", label: "Pricing", icon: CircleDollarSign },
-    ];
+    const hasBillRange = module.max_bill_amount !== null;
 
-    /* ------------------------------------------------------------------ */
-    /*                             Stat Cards                             */
-    /* ------------------------------------------------------------------ */
+    const updatedAtLabel = useMemo(
+        () =>
+            module.updated_at
+                ? new Date(module.updated_at).toLocaleDateString(undefined, {
+                      year: "numeric",
+                      month: "long",
+                      day: "numeric",
+                  })
+                : "—",
+        [module.updated_at],
+    );
 
-    const statCards: StatCardData[] = [
-        {
-            id: "base_price",
-            label: "Base price",
-            value: currency.format(module.base_price),
-            icon: CircleDollarSign,
-            accent: true,
-        },
-        {
-            id: "per_student",
-            label: "Per student",
-            value: currency.format(module.per_student_price),
-            hint: "Billed per enrolled student",
-            icon: Sparkles,
-        },
-        {
-            id: "included_students",
-            label: "Included students",
-            value: module.included_students.toLocaleString(),
-            hint: "In base price",
-            icon: Users,
-        },
-        {
-            id: "period",
-            label: "Billing period",
-            value: module.period ? (
-                <span className="capitalize">{module.period}</span>
-            ) : (
-                <span className="text-muted-foreground">—</span>
-            ),
-            hint: "Recurring cycle",
-            icon: Repeat,
-        },
-    ];
+    const joinedLabel = useMemo(
+        () =>
+            new Date(module.created_at ?? Date.now())
+                .toLocaleDateString("en-GB")
+                .replace(/\//g, "-"),
+        [module.created_at],
+    );
+
+    const tabs = useMemo(
+        () =>
+            [
+                { id: "overview" as const, label: "Overview", icon: Info },
+                {
+                    id: "features" as const,
+                    label: "Features",
+                    icon: Sparkles,
+                    badge: featureCount,
+                },
+                {
+                    id: "pricing" as const,
+                    label: "Pricing",
+                    icon: CircleDollarSign,
+                },
+            ] satisfies {
+                id: Tab;
+                label: string;
+                icon: React.ComponentType<{ className?: string }>;
+                badge?: number;
+            }[],
+        [featureCount],
+    );
+
+    const statCards: StatCardData[] = useMemo(
+        () => [
+            {
+                id: "base_price",
+                label: "Base price",
+                value: formatCurrency(module.base_price),
+                icon: CircleDollarSign,
+                accent: true,
+            },
+            {
+                id: "per_student",
+                label: "Per student",
+                value: formatCurrency(module.per_student_price),
+                hint: "Billed per enrolled student",
+                icon: Sparkles,
+            },
+            {
+                id: "included_students",
+                label: "Included students",
+                value: formatNumber(module.included_students),
+                hint: "In base price",
+                icon: Users,
+            },
+            {
+                id: "max_bill",
+                label: "Max bill",
+                value:
+                    module.max_bill_amount !== null
+                        ? formatCurrency(module.max_bill_amount)
+                        : "—",
+                hint: "Monthly cap",
+                icon: GraduationCap,
+            },
+        ],
+        [module],
+    );
 
     return (
         <>
@@ -280,7 +311,7 @@ export default function ModuleShow({ module }: Props) {
                     meta={
                         <>
                             <span>
-                                ID:{" "}
+                                Code:{" "}
                                 <span className="font-medium text-foreground">
                                     {module.code}
                                 </span>
@@ -289,27 +320,27 @@ export default function ModuleShow({ module }: Props) {
                             <span>{featureCount} features</span>
                             <span className="mx-2">•</span>
                             <span>
-                                {module.included_students.toLocaleString()}{" "}
+                                {formatNumber(module.included_students)}{" "}
                                 students
                             </span>
                         </>
                     }
                     statuses={
                         <>
-                            <Badge className="rounded-full bg-[#eab308] text-white hover:bg-[#eab308]/90 px-3 py-1 font-semibold border-none">
-                                <Clock className="mr-1.5 h-3.5 w-3.5" />
-                                Pending
-                            </Badge>
-
                             <Badge
-                                className={cn(
-                                    "rounded-full text-white px-3 py-1 font-semibold border-none",
-                                    module.is_active
-                                        ? "bg-[#16a34a] hover:bg-[#16a34a]/90"
-                                        : "bg-slate-500 hover:bg-slate-500/90",
-                                )}
+                                variant={
+                                    module.is_active ? "default" : "secondary"
+                                }
+                                className="gap-1.5 rounded-full px-3 py-1 font-medium"
                             >
-                                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                                <span
+                                    className={cn(
+                                        "h-1.5 w-1.5 rounded-full",
+                                        module.is_active
+                                            ? "bg-primary-foreground"
+                                            : "bg-muted-foreground",
+                                    )}
+                                />
                                 {module.is_active ? "Active" : "Inactive"}
                             </Badge>
 
@@ -318,16 +349,13 @@ export default function ModuleShow({ module }: Props) {
                                 className="rounded-full bg-white px-3 py-1 font-semibold text-slate-700 shadow-sm border-slate-200"
                             >
                                 <Calendar className="mr-1.5 h-3.5 w-3.5 text-slate-500" />
-                                Joined{" "}
-                                {new Date(module.updated_at || Date.now())
-                                    .toLocaleDateString("en-GB")
-                                    .replace(/\//g, "-")}
+                                Joined {joinedLabel}
                             </Badge>
 
                             {module.featured && (
                                 <Badge
                                     variant="secondary"
-                                    className="rounded-full gap-1 font-medium px-3 py-1"
+                                    className="rounded-full gap-1 px-3 py-1 font-medium"
                                 >
                                     <Star className="h-3 w-3 fill-primary text-primary" />
                                     Featured
@@ -344,17 +372,22 @@ export default function ModuleShow({ module }: Props) {
                                 asChild
                                 variant="ghost"
                                 size="icon"
-                                className="h-8 w-8 text-muted-foreground"
+                                className="h-8 w-8"
                             >
-                                <Link href={modulesEdit(module.id).url}>
+                                <Link
+                                    href={modulesEdit(module.id).url}
+                                    aria-label={`Edit ${module.name}`}
+                                >
                                     <Pencil className="h-4 w-4" />
                                 </Link>
                             </Button>
                             <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                 onClick={() => setDeleteOpen(true)}
+                                disabled={deleting}
+                                aria-label={`Delete ${module.name}`}
                             >
                                 <Trash2 className="h-4 w-4" />
                             </Button>
@@ -430,15 +463,7 @@ export default function ModuleShow({ module }: Props) {
                                     in the catalogue
                                 </DetailRow>
                                 <DetailRow icon={Clock} label="Last updated">
-                                    {module.updated_at
-                                        ? new Date(
-                                              module.updated_at,
-                                          ).toLocaleDateString(undefined, {
-                                              year: "numeric",
-                                              month: "long",
-                                              day: "numeric",
-                                          })
-                                        : "—"}
+                                    {updatedAtLabel}
                                 </DetailRow>
                             </div>
                         )}
@@ -474,12 +499,9 @@ export default function ModuleShow({ module }: Props) {
                                     <ul className="grid gap-2 sm:grid-cols-2">
                                         {features.map((feature, i) => (
                                             <motion.li
-                                                key={i}
+                                                key={`${feature}-${i}`}
                                                 initial={{ opacity: 0, y: 6 }}
-                                                animate={{
-                                                    opacity: 1,
-                                                    y: 0,
-                                                }}
+                                                animate={{ opacity: 1, y: 0 }}
                                                 transition={{
                                                     duration: 0.25,
                                                     delay: i * 0.04,
@@ -504,11 +526,11 @@ export default function ModuleShow({ module }: Props) {
                                         Base price
                                     </div>
                                     <div className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
-                                        {currency.format(module.base_price)}
+                                        {formatCurrency(module.base_price)}
                                     </div>
                                     <div className="mt-1 text-xs text-muted-foreground">
                                         Covers up to{" "}
-                                        {module.included_students.toLocaleString()}{" "}
+                                        {formatNumber(module.included_students)}{" "}
                                         students
                                     </div>
                                 </div>
@@ -518,7 +540,7 @@ export default function ModuleShow({ module }: Props) {
                                         Per additional student
                                     </div>
                                     <div className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
-                                        {currency.format(
+                                        {formatCurrency(
                                             module.per_student_price,
                                         )}
                                     </div>
@@ -535,26 +557,22 @@ export default function ModuleShow({ module }: Props) {
                                         </div>
                                         <div className="mt-1 flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground">
                                             <span>
-                                                {module.min_bill_amount !== null
-                                                    ? currency.format(
-                                                          module.min_bill_amount,
-                                                      )
-                                                    : "—"}
+                                                {formatCurrency(
+                                                    module.base_price,
+                                                )}
                                             </span>
                                             <span className="text-muted-foreground">
                                                 →
                                             </span>
                                             <span>
-                                                {module.max_bill_amount !== null
-                                                    ? currency.format(
-                                                          module.max_bill_amount,
-                                                      )
-                                                    : "—"}
+                                                {formatCurrency(
+                                                    module.max_bill_amount!,
+                                                )}
                                             </span>
                                         </div>
                                         <div className="mt-1 text-xs text-muted-foreground">
-                                            Minimum and maximum total monthly
-                                            bill
+                                            Minimum (base) and maximum total
+                                            monthly bill
                                         </div>
                                     </div>
                                 )}
@@ -564,9 +582,13 @@ export default function ModuleShow({ module }: Props) {
                                 <div className="flex items-start gap-2 text-xs text-muted-foreground">
                                     <GraduationCap className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                                     <span>
-                                        Billing period:{" "}
-                                        <span className="font-medium capitalize text-foreground">
-                                            {module.period ?? "—"}
+                                        Max bill amount:{" "}
+                                        <span className="font-medium text-foreground">
+                                            {module.max_bill_amount !== null
+                                                ? formatCurrency(
+                                                      module.max_bill_amount,
+                                                  )
+                                                : "—"}
                                         </span>
                                     </span>
                                 </div>
@@ -576,7 +598,12 @@ export default function ModuleShow({ module }: Props) {
                 </motion.div>
             </div>
 
-            <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+            <AlertDialog
+                open={deleteOpen}
+                onOpenChange={(open) => {
+                    if (!open && !deleting) setDeleteOpen(false);
+                }}
+            >
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>Delete module?</AlertDialogTitle>
@@ -615,9 +642,9 @@ export default function ModuleShow({ module }: Props) {
     );
 }
 
-ModuleShow.layout = (props: Props) => ({
+ModuleShow.layout = {
     breadcrumbs: [
-        { title: "Modules", href: modulesIndex().url },
-        { title: props.module?.name ?? "Module", href: "/modules/edit" },
+        { title: "Modules", href: "/modules" },
+        { title: "Module", href: "/modules" },
     ],
-});
+};

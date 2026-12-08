@@ -4,157 +4,117 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Landlord;
 
-use App\Concerns\SerializesPaginator;
+use App\Data\Landlord\InvoiceFilters;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\IndexInvoiceRequest;
-use App\Http\Requests\StoreInvoiceRequest;
-use App\Http\Requests\UpdateInvoiceRequest;
-use App\Http\Resources\InvoiceResource;
-use App\Models\Invoice;
-use App\Models\Module;
-use App\Models\Tenant;
+use App\Http\Requests\Landlord\Invoice\StoreInvoiceRequest;
+use App\Http\Requests\Landlord\Invoice\UpdateInvoiceRequest;
+use App\Http\Resources\Landlord\Invoice\InvoiceResource;
+use App\Models\Landlord\Invoice;
+use App\Models\Landlord\Tenant;
 use App\Services\Landlord\InvoiceService;
-use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class InvoiceController extends Controller
 {
-    use SerializesPaginator;
-
     public function __construct(
-        private readonly InvoiceService $invoiceService
+        private readonly InvoiceService $invoices,
     ) {
+        $this->authorizeResource(Invoice::class, 'invoice');
     }
 
-    public function index(IndexInvoiceRequest $request): Response
+    public function index(Request $request): Response
     {
-        $filters = $request->filters();
+        $filters = InvoiceFilters::fromRequest($request, Invoice::SORTS);
 
-        $paginator = Invoice::query()
-            ->with(['tenant:id,name'])
-            ->withCount('items')
-            ->filtered($filters)
-            ->latest('invoice_date')
-            ->paginate($filters['per_page'])
+        $invoices = Invoice::query()
+            ->with(['tenant:id,name,email'])
+            ->withSum([
+                'payments as amount_paid' => fn($query) =>
+                    $query->where('status', 'completed'),
+            ], 'amount')
+            ->filtered($filters->toArray())
+            ->paginate($filters->perPage)
             ->withQueryString();
 
         return Inertia::render('landlord/invoices/index', [
-            'invoices' => $this->paginateToArray($paginator, InvoiceResource::class),
-            'filters' => $filters,
-            'stats' => $this->invoiceService->summaryStats(),
+            'invoices' => InvoiceResource::collection($invoices),
+            'filters' => $filters->toArray(),
         ]);
     }
 
-    public function create(): Response
+    public function store(StoreInvoiceRequest $request): JsonResponse
     {
-        $this->authorize('create', Invoice::class);
+        $validated = $request->validated();
 
-        return Inertia::render('landlord/invoices/create', [
-            'tenants' => $this->tenantOptions(),
-            'modules' => $this->moduleOptions(),
-        ]);
-    }
+        $tenant = Tenant::findOrFail($validated['tenant_id']);
 
-    public function store(StoreInvoiceRequest $request): RedirectResponse
-    {
-        $this->authorize('create', Invoice::class);
+        $invoice = $this->invoices->createForTenant($tenant, $validated);
 
-        $invoice = $this->invoiceService->create($request->validated());
-
-        return redirect()
-            ->route('invoices.show', $invoice)
-            ->with('success', 'Invoice created successfully.');
+        return response()->json(
+            (new InvoiceResource($invoice->load('tenant:id,name')))->resolve(),
+            201,
+        );
     }
 
     public function show(Invoice $invoice): Response
     {
-        $this->authorize('view', $invoice);
-
         $invoice->load([
+            'items.module',
+            'payments.paymentMethod',
             'tenant:id,name',
-            'items.module:id,name,code',
-            'payments',
         ]);
 
         return Inertia::render('landlord/invoices/show', [
-            'invoice' => new InvoiceResource($invoice),
+            'invoice' => (new InvoiceResource($invoice))->resolve(),
         ]);
     }
 
-    public function edit(Invoice $invoice): Response
-    {
-        $this->authorize('update', $invoice);
+    public function update(
+        UpdateInvoiceRequest $request,
+        Invoice $invoice,
+    ): JsonResponse {
+        $invoice = $this->invoices->update($invoice, $request->validated());
 
-        $invoice->load([
-            'tenant:id,name',
-            'items.module:id,name,code',
-        ]);
-
-        return Inertia::render('landlord/invoices/edit', [
-            'invoice' => new InvoiceResource($invoice),
-            'tenants' => $this->tenantOptions(),
-            'modules' => $this->moduleOptions(),
-        ]);
+        return response()->json(
+            (new InvoiceResource($invoice->load('tenant:id,name')))->resolve(),
+        );
     }
 
-    public function update(UpdateInvoiceRequest $request, Invoice $invoice): RedirectResponse
+    public function destroy(Invoice $invoice): JsonResponse
     {
-        $this->authorize('update', $invoice);
+        abort_unless(
+            $invoice->status === 'draft',
+            422,
+            'Only draft invoices can be deleted.',
+        );
 
-        $this->invoiceService->update($invoice, $request->validated());
+        $invoice->delete();
 
-        return redirect()
-            ->route('invoices.show', $invoice)
-            ->with('success', 'Invoice updated successfully.');
+        return response()->json(null, 204);
     }
 
-    public function destroy(Invoice $invoice): RedirectResponse
+    public function issue(Invoice $invoice): JsonResponse
     {
-        $this->authorize('delete', $invoice);
+        $this->authorize('issue', $invoice);
 
-        // Drafts have no ledger impact — hard delete. Issued/paid invoices
-        // soft-delete so payment history and audit trails survive.
-        if ($invoice->status === 'draft') {
-            $invoice->forceDelete();
-        } else {
-            $invoice->delete();
-        }
+        $invoice = $this->invoices->issue($invoice);
 
-        return redirect()
-            ->route('invoices.index')
-            ->with('success', 'Invoice deleted successfully.');
+        return response()->json(
+            (new InvoiceResource($invoice->load('tenant:id,name')))->resolve(),
+        );
     }
 
-    /* --------------------------------------------------------------------- */
-    /* Helpers                                                                */
-    /* --------------------------------------------------------------------- */
-
-    /**
-     * Minimal tenant list for the invoice-form "Bill To" selector.
-     *
-     * @return \Illuminate\Support\Collection<int, array{id: string, name: string, email: string|null, phone: string|null, address: string|null}>
-     */
-    private function tenantOptions()
+    public function cancel(Invoice $invoice): JsonResponse
     {
-        return Tenant::query()
-            ->select(['id', 'name', 'email', 'phone', 'address'])
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get();
-    }
+        $this->authorize('cancel', $invoice);
 
-    /**
-     * Active modules for the per-line module selector.
-     *
-     * @return \Illuminate\Support\Collection<int, array{id: int, name: string, code: string, base_price: float}>
-     */
-    private function moduleOptions()
-    {
-        return Module::query()
-            ->select(['id', 'name', 'code', 'base_price'])
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get();
+        $invoice = $this->invoices->cancel($invoice);
+
+        return response()->json(
+            (new InvoiceResource($invoice->load('tenant:id,name')))->resolve(),
+        );
     }
 }

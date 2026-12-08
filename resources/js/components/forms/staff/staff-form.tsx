@@ -1,630 +1,591 @@
-// resources/js/components/forms/staff-form.tsx
-import { Head, useForm } from "@inertiajs/react";
-import React, { useEffect, useMemo, useRef } from "react";
-import { toast } from "sonner";
+import { useForm } from "@inertiajs/react";
 import {
-    AlertCircle,
-    Image as ImageIcon,
-    Loader2,
-    Pencil,
-    PenTool,
+    BadgeCheck,
+    Briefcase,
+    Check,
+    Info,
+    Lock,
     Save,
-    Upload,
+    ShieldCheck,
+    UserCog,
     UserPlus,
+    UserRound,
 } from "lucide-react";
+import { useCallback, useMemo, useRef, type FormEvent } from "react";
 
-import { PageHeader } from "@/components/page-header";
-import { Field } from "@/components/input-form-field";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-    FormSelect,
-    findOption,
-    selectValue,
-    type RSOption,
-} from "@/components/ui/form-select";
+import { FormSelect, selectValue } from "@/components/ui/form-select";
+import type { RSOption } from "@/components/ui/form-select";
+import { Field } from "@/components/input-form-field";
 
-// Wayfinder route helpers
 import {
-    index as staffIndex,
-    store as staffStore,
-    update as staffUpdate,
-} from "@/routes/staff";
+    FormFooter,
+    FormSection,
+    ReviewRow,
+    TabbedForm,
+    useTabbedForm,
+    type FormTab,
+} from "@/components/forms";
+
+import { cn } from "@/lib/utils";
+
+import { index as staffIndex } from "@/routes/staff";
 
 import type {
+    Gender,
+    RoleOption,
     Staff,
     StaffRole,
-    Gender,
     StaffStatus,
-    RoleOption,
 } from "@/types/staff";
 
 /* -------------------------------------------------------------------------- */
-/*                                   Types                                    */
+/* Types                                                                      */
 /* -------------------------------------------------------------------------- */
 
-type GenderValue = "male" | "female" | "other" | "";
-
-interface StaffFormData {
+export interface StaffFormValues {
     first_name: string;
-    other_name: string;
+    middle_name: string;
     last_name: string;
     email: string;
     phone: string;
-    gender: GenderValue;
+    gender: "" | Gender;
     status: StaffStatus;
-    role: string;
-    avatar: File | null;
-    signature: File | null;
+    role: StaffRole;
 }
 
-interface Props {
+export interface StaffFormProps {
+    mode: "create" | "edit";
     staff?: Staff;
-    mode?: "create" | "edit";
-    roles: RoleOption[];
-    genders?: Gender[];
-    statuses?: StaffStatus[];
+    roleOptions?: RoleOption[];
+    submitUrl: string;
+    cancelUrl?: string;
+    method?: "post" | "put" | "patch";
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                  Helpers                                   */
-/* -------------------------------------------------------------------------- */
+type TabKey = "identity" | "role" | "review";
 
-const STATUS_LABELS: Record<StaffStatus, string> = {
-    pending: "Pending",
-    active: "Active",
-    inactive: "Inactive",
-    suspended: "Suspended",
-};
-
-const DEFAULT_GENDERS: Gender[] = ["male", "female", "other"];
-const DEFAULT_STATUSES: StaffStatus[] = [
-    "active",
-    "pending",
-    "inactive",
-    "suspended",
+const TABS: FormTab<TabKey>[] = [
+    {
+        key: "identity",
+        label: "Identity",
+        description: "Name, email & phone",
+        icon: UserRound,
+    },
+    {
+        key: "role",
+        label: "Role & status",
+        description: "Access & account state",
+        icon: ShieldCheck,
+    },
+    {
+        key: "review",
+        label: "Review",
+        description: "Confirm before saving",
+        icon: BadgeCheck,
+    },
 ];
 
-function revokeIfBlobUrl(url: string | null) {
-    if (url && url.startsWith("blob:")) URL.revokeObjectURL(url);
+const DEFAULT_VALUES: StaffFormValues = {
+    first_name: "",
+    middle_name: "",
+    last_name: "",
+    email: "",
+    phone: "",
+    gender: "",
+    status: "active",
+    role: "teacher",
+};
+
+const GENDER_OPTIONS: RSOption<Gender>[] = [
+    { value: "male", label: "Male" },
+    { value: "female", label: "Female" },
+    { value: "other", label: "Other" },
+];
+
+const STATUS_OPTIONS: RSOption<StaffStatus>[] = [
+    { value: "pending", label: "Pending" },
+    { value: "active", label: "Active" },
+    { value: "inactive", label: "Inactive" },
+    { value: "suspended", label: "Suspended" },
+];
+
+/* -------------------------------------------------------------------------- */
+/* Role icon map                                                              */
+/* -------------------------------------------------------------------------- */
+
+const ROLE_ICONS: Record<
+    StaffRole,
+    React.ComponentType<{ className?: string }>
+> = {
+    admin: UserCog,
+    sales: Briefcase,
+    teacher: UserRound,
+    finance: BadgeCheck,
+};
+
+/* -------------------------------------------------------------------------- */
+/* Defaults from existing Staff                                               */
+/* -------------------------------------------------------------------------- */
+
+function defaultsFrom(staff?: Staff): StaffFormValues {
+    if (!staff) return DEFAULT_VALUES;
+
+    const firstRole = (staff.primary_role_slug ??
+        staff.role_slugs?.[0] ??
+        DEFAULT_VALUES.role) as StaffRole;
+
+    return {
+        first_name: staff.first_name ?? "",
+        middle_name: staff.middle_name ?? "",
+        last_name: staff.last_name ?? "",
+        email: staff.email ?? "",
+        phone: staff.phone ?? "",
+        gender: (staff.gender ?? "") as "" | Gender,
+        status: staff.status,
+        role: firstRole,
+    };
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                  Component                                 */
+/* Form                                                                       */
 /* -------------------------------------------------------------------------- */
 
 export function StaffForm({
+    mode,
     staff,
-    mode = staff ? "edit" : "create",
-    roles,
-    genders = DEFAULT_GENDERS,
-    statuses = DEFAULT_STATUSES,
-}: Props) {
-    const isEdit = mode === "edit" && !!staff;
+    roleOptions,
+    submitUrl,
+    cancelUrl,
+    method,
+}: StaffFormProps) {
+    const isEdit = mode === "edit";
 
-    const {
-        data,
-        setData,
-        post,
-        processing,
-        errors,
-        reset,
-        clearErrors,
-        progress,
-        transform,
-    } = useForm<StaffFormData>({
-        first_name: staff?.first_name ?? "",
-        other_name: staff?.other_name ?? "",
-        last_name: staff?.last_name ?? "",
-        email: staff?.email ?? "",
-        phone: staff?.phone ?? "",
-        gender: (staff?.gender as GenderValue) ?? "",
-        status: (staff?.status as StaffStatus) ?? "active",
-        role: (staff?.primary_role as string | null) ?? "",
-        avatar: null,
-        signature: null,
-    });
+    const { data, setData, post, put, patch, processing, errors, reset } =
+        useForm<StaffFormValues>(defaultsFrom(staff));
 
-    /** Update a field and clear its previous validation error. */
-    const updateField = <K extends keyof StaffFormData>(
-        field: K,
-        value: StaffFormData[K],
-    ) => {
-        setData(field, value as never);
-        clearErrors(field);
-    };
+    const submittedOnce = useRef(false);
+    const resolvedMethod = method ?? (isEdit ? "put" : "post");
+    const cancelHref = cancelUrl ?? staffIndex().url;
 
-    const avatarInputRef = useRef<HTMLInputElement>(null);
-    const signatureInputRef = useRef<HTMLInputElement>(null);
+    const roles: RoleOption[] =
+        roleOptions && roleOptions.length > 0
+            ? roleOptions
+            : (Object.keys(ROLE_ICONS) as StaffRole[]).map((value) => ({
+                  value,
+                  label: value.charAt(0).toUpperCase() + value.slice(1),
+              }));
 
-    /* ---------------------------- option lists ---------------------------- */
+    /* ---------------------------------------------------------------------- */
+    /* Error → tab mapping                                                    */
+    /* ---------------------------------------------------------------------- */
 
-    const genderOptions = useMemo<RSOption<GenderValue>[]>(
-        () =>
-            genders.map((g) => ({
-                value: g as GenderValue,
-                label: g.charAt(0).toUpperCase() + g.slice(1),
-            })),
-        [genders],
-    );
+    const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(() => {
+        const keys = Object.keys(errors as Record<string, unknown>);
+        const has = (fields: string[]) => fields.some((f) => keys.includes(f));
 
-    const statusOptions = useMemo<RSOption<StaffStatus>[]>(
-        () =>
-            statuses.map((s) => ({
-                value: s,
-                label: STATUS_LABELS[s] ?? s,
-            })),
-        [statuses],
-    );
-
-    const roleOptions = useMemo<RSOption<string>[]>(
-        () =>
-            roles.map((r) => ({
-                value: r.value,
-                label: r.label,
-            })),
-        [roles],
-    );
-
-    /* ------------------------------ previews ------------------------------ */
-
-    const avatarBlobRef = useRef<string | null>(null);
-    const signatureBlobRef = useRef<string | null>(null);
-
-    const avatarPreview = useMemo(() => {
-        revokeIfBlobUrl(avatarBlobRef.current);
-        const next = data.avatar
-            ? URL.createObjectURL(data.avatar)
-            : (staff?.avatar_url ?? null);
-        avatarBlobRef.current = next;
-        return next;
-    }, [data.avatar, staff?.avatar_url]);
-
-    const signaturePreview = useMemo(() => {
-        revokeIfBlobUrl(signatureBlobRef.current);
-        const next = data.signature
-            ? URL.createObjectURL(data.signature)
-            : (staff?.signature_url ?? null);
-        signatureBlobRef.current = next;
-        return next;
-    }, [data.signature, staff?.signature_url]);
-
-    useEffect(
-        () => () => {
-            revokeIfBlobUrl(avatarBlobRef.current);
-            revokeIfBlobUrl(signatureBlobRef.current);
-        },
-        [],
-    );
-
-    /* ------------------------------ Submit -------------------------------- */
-
-    const submit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (processing) return;
-
-        const options = {
-            preserveScroll: true,
-            forceFormData: !!data.avatar || !!data.signature,
-            onSuccess: () => {
-                toast.success(
-                    isEdit ? "Staff member updated." : "Staff member created.",
-                );
-                if (!isEdit) reset();
-            },
-            onError: () => {
-                toast.error("Please fix the highlighted fields.");
-            },
+        return {
+            identity: has([
+                "first_name",
+                "middle_name",
+                "last_name",
+                "email",
+                "phone",
+                "gender",
+            ]),
+            role: has(["role", "status"]),
+            review: false,
         };
+    }, [errors]);
 
-        if (isEdit && staff) {
-            transform((payload) => ({ ...payload, _method: "put" }));
-            post(staffUpdate(staff.id).url, options);
-        } else {
-            post(staffStore().url, options);
-        }
-    };
+    const [tab, setTab] = useTabbedForm(
+        TABS,
+        "identity",
+        errorMap,
+        processing,
+        submittedOnce,
+    );
 
-    const handleReset = () => {
-        clearErrors();
-        reset();
-        toast.info("Form reset.");
-    };
+    /* ---------------------------------------------------------------------- */
+    /* Submit                                                                 */
+    /* ---------------------------------------------------------------------- */
 
-    /* ------------------------------ Render -------------------------------- */
+    const handleSubmit = useCallback(
+        (event: FormEvent<HTMLFormElement>) => {
+            event.preventDefault();
+            submittedOnce.current = true;
+
+            const submitter = (event.nativeEvent as SubmitEvent)
+                .submitter as HTMLButtonElement | null;
+            const intent = submitter?.value;
+
+            const opts = {
+                preserveScroll: true,
+                onSuccess: () => {
+                    if (intent === "create-another") reset();
+                },
+            };
+
+            if (resolvedMethod === "post") post(submitUrl, opts);
+            else if (resolvedMethod === "patch") patch(submitUrl, opts);
+            else put(submitUrl, opts);
+        },
+        [resolvedMethod, submitUrl, post, put, patch, reset],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Derived                                                                */
+    /* ---------------------------------------------------------------------- */
+
+    const fullName = [data.first_name, data.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+
+    const SelectedRoleIcon = ROLE_ICONS[data.role as StaffRole] ?? UserRound;
+
+    const statusLabel =
+        STATUS_OPTIONS.find((s) => s.value === data.status)?.label ??
+        data.status;
+
+    const genderOption =
+        GENDER_OPTIONS.find((g) => g.value === data.gender) ?? null;
+
+    /* ---------------------------------------------------------------------- */
+    /* Render                                                                 */
+    /* ---------------------------------------------------------------------- */
 
     return (
-        <>
-            <Head title={isEdit ? `Edit ${staff!.name}` : "Add Staff Member"} />
-
-            <div className="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-6">
-                <PageHeader
-                    title={isEdit ? "Edit Staff Member" : "Add Staff Member"}
-                    icon={
-                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
-                            {isEdit ? (
-                                <Pencil className="h-6 w-6" />
-                            ) : (
-                                <UserPlus className="h-6 w-6" />
-                            )}
-                        </div>
+        <TabbedForm
+            tabs={TABS}
+            active={tab}
+            onSelect={setTab}
+            errorMap={errorMap}
+            onSubmit={handleSubmit}
+            aside={
+                <div className="mt-4 hidden rounded-xl border bg-muted/40 p-3 text-xs text-muted-foreground lg:block">
+                    <p className="flex items-start gap-1.5">
+                        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>
+                            A secure password will be generated for the account.
+                            The staff member can change it after first sign-in.
+                        </span>
+                    </p>
+                </div>
+            }
+            footer={
+                <FormFooter
+                    leftSlot={
+                        <>
+                            Section{" "}
+                            <span className="font-medium text-foreground">
+                                {TABS.findIndex((t) => t.key === tab) + 1}
+                            </span>{" "}
+                            of {TABS.length}
+                        </>
                     }
-                    meta={
-                        <p className="text-sm text-muted-foreground">
-                            {isEdit
-                                ? `Updating ${staff!.name}. Changes take effect immediately.`
-                                : "Add a new staff member to your school."}
-                        </p>
-                    }
-                    backHref={staffIndex().url}
-                />
-
-                <form onSubmit={submit} className="space-y-4" noValidate>
-                    {/* Error banner */}
-                    {Object.keys(errors).length > 0 && (
-                        <div
-                            role="alert"
-                            className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300"
+                >
+                    {!isEdit && (
+                        <Button
+                            type="submit"
+                            name="intent"
+                            value="create-another"
+                            variant="secondary"
+                            size="sm"
+                            disabled={processing}
                         >
-                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                            <div className="min-w-0">
-                                <strong className="block">
-                                    Please fix {Object.keys(errors).length}{" "}
-                                    field
-                                    {Object.keys(errors).length === 1
-                                        ? ""
-                                        : "s"}
-                                    :
-                                </strong>
-                                <ul className="mt-1 list-disc pl-5">
-                                    {Object.entries(errors).map(
-                                        ([field, msg]) => (
-                                            <li key={field}>
-                                                <span className="font-mono text-xs">
-                                                    {field}
-                                                </span>
-                                                : {msg}
-                                            </li>
-                                        ),
-                                    )}
-                                </ul>
-                            </div>
-                        </div>
+                            Save & add another
+                        </Button>
                     )}
 
-                    <div className="grid gap-6 md:grid-cols-[220px_1fr]">
-                        {/* LEFT SIDEBAR */}
-                        <aside className="flex h-fit flex-col gap-5 rounded-xl border bg-card p-4 shadow-sm">
-                            {/* Avatar */}
-                            <Field label="Profile Photo" error={errors.avatar}>
-                                <div className="flex flex-col items-center">
-                                    <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-muted bg-muted shadow-sm">
-                                        {avatarPreview ? (
-                                            <img
-                                                src={avatarPreview}
-                                                alt="Avatar preview"
-                                                className="h-full w-full object-cover"
-                                            />
-                                        ) : (
-                                            <ImageIcon className="h-8 w-8 text-muted-foreground/50" />
-                                        )}
-                                    </div>
+                    <Button
+                        type="submit"
+                        size="sm"
+                        disabled={processing}
+                        className="min-w-[150px]"
+                    >
+                        {isEdit ? (
+                            <Save className="mr-2 h-4 w-4" />
+                        ) : (
+                            <UserPlus className="mr-2 h-4 w-4" />
+                        )}
+                        {processing
+                            ? "Saving…"
+                            : isEdit
+                              ? "Save changes"
+                              : "Create staff member"}
+                    </Button>
+                </FormFooter>
+            }
+        >
+            {/* IDENTITY ------------------------------------------------ */}
+            {tab === "identity" && (
+                <>
+                    <FormSection
+                        icon={UserRound}
+                        title="Personal details"
+                        description="Basic identity of the staff member"
+                    >
+                        <Field label="First name" error={errors.first_name}>
+                            <Input
+                                id="first_name"
+                                value={data.first_name}
+                                onChange={(e) =>
+                                    setData("first_name", e.target.value)
+                                }
+                                placeholder="Jane"
+                                autoComplete="given-name"
+                                autoFocus
+                                required
+                            />
+                        </Field>
 
-                                    <input
-                                        type="file"
-                                        ref={avatarInputRef}
-                                        className="hidden"
-                                        accept="image/jpeg,image/png,image/gif,image/webp"
-                                        onChange={(e) =>
-                                            updateField(
-                                                "avatar",
-                                                e.target.files?.[0] ?? null,
-                                            )
-                                        }
-                                    />
+                        <Field label="Middle name" error={errors.middle_name}>
+                            <Input
+                                id="middle_name"
+                                value={data.middle_name}
+                                onChange={(e) =>
+                                    setData("middle_name", e.target.value)
+                                }
+                                placeholder="A."
+                                autoComplete="additional-name"
+                            />
+                        </Field>
 
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() =>
-                                            avatarInputRef.current?.click()
-                                        }
-                                        className="mt-4 w-full border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-400 dark:hover:bg-emerald-950"
-                                    >
-                                        <Upload className="mr-2 h-3.5 w-3.5" />
-                                        Change Photo
-                                    </Button>
-                                    <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
-                                        JPG, PNG, GIF or WEBP. Max 2MB.
-                                    </p>
-                                </div>
+                        <Field label="Last name" error={errors.last_name}>
+                            <Input
+                                id="last_name"
+                                value={data.last_name}
+                                onChange={(e) =>
+                                    setData("last_name", e.target.value)
+                                }
+                                placeholder="Doe"
+                                autoComplete="family-name"
+                                required
+                            />
+                        </Field>
+
+                        <div className="sm:col-span-2">
+                            <Field
+                                label="Email"
+                                error={errors.email}
+                                hint="Used to sign in and receive notifications."
+                            >
+                                <Input
+                                    id="email"
+                                    type="email"
+                                    value={data.email}
+                                    onChange={(e) =>
+                                        setData("email", e.target.value)
+                                    }
+                                    placeholder="jane.doe@school.edu"
+                                    autoComplete="email"
+                                    required
+                                />
                             </Field>
-
-                            <div className="h-px w-full bg-border" />
-
-                            {/* Signature */}
-                            <Field label="Signature" error={errors.signature}>
-                                <div className="flex flex-col items-center">
-                                    <div className="flex h-16 w-32 items-center justify-center overflow-hidden rounded-md border border-dashed bg-muted/50">
-                                        {signaturePreview ? (
-                                            <img
-                                                src={signaturePreview}
-                                                alt="Signature preview"
-                                                className="h-full w-full object-contain"
-                                            />
-                                        ) : (
-                                            <PenTool className="h-5 w-5 text-muted-foreground/50" />
-                                        )}
-                                    </div>
-
-                                    <input
-                                        type="file"
-                                        ref={signatureInputRef}
-                                        className="hidden"
-                                        accept="image/*"
-                                        onChange={(e) =>
-                                            updateField(
-                                                "signature",
-                                                e.target.files?.[0] ?? null,
-                                            )
-                                        }
-                                    />
-
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() =>
-                                            signatureInputRef.current?.click()
-                                        }
-                                        className="mt-3 w-full"
-                                    >
-                                        <PenTool className="mr-2 h-3.5 w-3.5" />
-                                        Upload Signature
-                                    </Button>
-                                    <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
-                                        Max 1MB.
-                                    </p>
-                                </div>
-                            </Field>
-                        </aside>
-
-                        {/* RIGHT AREA */}
-                        <div className="flex flex-col gap-6 rounded-xl border bg-card p-6 shadow-sm">
-                            {/* Personal Information */}
-                            <section className="space-y-4">
-                                <h3 className="text-base font-semibold text-emerald-600 dark:text-emerald-500">
-                                    Personal Information
-                                </h3>
-
-                                <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
-                                    <Field
-                                        label="Surname *"
-                                        error={errors.last_name}
-                                    >
-                                        <Input
-                                            id="last_name"
-                                            value={data.last_name}
-                                            onChange={(e) =>
-                                                updateField(
-                                                    "last_name",
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="e.g. Kitalinga"
-                                            autoComplete="family-name"
-                                            aria-invalid={!!errors.last_name}
-                                        />
-                                    </Field>
-
-                                    <Field
-                                        label="First Name *"
-                                        error={errors.first_name}
-                                    >
-                                        <Input
-                                            id="first_name"
-                                            value={data.first_name}
-                                            onChange={(e) =>
-                                                updateField(
-                                                    "first_name",
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="e.g. Brian"
-                                            autoComplete="given-name"
-                                            aria-invalid={!!errors.first_name}
-                                        />
-                                    </Field>
-
-                                    <Field
-                                        label="Other Name"
-                                        error={errors.other_name}
-                                    >
-                                        <Input
-                                            id="other_name"
-                                            value={data.other_name}
-                                            onChange={(e) =>
-                                                updateField(
-                                                    "other_name",
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="Enter other name"
-                                            autoComplete="additional-name"
-                                            aria-invalid={!!errors.other_name}
-                                        />
-                                    </Field>
-                                </div>
-
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    <Field
-                                        label="Email Address *"
-                                        error={errors.email}
-                                    >
-                                        <Input
-                                            id="email"
-                                            type="email"
-                                            value={data.email}
-                                            onChange={(e) =>
-                                                updateField(
-                                                    "email",
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="brian@example.com"
-                                            autoComplete="email"
-                                            aria-invalid={!!errors.email}
-                                        />
-                                    </Field>
-
-                                    <Field
-                                        label="Phone Number *"
-                                        error={errors.phone}
-                                    >
-                                        <Input
-                                            id="phone"
-                                            type="tel"
-                                            value={data.phone}
-                                            onChange={(e) =>
-                                                updateField(
-                                                    "phone",
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="254726361574"
-                                            autoComplete="tel"
-                                            inputMode="tel"
-                                            aria-invalid={!!errors.phone}
-                                        />
-                                    </Field>
-                                </div>
-
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    <FormSelect<RSOption<GenderValue>, false>
-                                        id="gender"
-                                        label="Gender"
-                                        usePortal
-                                        options={genderOptions}
-                                        isClearable
-                                        placeholder="Select gender"
-                                        isDisabled={processing}
-                                        value={findOption(
-                                            data.gender || null,
-                                            genderOptions,
-                                        )}
-                                        onChange={(opt) =>
-                                            updateField(
-                                                "gender",
-                                                (selectValue(opt) ??
-                                                    "") as GenderValue,
-                                            )
-                                        }
-                                        error={errors.gender}
-                                    />
-                                </div>
-                            </section>
-
-                            <div className="h-px w-full bg-border" />
-
-                            {/* Role & Access */}
-                            <section className="space-y-4">
-                                <h3 className="text-base font-semibold text-emerald-600 dark:text-emerald-500">
-                                    Role &amp; Access
-                                </h3>
-
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    <FormSelect<RSOption<string>, false>
-                                        id="role"
-                                        label="Role"
-                                        required
-                                        usePortal
-                                        options={roleOptions}
-                                        placeholder={
-                                            roleOptions.length === 0
-                                                ? "No assignable roles found."
-                                                : "Select role"
-                                        }
-                                        noOptionsMessage={() =>
-                                            "No assignable roles found."
-                                        }
-                                        isDisabled={
-                                            processing ||
-                                            roleOptions.length === 0
-                                        }
-                                        value={findOption(
-                                            data.role || null,
-                                            roleOptions,
-                                        )}
-                                        onChange={(opt) =>
-                                            updateField(
-                                                "role",
-                                                (selectValue(opt) ??
-                                                    "") as string,
-                                            )
-                                        }
-                                        error={errors.role}
-                                    />
-
-                                    <FormSelect<RSOption<StaffStatus>, false>
-                                        id="status"
-                                        label="Status"
-                                        required
-                                        usePortal
-                                        options={statusOptions}
-                                        placeholder="Select status"
-                                        isDisabled={processing}
-                                        value={findOption(
-                                            data.status,
-                                            statusOptions,
-                                        )}
-                                        onChange={(opt) =>
-                                            updateField(
-                                                "status",
-                                                (selectValue(opt) ??
-                                                    "active") as StaffStatus,
-                                            )
-                                        }
-                                        error={errors.status}
-                                    />
-                                </div>
-                            </section>
-
-                            {/* Footer */}
-                            <div className="flex flex-col gap-2 pt-4 sm:flex-row sm:justify-between">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={handleReset}
-                                    disabled={processing}
-                                >
-                                    Reset form
-                                </Button>
-                                <Button type="submit" disabled={processing}>
-                                    {processing ? (
-                                        <>
-                                            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                            Saving…
-                                            {progress?.percentage != null && (
-                                                <span className="ml-2 text-xs opacity-70">
-                                                    {progress.percentage}%
-                                                </span>
-                                            )}
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Save className="mr-1.5 h-4 w-4" />
-                                            {isEdit
-                                                ? "Save changes"
-                                                : "Create staff member"}
-                                        </>
-                                    )}
-                                </Button>
-                            </div>
                         </div>
+
+                        <Field
+                            label="Phone"
+                            error={errors.phone}
+                            hint="Optional. Used for SMS notifications."
+                        >
+                            <Input
+                                id="phone"
+                                value={data.phone}
+                                onChange={(e) =>
+                                    setData("phone", e.target.value)
+                                }
+                                placeholder="+254 700 000 000"
+                                autoComplete="tel"
+                            />
+                        </Field>
+                    </FormSection>
+
+                    <FormSection
+                        icon={UserRound}
+                        title="Demographics"
+                        description="Optional personal information"
+                    >
+                        <Field label="Gender" error={errors.gender}>
+                            <FormSelect<RSOption<Gender>>
+                                id="gender"
+                                usePortal
+                                isSearchable={false}
+                                options={GENDER_OPTIONS}
+                                value={genderOption}
+                                onChange={(option) => {
+                                    const value = selectValue(option);
+                                    if (value != null) {
+                                        setData("gender", value);
+                                    }
+                                }}
+                            />
+                        </Field>
+                    </FormSection>
+                </>
+            )}
+
+            {/* ROLE --------------------------------------------------- */}
+            {tab === "role" && (
+                <>
+                    <FormSection
+                        icon={ShieldCheck}
+                        title="Staff role"
+                        description="Determines what this account can access"
+                        contentClassName="sm:grid-cols-2 xl:grid-cols-2"
+                    >
+                        {roles.map((r) => {
+                            const value = r.value as StaffRole;
+                            const Icon = ROLE_ICONS[value] ?? ShieldCheck;
+                            const selected = data.role === value;
+
+                            return (
+                                <button
+                                    key={r.value}
+                                    type="button"
+                                    onClick={() => setData("role", value)}
+                                    disabled={processing}
+                                    aria-pressed={selected}
+                                    className={cn(
+                                        "flex items-start gap-3 rounded-lg border p-3 text-left transition-colors",
+                                        selected
+                                            ? "border-primary/50 bg-primary/5 shadow-sm"
+                                            : "border-border hover:bg-muted/50",
+                                    )}
+                                >
+                                    <div
+                                        className={cn(
+                                            "mt-0.5 rounded-md p-1.5",
+                                            selected
+                                                ? "bg-primary text-primary-foreground"
+                                                : "bg-muted text-muted-foreground",
+                                        )}
+                                    >
+                                        <Icon className="h-3.5 w-3.5" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-medium text-foreground">
+                                            {r.label}
+                                        </p>
+                                    </div>
+                                    {selected && (
+                                        <Check className="ml-auto h-4 w-4 shrink-0 text-primary" />
+                                    )}
+                                </button>
+                            );
+                        })}
+
+                        {errors.role && (
+                            <p
+                                role="alert"
+                                className="col-span-full flex items-center gap-1 text-xs font-medium text-rose-600"
+                            >
+                                <Info className="h-3 w-3" />
+                                {errors.role}
+                            </p>
+                        )}
+                    </FormSection>
+
+                    <FormSection
+                        icon={BadgeCheck}
+                        title="Account status"
+                        description="Only active staff can sign in"
+                    >
+                        <Field label="Status" error={errors.status}>
+                            <FormSelect<RSOption<StaffStatus>>
+                                id="status"
+                                usePortal
+                                isSearchable={false}
+                                options={STATUS_OPTIONS}
+                                value={
+                                    STATUS_OPTIONS.find(
+                                        (s) => s.value === data.status,
+                                    ) ??
+                                    STATUS_OPTIONS[0] ??
+                                    null
+                                }
+                                onChange={(option) => {
+                                    const value = selectValue(option);
+                                    if (value != null) {
+                                        setData("status", value);
+                                    }
+                                }}
+                            />
+                        </Field>
+                    </FormSection>
+                </>
+            )}
+
+            {/* REVIEW ------------------------------------------------- */}
+            {tab === "review" && (
+                <FormSection
+                    icon={BadgeCheck}
+                    title="Review"
+                    description="Confirm before saving"
+                    contentClassName="sm:grid-cols-2 xl:grid-cols-3"
+                >
+                    <ReviewRow
+                        label="Full name"
+                        value={
+                            fullName || (
+                                <span className="text-muted-foreground">—</span>
+                            )
+                        }
+                    />
+                    <ReviewRow
+                        label="Email"
+                        value={
+                            data.email || (
+                                <span className="text-muted-foreground">—</span>
+                            )
+                        }
+                    />
+                    <ReviewRow
+                        label="Phone"
+                        value={
+                            data.phone || (
+                                <span className="text-muted-foreground">—</span>
+                            )
+                        }
+                    />
+                    <ReviewRow
+                        label="Gender"
+                        value={genderOption?.label ?? "Not specified"}
+                    />
+                    <ReviewRow
+                        label="Role"
+                        value={
+                            <span className="inline-flex items-center gap-1.5">
+                                <SelectedRoleIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                                {roles.find((r) => r.value === data.role)
+                                    ?.label ?? data.role}
+                            </span>
+                        }
+                    />
+                    <ReviewRow
+                        label="Status"
+                        value={
+                            <Badge variant="outline" className="font-medium">
+                                {statusLabel}
+                            </Badge>
+                        }
+                    />
+
+                    <div className="col-span-full rounded-lg border border-dashed bg-muted/30 p-3 text-xs text-muted-foreground">
+                        <p className="flex items-start gap-1.5">
+                            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>
+                                {isEdit
+                                    ? "Saving updates the account immediately. If the status is no longer active, the user will be signed out on their next request."
+                                    : "A secure password will be generated and emailed to the staff member."}
+                            </span>
+                        </p>
                     </div>
-                </form>
-            </div>
-        </>
+                </FormSection>
+            )}
+        </TabbedForm>
     );
 }

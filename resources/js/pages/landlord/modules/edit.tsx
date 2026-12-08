@@ -1,5 +1,5 @@
-import { ModuleForm } from "@/components/forms/module-form";
-import type { Module } from "@/types";
+import { ModuleForm } from "@/components/forms/module/module-form";
+import type { Module } from "@/types/module";
 
 interface Props {
     module: Module;
@@ -11,7 +11,10 @@ export default function ModuleEdit({ module }: Props) {
 
 ModuleEdit.layout = (props: Props) => ({
     breadcrumbs: [
-        { title: "Modules", href: "/modules" },
-        { title: props.module?.name ?? "Module", href: "/modules/edit" },
+        { title: "Modules", href: "/landlord/modules" },
+        {
+            title: props.module?.name ?? "Module",
+            href: `/landlord/modules/${props.module?.id ?? ""}/edit`,
+        },
     ],
 });

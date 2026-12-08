@@ -1,8 +1,10 @@
 // resources/js/types/staff.ts
+import type { Gender, UserStatus } from "./common";
+
+export type { Gender, UserStatus };
 
 export type StaffRole = "admin" | "sales" | "teacher" | "finance";
-export type Gender = "male" | "female" | "other";
-export type StaffStatus = "pending" | "active" | "inactive" | "suspended";
+export type StaffStatus = UserStatus;
 
 export type StaffShowTab =
     | "profile"
@@ -14,12 +16,17 @@ export type StaffShowTab =
     | "attendance"
     | "notifications";
 
+/** Picker options — used on forms and the show page. */
 export interface RoleOption {
     value: string;
     label: string;
 }
 
-// --- Teaching (nested under staff.teaching) ---
+/** Assigned role as emitted by StaffResource.roles. */
+export interface AssignedRole {
+    name: string;
+    label: string;
+}
 
 export interface StaffTeachingClass {
     id: number;
@@ -47,8 +54,6 @@ export interface StaffTeaching {
     counts: StaffTeachingCounts;
 }
 
-// --- Teacher profile (top-level `teacher` prop) ---
-
 export interface StaffTeacherProfile {
     id: number;
     employee_id: string | null;
@@ -57,8 +62,6 @@ export interface StaffTeacherProfile {
     qualifications: unknown;
     specialization: string | null;
 }
-
-// --- Assignments ---
 
 export interface StaffClassAssignment {
     id: number;
@@ -100,53 +103,44 @@ export interface AssignmentContext {
     term_id: number | null;
 }
 
-// --- Staff (user-shaped resource) ---
-
 export interface Staff {
-    // Identity
     id: number;
     name: string;
     first_name: string;
-    other_name: string | null;
+    middle_name: string | null;
     last_name: string;
-
-    // Contact
     email: string;
     phone: string | null;
     email_verified_at: string | null;
-
-    // Demographics
     gender: Gender | null;
     gender_label: string | null;
-
-    // Account
     status: StaffStatus;
     status_label: string | null;
     can_login: boolean;
-
-    // Media
     avatar_url: string | null;
     signature_url: string | null;
     password_changed: boolean;
 
-    // Roles
+    /** Assigned roles (from Spatie). Only present when `roles` was eager-loaded. */
+    roles?: AssignedRole[];
+    /** Role picker options. Only emitted on form/show pages. */
+    roles_options?: RoleOption[];
+    role_slugs: string[];
     primary_role: string | null;
     primary_role_slug: string | null;
     primary_role_label: string | null;
-    role_slugs: string[];
-    roles_options: RoleOption[];
 
-    // Counters
+    /** Present only when the show controller loads teaching data. */
+    teaching?: StaffTeaching;
+
+    /** Present only when the show controller `loadCount`s these. */
     invoices_count?: number;
     payments_count?: number;
     expenses_count?: number;
     attendance_logs_count?: number;
     notifications_count?: number;
 
-    // Timestamps
     created_at: string | null;
     updated_at: string | null;
-
-    // Injected via ->additional(['teaching' => ...])
-    teaching?: StaffTeaching;
+    deleted_at?: string | null;
 }

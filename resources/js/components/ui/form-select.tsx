@@ -20,7 +20,13 @@ interface BaseProps {
     required?: boolean;
     wrapperClassName?: string;
     usePortal?: boolean;
+    /** DOM id of the inner input. Also used as a stable react-select instanceId. */
     id?: string;
+    /**
+     * Explicit react-select instanceId. Defaults to `id` when provided.
+     * Pass a stable string if you don't set an `id` and see SSR ID warnings.
+     */
+    instanceId?: string;
 }
 
 export type FormSelectProps<O = RSOption, M extends boolean = false> = Omit<
@@ -41,14 +47,6 @@ export type CreatableFormSelectProps<
 
 /* -------------------------------- styling -------------------------------- */
 
-/**
- * Colors are read from CSS custom properties defined in your stylesheet
- * (`:root` / `.dark`). They are already `oklch(...)` values, so we use them
- * directly via `var(--token)` — do NOT wrap in `hsl()`.
- *
- * Opacity is applied with `color-mix`, which respects the active theme
- * automatically (no separate dark-mode overrides needed).
- */
 const c = (token: string, alpha?: number) =>
     alpha === undefined
         ? `var(${token})`
@@ -212,6 +210,7 @@ export function FormSelect<O = RSOption, M extends boolean = false>({
     wrapperClassName,
     usePortal,
     id,
+    instanceId,
     styles,
     ...rest
 }: FormSelectProps<O, M>) {
@@ -226,6 +225,7 @@ export function FormSelect<O = RSOption, M extends boolean = false>({
         >
             <RS<O, M>
                 inputId={id}
+                instanceId={instanceId ?? id}
                 styles={{ ...baseStyles, ...(styles as any) }}
                 menuPortalTarget={
                     usePortal && typeof document !== "undefined"
@@ -249,6 +249,7 @@ export function AsyncFormSelect<O = RSOption, M extends boolean = false>({
     wrapperClassName,
     usePortal,
     id,
+    instanceId,
     styles,
     ...rest
 }: AsyncFormSelectProps<O, M>) {
@@ -263,6 +264,7 @@ export function AsyncFormSelect<O = RSOption, M extends boolean = false>({
         >
             <Async<O, M>
                 inputId={id}
+                instanceId={instanceId ?? id}
                 styles={{ ...baseStyles, ...(styles as any) }}
                 menuPortalTarget={
                     usePortal && typeof document !== "undefined"
@@ -286,6 +288,7 @@ export function CreatableFormSelect<O = RSOption, M extends boolean = false>({
     wrapperClassName,
     usePortal,
     id,
+    instanceId,
     styles,
     ...rest
 }: CreatableFormSelectProps<O, M>) {
@@ -300,6 +303,7 @@ export function CreatableFormSelect<O = RSOption, M extends boolean = false>({
         >
             <Creatable<O, M>
                 inputId={id}
+                instanceId={instanceId ?? id}
                 styles={{ ...baseStyles, ...(styles as any) }}
                 menuPortalTarget={
                     usePortal && typeof document !== "undefined"

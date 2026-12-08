@@ -1,7 +1,4 @@
 import { Form, Head } from "@inertiajs/react";
-import InputError from "@/components/input-error";
-import PasswordInput from "@/components/password-input";
-import TextLink from "@/components/text-link";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -9,8 +6,15 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { store } from "@/routes/login";
 import { request } from "@/routes/password";
-import PasskeyVerify from "@/components/passkey-verify";
 import { LogIn } from "lucide-react";
+import { useAppData } from "@/hooks/use-app-data";
+
+import PasskeyVerify from "@/components/passkey-verify";
+import InputError from "@/components/input-error";
+import PasswordInput from "@/components/password-input";
+import TextLink from "@/components/text-link";
+import SectionHeading from "@/components/section-heading";
+import { portalLabel } from "@/lib/portal-label";
 
 type Props = {
     status?: string;
@@ -18,11 +22,32 @@ type Props = {
 };
 
 export default function Login({ status, canResetPassword }: Props) {
+    const { currentModule } = useAppData();
+    const label = portalLabel(currentModule);
+    const isStudent = currentModule === "student";
+
+    const pageTitle = label ? `${label} Login` : "Log in";
+    const heading = label ? `${label} Login` : "Log in to your account";
+    const description = isStudent
+        ? "Sign in to the student portal with your admission or registration number and password."
+        : label
+          ? `Sign in to the ${label.toLowerCase()} portal with your email and password.`
+          : "Enter your email and password below to log in";
+
+    const identifierField = isStudent ? "admission_number" : "email";
+
     return (
         <>
-            <Head title="Log in" />
+            <Head title={pageTitle} />
 
             {/* <PasskeyVerify /> */}
+
+            <SectionHeading
+                title={heading}
+                description={description}
+                align="center"
+                size="sm"
+            />
 
             <Form
                 {...store.form()}
@@ -33,18 +58,43 @@ export default function Login({ status, canResetPassword }: Props) {
                     <>
                         <div className="grid gap-6">
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
-                                <Input
-                                    id="email"
-                                    type="email"
-                                    name="email"
-                                    required
-                                    autoFocus
-                                    tabIndex={1}
-                                    autoComplete="email"
-                                    placeholder="email@example.com"
-                                />
-                                <InputError message={errors.email} />
+                                {isStudent ? (
+                                    <>
+                                        <Label htmlFor="admission_number">
+                                            Admission / Registration Number
+                                        </Label>
+                                        <Input
+                                            id="admission_number"
+                                            type="text"
+                                            name="admission_number"
+                                            required
+                                            autoFocus
+                                            tabIndex={1}
+                                            autoComplete="username"
+                                            placeholder="e.g. ADM/2024/001 or REG-12345"
+                                        />
+                                        <InputError
+                                            message={errors.admission_number}
+                                        />
+                                    </>
+                                ) : (
+                                    <>
+                                        <Label htmlFor="email">
+                                            Email address
+                                        </Label>
+                                        <Input
+                                            id="email"
+                                            type="email"
+                                            name="email"
+                                            required
+                                            autoFocus
+                                            tabIndex={1}
+                                            autoComplete="email"
+                                            placeholder="email@example.com"
+                                        />
+                                        <InputError message={errors.email} />
+                                    </>
+                                )}
                             </div>
 
                             <div className="grid gap-2">
@@ -96,7 +146,7 @@ export default function Login({ status, canResetPassword }: Props) {
             </Form>
 
             {status && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
+                <div className="mt-4 text-center text-sm font-medium text-green-600">
                     {status}
                 </div>
             )}

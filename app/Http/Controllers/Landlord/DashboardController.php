@@ -4,418 +4,480 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Landlord;
 
+use App\Data\Landlord\DashboardFilters;
 use App\Http\Controllers\Controller;
-use App\Models\Invoice;
-use App\Models\Module;
-use App\Models\Payment;
-use App\Models\Tenant;
+use App\Models\Landlord\Invoice;
+use App\Models\Landlord\Module;
+use App\Models\Landlord\Payment;
+use App\Models\Landlord\Tenant;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    private const TREND_DAYS = 30;
-
-    /** @var list<string>|null */
-    private ?array $paymentColumns = null;
-
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        return Inertia::render('dashboards/landlord-admin', [
-            'stats' => $this->stats(),
-            'revenueTrend' => $this->revenueTrend(),
-            'tenantGrowth' => $this->tenantGrowth(),
-            'invoiceBreakdown' => $this->invoiceBreakdown(),
-            'moduleDistribution' => $this->moduleDistribution(),
-            'paymentMethods' => $this->paymentMethods(),
+        $filters = DashboardFilters::fromRequest($request);
+
+        return Inertia::render('landlord/dashboards/admin', [
+            'stats' => $this->stats($filters),
+            'revenueTrend' => $this->revenueTrend($filters),
+            'tenantGrowth' => $this->tenantGrowth($filters),
+            'invoiceBreakdown' => $this->invoiceBreakdown($filters),
+            'moduleDistribution' => $this->moduleDistribution($filters),
+            'paymentMethods' => $this->paymentMethods($filters),
             'userRoles' => $this->userRoles(),
-            'topTenants' => $this->topTenants(),
-            'recentActivity' => $this->recentActivity(),
+            'topTenants' => $this->topTenants($filters),
+            'recentActivity' => $this->recentActivity($filters),
         ]);
     }
 
-    /* -----------------------------------------------------------------
-     | Aggregators
-     |-----------------------------------------------------------------*/
+    /*
+    |--------------------------------------------------------------------------
+    | Stats
+    |--------------------------------------------------------------------------
+    */
 
     /**
      * @return array<string, mixed>
      */
-    private function stats(): array
+    private function stats(DashboardFilters $filters): array
     {
-        $monthStart = now()->startOfMonth();
-        $lastMonthStart = now()->subMonthNoOverflow()->startOfMonth();
-        $lastMonthEnd = now()->subMonthNoOverflow()->endOfMonth();
+        $now = now();
+        $lastMonth = $now->copy()->subMonth();
 
-        // Tenants
-        $tenantsTotal = Tenant::query()->count();
-        $tenantsActive = Tenant::query()->where('is_active', true)->count();
-        $newThisMonth = Tenant::query()->where('created_at', '>=', $monthStart)->count();
-        $newLastMonth = Tenant::query()
-            ->whereBetween('created_at', [$lastMonthStart, $lastMonthEnd])
+        $billedThisMonth = (float) Invoice::query()
+            ->whereYear('invoice_date', $now->year)
+            ->whereMonth('invoice_date', $now->month)
+            ->sum('total');
+
+        $billedLastMonth = (float) Invoice::query()
+            ->whereYear('invoice_date', $lastMonth->year)
+            ->whereMonth('invoice_date', $lastMonth->month)
+            ->sum('total');
+
+        $collectedThisMonth = (float) Payment::query()
+            ->where('payments.status', 'completed')
+            ->whereYear('payment_date', $now->year)
+            ->whereMonth('payment_date', $now->month)
+            ->sum('amount');
+
+        $collectedLastMonth = (float) Payment::query()
+            ->where('payments.status', 'completed')
+            ->whereYear('payment_date', $lastMonth->year)
+            ->whereMonth('payment_date', $lastMonth->month)
+            ->sum('amount');
+
+        $tenantTotal = Tenant::count();
+        $tenantActive = Tenant::where('status', 'active')->count();
+        $tenantNew = Tenant::query()
+            ->whereYear('created_at', $now->year)
+            ->whereMonth('created_at', $now->month)
+            ->count();
+        $tenantLastMonth = Tenant::query()
+            ->whereYear('created_at', $lastMonth->year)
+            ->whereMonth('created_at', $lastMonth->month)
             ->count();
 
-        // Modules
-        $modulesTotal = Module::query()->count();
-        $modulesActive = Module::query()->where('is_active', true)->count();
+        $tenantTrend = $tenantLastMonth > 0
+            ? round((($tenantNew - $tenantLastMonth) / $tenantLastMonth) * 100, 2)
+            : 0.0;
 
-        // Invoices
-        $billedThisMonth = (float) Invoice::query()
-            ->where('status', '!=', 'cancelled')
-            ->whereBetween('invoice_date', [$monthStart, now()])
-            ->sum('total');
-        $billedLastMonth = (float) Invoice::query()
-            ->where('status', '!=', 'cancelled')
-            ->whereBetween('invoice_date', [$lastMonthStart, $lastMonthEnd])
-            ->sum('total');
+        $invoiceTrend = $billedLastMonth > 0
+            ? round((($billedThisMonth - $billedLastMonth) / $billedLastMonth) * 100, 2)
+            : 0.0;
+
+        $paymentTrend = $collectedLastMonth > 0
+            ? round((($collectedThisMonth - $collectedLastMonth) / $collectedLastMonth) * 100, 2)
+            : 0.0;
+
+        $overdueCount = Invoice::query()
+            ->whereIn('status', ['issued', 'partially_paid'])
+            ->whereDate('due_date', '<', $now->toDateString())
+            ->count();
+
         $outstanding = (float) Invoice::query()
             ->whereIn('status', ['issued', 'partially_paid'])
-            ->sum(DB::raw('total - amount_paid'));
-        $overdue = Invoice::query()
-            ->whereIn('status', ['issued', 'partially_paid'])
-            ->whereDate('due_date', '<', now())
-            ->count();
-
-        // Payments
-        $paidCol = $this->paymentDateColumn();
-        $collectedThisMonth = (float) Payment::query()
-            ->whereBetween($paidCol, [$monthStart, now()])
-            ->sum('amount');
-        $collectedLastMonth = (float) Payment::query()
-            ->whereBetween($paidCol, [$lastMonthStart, $lastMonthEnd])
-            ->sum('amount');
-
-        // Users
-        $usersTotal = User::query()->count();
-        $usersNewThisMonth = User::query()
-            ->where('created_at', '>=', $monthStart)
-            ->count();
+            ->sum('total');
 
         return [
             'tenants' => [
-                'total' => $tenantsTotal,
-                'active' => $tenantsActive,
-                'new_this_month' => $newThisMonth,
-                'trend_pct' => $this->pct($newThisMonth, $newLastMonth),
+                'total' => $tenantTotal,
+                'active' => $tenantActive,
+                'new_this_month' => $tenantNew,
+                'trend_pct' => $tenantTrend,
             ],
             'modules' => [
-                'total' => $modulesTotal,
-                'active' => $modulesActive,
+                'total' => Module::count(),
+                'active' => Module::where('is_active', true)->count(),
             ],
             'invoices' => [
-                'billed_this_month' => round($billedThisMonth, 2),
-                'billed_last_month' => round($billedLastMonth, 2),
-                'trend_pct' => $this->pct($billedThisMonth, $billedLastMonth),
-                'outstanding' => round($outstanding, 2),
-                'overdue' => $overdue,
+                'billed_this_month' => $billedThisMonth,
+                'billed_last_month' => $billedLastMonth,
+                'trend_pct' => $invoiceTrend,
+                'outstanding' => $outstanding,
+                'overdue' => $overdueCount,
             ],
             'payments' => [
-                'collected_this_month' => round($collectedThisMonth, 2),
-                'collected_last_month' => round($collectedLastMonth, 2),
-                'trend_pct' => $this->pct($collectedThisMonth, $collectedLastMonth),
+                'collected_this_month' => $collectedThisMonth,
+                'collected_last_month' => $collectedLastMonth,
+                'trend_pct' => $paymentTrend,
             ],
             'users' => [
-                'total' => $usersTotal,
-                'new_this_month' => $usersNewThisMonth,
+                'total' => User::count(),
+                'new_this_month' => User::query()
+                    ->whereYear('created_at', $now->year)
+                    ->whereMonth('created_at', $now->month)
+                    ->count(),
             ],
         ];
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Charts
+    |--------------------------------------------------------------------------
+    */
+
     /**
-     * Daily billed vs. collected over the trend window.
-     *
-     * @return list<array{label: string, billed: float, collected: float}>
+     * @return array<int, array{label: string, billed: float, collected: float}>
      */
-    private function revenueTrend(): array
+    private function revenueTrend(DashboardFilters $filters): array
     {
-        $from = now()->subDays(self::TREND_DAYS - 1)->startOfDay();
-        $paidCol = $this->paymentDateColumn();
+        $isMonthly = in_array($filters->period, ['12m', 'ytd'], true);
 
-        $billed = Invoice::query()
-            ->where('status', '!=', 'cancelled')
-            ->where('invoice_date', '>=', $from)
-            ->selectRaw('DATE(invoice_date) as d, SUM(total) as total')
-            ->groupBy('d')
-            ->pluck('total', 'd');
+        $paymentGroup = $isMonthly
+            ? "DATE_FORMAT(payment_date, '%Y-%m')"
+            : 'DATE(payment_date)';
 
-        $collected = Payment::query()
-            ->where($paidCol, '>=', $from)
-            ->selectRaw("DATE({$paidCol}) as d, SUM(amount) as total")
-            ->groupBy('d')
-            ->pluck('total', 'd');
+        $invoiceGroup = $isMonthly
+            ? "DATE_FORMAT(invoice_date, '%Y-%m')"
+            : 'DATE(invoice_date)';
 
-        return collect(range(0, self::TREND_DAYS - 1))
-            ->map(function (int $i) use ($from, $billed, $collected): array {
-                /** @var Carbon $day */
-                $day = $from->copy()->addDays($i);
-                $key = $day->toDateString();
+        $payments = Payment::query()
+            ->selectRaw("{$paymentGroup} as bucket, SUM(amount) as total")
+            ->where('payments.status', 'completed')
+            ->whereBetween('payment_date', [
+                $filters->from->toDateString(),
+                $filters->to->toDateString(),
+            ])
+            ->when($filters->tenantId, fn(Builder $q) => $q->whereHas(
+                'invoice',
+                fn(Builder $qq) => $qq->where('tenant_id', $filters->tenantId)
+            ))
+            ->groupBy('bucket')
+            ->orderBy('bucket')
+            ->pluck('total', 'bucket');
 
-                return [
-                    'label' => $day->format('M j'),
-                    'billed' => round((float) ($billed[$key] ?? 0), 2),
-                    'collected' => round((float) ($collected[$key] ?? 0), 2),
-                ];
-            })
-            ->all();
+        $invoices = Invoice::query()
+            ->selectRaw("{$invoiceGroup} as bucket, SUM(total) as total")
+            ->whereBetween('invoice_date', [
+                $filters->from->toDateString(),
+                $filters->to->toDateString(),
+            ])
+            ->when($filters->tenantId, fn(Builder $q) => $q->where('tenant_id', $filters->tenantId))
+            ->groupBy('bucket')
+            ->orderBy('bucket')
+            ->pluck('total', 'bucket');
+
+        $buckets = $isMonthly
+            ? $this->monthBuckets($filters->from, $filters->to)
+            : $this->dayBuckets($filters->from, $filters->to);
+
+        $rows = [];
+
+        foreach ($buckets as $key => $label) {
+            $rows[] = [
+                'label' => $label,
+                'billed' => round((float) ($invoices[$key] ?? 0), 2),
+                'collected' => round((float) ($payments[$key] ?? 0), 2),
+            ];
+        }
+
+        return $rows;
     }
 
     /**
-     * @return list<array{label: string, tenants: int}>
+     * @return array<int, array{label: string, tenants: int}>
      */
-    private function tenantGrowth(): array
+    private function tenantGrowth(DashboardFilters $filters): array
     {
-        $start = now()->subMonthsNoOverflow(5)->startOfMonth();
-        $driver = DB::connection()->getDriverName();
-        $expr = $driver === 'sqlite'
-            ? "strftime('%Y-%m', created_at)"
-            : "DATE_FORMAT(created_at, '%Y-%m')";
+        $isMonthly = in_array($filters->period, ['12m', 'ytd'], true);
 
-        $rows = Tenant::query()
-            ->where('created_at', '>=', $start)
-            ->selectRaw("{$expr} as ym, COUNT(*) as total")
-            ->groupBy('ym')
-            ->get()
-            ->keyBy('ym');
+        $group = $isMonthly
+            ? "DATE_FORMAT(created_at, '%Y-%m')"
+            : 'DATE(created_at)';
 
-        return collect(range(0, 5))
-            ->map(function (int $i) use ($start, $rows): array {
-                /** @var Carbon $month */
-                $month = $start->copy()->addMonthsNoOverflow($i);
-                $row = $rows[$month->format('Y-m')] ?? null;
+        $created = Tenant::query()
+            ->selectRaw("{$group} as bucket, COUNT(*) as total")
+            ->whereBetween('created_at', [$filters->from, $filters->to])
+            ->groupBy('bucket')
+            ->orderBy('bucket')
+            ->pluck('total', 'bucket');
 
-                return [
-                    'label' => $month->format('M'),
-                    'tenants' => (int) (data_get($row, 'total') ?? 0),
-                ];
-            })
-            ->all();
+        $buckets = $isMonthly
+            ? $this->monthBuckets($filters->from, $filters->to)
+            : $this->dayBuckets($filters->from, $filters->to);
+
+        $rows = [];
+
+        foreach ($buckets as $key => $label) {
+            $rows[] = [
+                'label' => $label,
+                'tenants' => (int) ($created[$key] ?? 0),
+            ];
+        }
+
+        return $rows;
     }
 
     /**
-     * @return array<string, int>
+     * @return array{draft: int, issued: int, partially_paid: int, paid: int, cancelled: int}
      */
-    private function invoiceBreakdown(): array
+    private function invoiceBreakdown(DashboardFilters $filters): array
     {
-        $monthStart = now()->startOfMonth();
-
         $rows = Invoice::query()
-            ->where('created_at', '>=', $monthStart)
-            ->selectRaw('status, COUNT(*) as total')
+            ->whereBetween('invoice_date', [
+                $filters->from->toDateString(),
+                $filters->to->toDateString(),
+            ])
+            ->when($filters->tenantId, fn(Builder $q) => $q->where('tenant_id', $filters->tenantId))
+            ->select('status', DB::raw('COUNT(*) as count'))
             ->groupBy('status')
-            ->pluck('total', 'status')
-            ->map(fn($v): int => (int) $v)
-            ->all();
+            ->pluck('count', 'status');
 
         return [
-            'draft' => $rows['draft'] ?? 0,
-            'issued' => $rows['issued'] ?? 0,
-            'partially_paid' => $rows['partially_paid'] ?? 0,
-            'paid' => $rows['paid'] ?? 0,
-            'cancelled' => $rows['cancelled'] ?? 0,
+            'draft' => (int) ($rows['draft'] ?? 0),
+            'issued' => (int) ($rows['issued'] ?? 0),
+            'partially_paid' => (int) ($rows['partially_paid'] ?? 0),
+            'paid' => (int) ($rows['paid'] ?? 0),
+            'cancelled' => (int) ($rows['cancelled'] ?? 0),
         ];
     }
 
     /**
-     * Active tenants per module.
-     *
-     * @return list<array{name: string, code: string, tenants: int}>
+     * @return array<int, array{name: string, code: string, tenants: int}>
      */
-    private function moduleDistribution(): array
+    private function moduleDistribution(DashboardFilters $filters): array
     {
         return Module::query()
+            ->select('modules.id', 'modules.name', 'modules.code')
             ->withCount([
-                'tenants as tenants_count' => fn($q) => $q->where('tenant_module.status', 'active'),
+                'assignments as tenants_count' => function ($q): void {
+                    $q->whereIn('status', ['active', 'pending']);
+                }
             ])
             ->orderByDesc('tenants_count')
-            ->take(6)
-            ->get(['id', 'name', 'code'])
-            ->map(function ($m): array {
-                /** @var Module $m */
-                return [
-                    'name' => (string) $m->name,
-                    'code' => (string) $m->code,
-                    'tenants' => (int) $m->tenants_count,
-                ];
-            })
+            ->limit(10)
+            ->get()
+            ->map(fn($m) => [
+                'name' => $m->name,
+                'code' => $m->code,
+                'tenants' => (int) ($m->tenants_count ?? 0),
+            ])
             ->all();
     }
 
     /**
-     * Payment volume split by method for the current month.
-     *
-     * @return list<array{name: string, value: float}>
+     * @return array<int, array{name: string, value: float}>
      */
-    private function paymentMethods(): array
+    private function paymentMethods(DashboardFilters $filters): array
     {
-        $monthStart = now()->startOfMonth();
-        $paidCol = $this->paymentDateColumn();
-        $methodCol = $this->paymentMethodColumn();
-
         return Payment::query()
-            ->where($paidCol, '>=', $monthStart)
-            ->selectRaw("COALESCE({$methodCol}, 'other') as method, SUM(amount) as total")
-            ->groupBy('method')
+            ->join('payment_methods', 'payment_methods.id', '=', 'payments.payment_method_id')
+            ->where('payments.status', 'completed')
+            ->whereBetween('payments.payment_date', [
+                $filters->from->toDateString(),
+                $filters->to->toDateString(),
+            ])
+            ->when($filters->tenantId, fn(Builder $q) => $q->whereHas(
+                'invoice',
+                fn(Builder $qq) => $qq->where('tenant_id', $filters->tenantId)
+            ))
+            ->select(
+                'payment_methods.name',
+                DB::raw('SUM(payments.amount) as total')
+            )
+            ->groupBy('payment_methods.id', 'payment_methods.name')
             ->orderByDesc('total')
             ->get()
             ->map(fn($row) => [
-                'name' => (string) data_get($row, 'method'),
-                'value' => round((float) data_get($row, 'total'), 2),
+                'name' => (string) $row->name,
+                'value' => round((float) $row->total, 2),
             ])
             ->all();
     }
 
     /**
-     * Users grouped by primary role.
-     *
-     * @return list<array{role: string, count: int}>
+     * @return array<int, array{role: string, count: int}>
      */
     private function userRoles(): array
     {
-        return DB::table('model_has_roles')
+        return User::query()
+            ->join('model_has_roles', 'model_has_roles.model_id', '=', 'users.id')
             ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
             ->where('model_has_roles.model_type', User::class)
-            ->selectRaw('roles.name as role, COUNT(*) as count')
+            ->select('roles.name as role', DB::raw('COUNT(*) as count'))
             ->groupBy('roles.name')
             ->orderByDesc('count')
             ->get()
             ->map(fn($row) => [
-                'role' => (string) data_get($row, 'role'),
-                'count' => (int) data_get($row, 'count'),
+                'role' => (string) $row->role,
+                'count' => (int) $row->count,
             ])
             ->all();
     }
 
     /**
-     * @return list<array{id: string, name: string, revenue: float}>
+     * @return array<int, array{id: string, name: string, revenue: float}>
      */
-    private function topTenants(): array
+    private function topTenants(DashboardFilters $filters): array
     {
-        $monthStart = now()->startOfMonth();
-
-        return Invoice::query()
-            ->where('invoice_date', '>=', $monthStart)
-            ->where('status', '!=', 'cancelled')
-            ->selectRaw('tenant_id, SUM(total) as revenue')
-            ->groupBy('tenant_id')
+        return Tenant::query()
+            ->select('tenants.id', 'tenants.name')
+            ->withSum([
+                'payments as revenue' => function ($q) use ($filters): void {
+                    $q->where('payments.status', 'completed')
+                        ->whereBetween('payments.payment_date', [
+                            $filters->from->toDateString(),
+                            $filters->to->toDateString(),
+                        ]);
+                }
+            ], 'amount')
             ->orderByDesc('revenue')
-            ->take(5)
-            ->with('tenant:id,name')
+            ->limit(8)
             ->get()
-            ->map(function ($inv): array {
-                /** @var Invoice $inv */
-                return [
-                    'id' => (string) $inv->tenant_id,
-                    'name' => $inv->tenant?->name ?? '—',
-                    'revenue' => round((float) $inv->revenue, 2),
-                ];
-            })
+            ->map(fn($t) => [
+                'id' => (string) $t->id,
+                'name' => $t->name,
+                'revenue' => round((float) ($t->revenue ?? 0), 2),
+            ])
             ->all();
     }
 
-    /**
-     * @return list<array{type: string, title: string, description: string, amount: float|null, at: string|null}>
-     */
-    private function recentActivity(): array
-    {
-        $paidCol = $this->paymentDateColumn();
+    /*
+    |--------------------------------------------------------------------------
+    | Activity feed
+    |--------------------------------------------------------------------------
+    */
 
+    /**
+     * @return array<int, array{
+     *     type: string, title: string, description: string,
+     *     amount: float|null, at: string|null
+     * }>
+     */
+    private function recentActivity(DashboardFilters $filters): array
+    {
         $invoices = Invoice::query()
-            ->latest('created_at')
-            ->take(4)
-            ->get(['invoice_number', 'total', 'status', 'created_at'])
-            ->map(function ($inv): array {
-                /** @var Invoice $inv */
-                return [
-                    'type' => 'invoice',
-                    'title' => "Invoice {$inv->invoice_number}",
-                    'description' => ucfirst((string) $inv->status),
-                    'amount' => (float) $inv->total,
-                    'at' => $inv->created_at?->toIso8601String(),
-                ];
-            });
+            ->with('tenant:id,name')
+            ->whereBetween('invoice_date', [
+                $filters->from->toDateString(),
+                $filters->to->toDateString(),
+            ])
+            ->when($filters->tenantId, fn(Builder $q) => $q->where('tenant_id', $filters->tenantId))
+            ->latest('invoice_date')
+            ->limit(5)
+            ->get()
+            ->map(fn($i) => [
+                'type' => 'invoice',
+                'title' => "Invoice {$i->invoice_number}",
+                'description' => $i->tenant?->name
+                    ? "{$i->tenant->name} · {$i->status}"
+                    : (string) $i->status,
+                'amount' => (float) $i->total,
+                'at' => $i->invoice_date?->toIso8601String(),
+            ]);
 
         $payments = Payment::query()
-            ->latest($paidCol)
-            ->take(4)
-            ->get(['amount', $paidCol])
-            ->map(function ($p) use ($paidCol): array {
-                /** @var Payment $p */
-                return [
-                    'type' => 'payment',
-                    'title' => 'Payment received',
-                    'description' => 'Amount collected',
-                    'amount' => (float) $p->amount,
-                    'at' => $p->{$paidCol}?->toIso8601String(),
-                ];
-            });
+            ->with(['invoice.tenant:id,name'])
+            ->where('payments.status', 'completed')
+            ->whereBetween('payments.payment_date', [
+                $filters->from->toDateString(),
+                $filters->to->toDateString(),
+            ])
+            ->when($filters->tenantId, fn(Builder $q) => $q->whereHas(
+                'invoice',
+                fn(Builder $qq) => $qq->where('tenant_id', $filters->tenantId)
+            ))
+            ->latest('payment_date')
+            ->limit(5)
+            ->get()
+            ->map(fn($p) => [
+                'type' => 'payment',
+                'title' => "Payment {$p->reference}",
+                'description' => $p->invoice?->tenant?->name
+                    ? "{$p->invoice->tenant->name} · {$p->status}"
+                    : (string) $p->status,
+                'amount' => (float) $p->amount,
+                'at' => $p->payment_date?->toIso8601String(),
+            ]);
 
         $tenants = Tenant::query()
+            ->whereBetween('created_at', [$filters->from, $filters->to])
             ->latest('created_at')
-            ->take(4)
-            ->get(['name', 'created_at'])
-            ->map(function ($t): array {
-                /** @var Tenant $t */
-                return [
-                    'type' => 'tenant',
-                    'title' => "New tenant: {$t->name}",
-                    'description' => 'Onboarded',
-                    'amount' => null,
-                    'at' => $t->created_at?->toIso8601String(),
-                ];
-            });
+            ->limit(5)
+            ->get()
+            ->map(fn($t) => [
+                'type' => 'tenant',
+                'title' => "New tenant: {$t->name}",
+                'description' => (string) $t->institution_type,
+                'amount' => null,
+                'at' => $t->created_at?->toIso8601String(),
+            ]);
 
-        return $invoices
+        /** @var Collection<int, array<string, mixed>> $combined */
+        $combined = collect()
+            ->concat($invoices)
             ->concat($payments)
             ->concat($tenants)
-            ->sortByDesc('at')
-            ->take(10)
-            ->values()
-            ->all();
+            ->sortByDesc(fn(array $row) => $row['at'] ?? '')
+            ->values();
+
+        return $combined->take(15)->all();
     }
 
-    /* -----------------------------------------------------------------
-     | Schema helpers (payments column resolution)
-     |-----------------------------------------------------------------*/
+    /*
+    |--------------------------------------------------------------------------
+    | Helpers
+    |--------------------------------------------------------------------------
+    */
 
-    private function paymentDateColumn(): string
+    /**
+     * @return array<string, string>
+     */
+    private function monthBuckets(Carbon $from, Carbon $to): array
     {
-        $cols = $this->paymentColumns();
-        foreach (['paid_at', 'payment_date', 'paid_on', 'date', 'created_at'] as $c) {
-            if (in_array($c, $cols, true)) {
-                return $c;
-            }
-        }
-        return 'created_at';
-    }
+        $buckets = [];
+        $cursor = $from->copy()->startOfMonth();
 
-    private function paymentMethodColumn(): string
-    {
-        $cols = $this->paymentColumns();
-        foreach (['method', 'payment_method', 'channel', 'provider'] as $c) {
-            if (in_array($c, $cols, true)) {
-                return $c;
-            }
+        while ($cursor->lte($to)) {
+            $buckets[$cursor->format('Y-m')] = $cursor->format('M Y');
+            $cursor->addMonth();
         }
-        return 'id';
+
+        return $buckets;
     }
 
     /**
-     * @return list<string>
+     * @return array<string, string>
      */
-    private function paymentColumns(): array
+    private function dayBuckets(Carbon $from, Carbon $to): array
     {
-        return $this->paymentColumns ??= Schema::getColumnListing('payments');
-    }
+        $buckets = [];
+        $cursor = $from->copy()->startOfDay();
 
-    private function pct(float|int $current, float|int $previous): float
-    {
-        if ($previous <= 0) {
-            return $current > 0 ? 100.0 : 0.0;
+        while ($cursor->lte($to)) {
+            $buckets[$cursor->format('Y-m-d')] = $cursor->format('M j');
+            $cursor->addDay();
         }
-        return round((($current - $previous) / $previous) * 100, 1);
+
+        return $buckets;
     }
 }

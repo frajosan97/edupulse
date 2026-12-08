@@ -1,88 +1,37 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Database\Seeders;
 
-use App\Models\Constituency;
-use App\Models\County;
-use App\Models\Location;
-use App\Models\Ward;
+use App\Imports\KenyaAdministrativeUnitsImport;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use Maatwebsite\Excel\Excel as ExcelType;
+use Maatwebsite\Excel\Facades\Excel;
+use Throwable;
 
 class KenyaAdministrativeUnitsSeeder extends Seeder
 {
-    public function run()
+    public function run(): void
     {
         $path = database_path('seeders/data/csv-Kenya-Counties-Constituencies-Wards.csv');
-        $file = fopen($path, 'r');
 
-        // Skip the header row
-        fgetcsv($file);
-
-        while (($data = fgetcsv($file)) !== false) {
-            list(
-                $countyCode,
-                $countyName,
-                $constituencyCode,
-                $constituencyName,
-                $wardCode,
-                $wardName
-            ) = $data;
-
-            // Insert or retrieve the county
-            County::updateOrInsert(
-                ['code' => $countyCode],
-                [
-                    'name' => $countyName,
-                    'updated_at' => now(),
-                    'created_at' => now()
-                ]
-            );
-
-            // Retrieve the county ID
-            $countyId = County::where('code', $countyCode)->value('id');
-
-            // Insert or retrieve the constituency
-            Constituency::updateOrInsert(
-                ['code' => $constituencyCode],
-                [
-                    'name' => $constituencyName,
-                    'county_id' => $countyId,
-                    'updated_at' => now(),
-                    'created_at' => now()
-                ]
-            );
-
-            // Retrieve the constituency ID
-            $constituencyId = Constituency::where('code', $constituencyCode)->value('id');
-
-            // Insert or retrieve the ward
-            Ward::updateOrInsert(
-                ['code' => $wardCode],
-                [
-                    'name' => $wardName,
-                    'constituency_id' => $constituencyId,
-                    'updated_at' => now(),
-                    'created_at' => now()
-                ]
-            );
+        if (!file_exists($path)) {
+            $this->command->error("File not found: {$path}");
+            return;
         }
 
-        fclose($file);
-
-        $wardId = 350;
-
-        // Check if the ward exists
-        if (Ward::where('id', $wardId)->exists()) {
-            // Insert or retrieve the Kavisuni location
-            Location::updateOrInsert(
-                ['code' => 1],
-                [
-                    'name' => 'Kavisuni',
-                    'ward_id' => $wardId
-                ]
-            );
+        try {
+            DB::transaction(function () use ($path) {
+                Excel::import(
+                    new KenyaAdministrativeUnitsImport,
+                    $path,
+                    null,
+                    ExcelType::CSV
+                );
+            });
+        } catch (Throwable $e) {
+            $this->command->error('Import failed: ' . $e->getMessage());
+            report($e);
         }
     }
 }

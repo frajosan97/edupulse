@@ -1,6 +1,12 @@
-// resources/js/pages/invoices/index.tsx
 import { Head, Link, router, usePage } from "@inertiajs/react";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useState,
+    type ComponentType,
+} from "react";
+
 import {
     AlertCircle,
     CalendarDays,
@@ -15,13 +21,21 @@ import {
     Trash2,
     Wallet,
 } from "lucide-react";
+
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
-import type { Column, DataTableFilters } from "@/types/data-table";
+import type {
+    DataTableColumn,
+    DataTableFilters,
+    RouteAction,
+} from "@/types/data-table";
+
 import { PageHeader } from "@/components/page-header";
 import { StatsCards, type StatCardData } from "@/components/stats-cards";
+
 import { Button } from "@/components/ui/button";
+
 import {
     AlertDialog,
     AlertDialogAction,
@@ -32,9 +46,9 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
 
-// Wayfinder-generated route helpers
+import { cn, formatCurrency, todayISO } from "@/lib/utils";
+
 import {
     index as invoicesIndex,
     create as invoicesCreate,
@@ -43,37 +57,31 @@ import {
     destroy as invoicesDestroy,
 } from "@/routes/invoices";
 
-import type { Invoice, InvoiceStatus, PaginatedData } from "@/types";
+import type { Invoice, InvoicePaymentStatus } from "@/types/invoice";
+import type { InvoiceStatus } from "@/types/enums";
+import type { PaginatedData } from "@/types";
 
-/* ------------------------------------------------------------------ */
-/* Formatting                                                          */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
 
-const currency = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "KES",
-    maximumFractionDigits: 2,
-});
+type InvoiceDisplayStatus = InvoiceStatus | "overdue";
 
-/* ------------------------------------------------------------------ */
-/* Types                                                               */
-/* ------------------------------------------------------------------ */
-
-/**
- * ✅ Nullable fields removed — the base `DataTableFilters` index signature
- * only allows `string | number | boolean | undefined`, so `null` is not
- * permitted on extending interfaces. Optional fields (`?:`) already map
- * to `X | undefined`, which satisfies the index signature.
- */
 interface InvoiceFiltersFull extends DataTableFilters {
     status: "" | InvoiceStatus;
-    tenant_id?: number | string;
-    date_from?: string;
-    date_to?: string;
+    tenant_id: number | string | "";
+    date_from: string;
+    date_to: string;
     overdue: boolean;
 }
 
-interface InvoiceStats {
+interface StatusConfig {
+    label: string;
+    className: string;
+    icon: ComponentType<{ className?: string }>;
+}
+
+interface InvoiceStatistics {
     total_outstanding: number;
     total_paid: number;
     overdue_count: number;
@@ -82,49 +90,264 @@ interface InvoiceStats {
 
 interface Props {
     invoices: PaginatedData<Invoice>;
-    filters: InvoiceFiltersFull;
-    stats: InvoiceStats;
+    filters?: Partial<InvoiceFiltersFull>;
 }
 
-/* ------------------------------------------------------------------ */
-/* Status config                                                       */
-/* ------------------------------------------------------------------ */
+type QueryParams = Record<string, string | number | boolean>;
 
-interface StatusConfig {
-    label: string;
-    className: string;
-    icon: ComponentType<{ className?: string }>;
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
+const INVOICE_STATUSES: InvoiceStatus[] = [
+    "draft",
+    "issued",
+    "partially_paid",
+    "paid",
+    "cancelled",
+];
+
+const DEFAULT_FILTERS: InvoiceFiltersFull = {
+    search: "",
+    status: "",
+    tenant_id: "",
+    date_from: "",
+    date_to: "",
+    overdue: false,
+    sort: "",
+    dir: "desc",
+    per_page: 10,
+};
+
+/* -------------------------------------------------------------------------- */
+/* Filter helpers                                                             */
+/* -------------------------------------------------------------------------- */
+
+function resolveFilters(
+    filters?: Partial<InvoiceFiltersFull>,
+): InvoiceFiltersFull {
+    const status = filters?.status ?? "";
+
+    return {
+        search: filters?.search ?? "",
+        status: INVOICE_STATUSES.includes(status as InvoiceStatus)
+            ? (status as InvoiceStatus)
+            : "",
+
+        tenant_id: filters?.tenant_id ?? "",
+        date_from: filters?.date_from ?? "",
+        date_to: filters?.date_to ?? "",
+
+        overdue: Boolean(filters?.overdue),
+
+        sort: filters?.sort ?? "",
+
+        dir:
+            filters?.dir === "asc" || filters?.dir === "desc"
+                ? filters.dir
+                : DEFAULT_FILTERS.dir,
+
+        per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
+    };
 }
 
-const STATUS_STYLES: Record<InvoiceStatus, StatusConfig> = {
+function buildInvoiceQuery(
+    filters: InvoiceFiltersFull,
+    overdue = filters.overdue,
+): QueryParams {
+    const params: QueryParams = {
+        per_page: filters.per_page ?? 10,
+        dir: filters.dir,
+        overdue,
+    };
+
+    if (filters.search) {
+        params.search = filters.search;
+    }
+
+    if (filters.status) {
+        params.status = filters.status;
+    }
+
+    if (filters.tenant_id !== "") {
+        params.tenant_id = filters.tenant_id;
+    }
+
+    if (filters.date_from) {
+        params.date_from = filters.date_from;
+    }
+
+    if (filters.date_to) {
+        params.date_to = filters.date_to;
+    }
+
+    if (filters.sort) {
+        params.sort = filters.sort;
+    }
+
+    return params;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Financial helpers                                                          */
+/* -------------------------------------------------------------------------- */
+
+function getInvoiceTotal(invoice: Invoice): number {
+    return Math.max(0, Number(invoice.total ?? 0));
+}
+
+function getInvoicePaid(invoice: Invoice): number {
+    if (invoice.amount_paid != null) {
+        return Math.max(0, Number(invoice.amount_paid));
+    }
+
+    return Math.max(
+        0,
+        (invoice.payments ?? [])
+            .filter((payment) => payment.status === "completed")
+            .reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0),
+    );
+}
+
+function getInvoiceBalance(invoice: Invoice): number {
+    if (invoice.amount_due != null) {
+        return Math.max(0, Number(invoice.amount_due));
+    }
+
+    return Math.max(0, getInvoiceTotal(invoice) - getInvoicePaid(invoice));
+}
+
+function getInvoicePaymentStatus(invoice: Invoice): InvoicePaymentStatus {
+    const total = getInvoiceTotal(invoice);
+    const paid = getInvoicePaid(invoice);
+    const balance = getInvoiceBalance(invoice);
+
+    if (total > 0 && balance <= 0) {
+        return "paid";
+    }
+
+    if (paid > 0) {
+        return "partially_paid";
+    }
+
+    return "unpaid";
+}
+
+/* -------------------------------------------------------------------------- */
+/* Outstanding and overdue                                                    */
+/* -------------------------------------------------------------------------- */
+
+function isInvoiceOutstanding(invoice: Invoice): boolean {
+    return (
+        invoice.status !== "draft" &&
+        invoice.status !== "cancelled" &&
+        getInvoiceBalance(invoice) > 0
+    );
+}
+
+function isInvoiceOverdue(invoice: Invoice): boolean {
+    if (!isInvoiceOutstanding(invoice) || !invoice.due_date) {
+        return false;
+    }
+
+    return invoice.due_date.slice(0, 10) < todayISO();
+}
+
+/* -------------------------------------------------------------------------- */
+/* Invoice display status                                                     */
+/* -------------------------------------------------------------------------- */
+
+function getInvoiceDisplayStatus(invoice: Invoice): InvoiceDisplayStatus {
+    if (invoice.status === "draft" || invoice.status === "cancelled") {
+        return invoice.status;
+    }
+
+    if (isInvoiceOverdue(invoice)) {
+        return "overdue";
+    }
+
+    if (invoice.status === "paid") {
+        return "paid";
+    }
+
+    if (invoice.status === "partially_paid") {
+        return "partially_paid";
+    }
+
+    const paymentStatus = getInvoicePaymentStatus(invoice);
+
+    if (paymentStatus === "paid") {
+        return "paid";
+    }
+
+    if (paymentStatus === "partially_paid") {
+        return "partially_paid";
+    }
+
+    return "issued";
+}
+
+/* -------------------------------------------------------------------------- */
+/* Date formatting                                                            */
+/* -------------------------------------------------------------------------- */
+
+function formatInvoiceDate(date: string | null | undefined): string {
+    if (!date) {
+        return "—";
+    }
+
+    const datePart = date.slice(0, 10);
+    const parsed = new Date(`${datePart}T00:00:00`);
+
+    if (Number.isNaN(parsed.getTime())) {
+        return "—";
+    }
+
+    return new Intl.DateTimeFormat("en-KE", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+    }).format(parsed);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Status styles                                                              */
+/* -------------------------------------------------------------------------- */
+
+const STATUS_STYLES: Record<InvoiceDisplayStatus, StatusConfig> = {
     draft: {
         label: "Draft",
         className: "bg-muted text-muted-foreground",
         icon: FileText,
     },
+
     issued: {
         label: "Issued",
         className:
             "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
         icon: Clock,
     },
+
     partially_paid: {
         label: "Partially Paid",
         className:
             "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
         icon: Wallet,
     },
+
     paid: {
         label: "Paid",
         className:
             "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
         icon: CheckCircle2,
     },
+
     overdue: {
         label: "Overdue",
         className: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
         icon: AlertCircle,
     },
+
     cancelled: {
         label: "Cancelled",
         className: "bg-muted text-muted-foreground line-through",
@@ -132,14 +355,18 @@ const STATUS_STYLES: Record<InvoiceStatus, StatusConfig> = {
     },
 };
 
-function StatusBadge({ status }: { status: InvoiceStatus }) {
-    const config = STATUS_STYLES[status] ?? STATUS_STYLES.draft;
+/* -------------------------------------------------------------------------- */
+/* Status badge                                                               */
+/* -------------------------------------------------------------------------- */
+
+function StatusBadge({ status }: { status: InvoiceDisplayStatus }) {
+    const config = STATUS_STYLES[status];
     const Icon = config.icon;
 
     return (
         <span
             className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium",
                 config.className,
             )}
         >
@@ -149,189 +376,321 @@ function StatusBadge({ status }: { status: InvoiceStatus }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/* Page                                                                */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
 
-export default function InvoiceIndex({ invoices, filters, stats }: Props) {
+export default function InvoiceIndex({ invoices, filters }: Props) {
     const { flash } = usePage<{
-        flash?: { success?: string; error?: string };
+        flash?: {
+            success?: string | null;
+            error?: string | null;
+        } | null;
     }>().props;
+
+    const resolvedFilters = useMemo(() => resolveFilters(filters), [filters]);
 
     const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
     const [deleting, setDeleting] = useState(false);
 
+    const records = invoices?.data ?? [];
+
+    /* ---------------------------------------------------------------------- */
+    /* Notifications                                                          */
+    /* ---------------------------------------------------------------------- */
+
     useEffect(() => {
-        if (flash?.success) toast.success(flash.success);
-        if (flash?.error) toast.error(flash.error);
+        if (flash?.success) {
+            toast.success(flash.success);
+        }
+
+        if (flash?.error) {
+            toast.error(flash.error);
+        }
     }, [flash?.success, flash?.error]);
 
-    const confirmDelete = () => {
-        if (!deleteTarget || deleting) return;
+    /* ---------------------------------------------------------------------- */
+    /* Statistics                                                             */
+    /* ---------------------------------------------------------------------- */
 
-        const target = deleteTarget;
-        setDeleting(true);
+    const resolvedStats = useMemo<InvoiceStatistics>(() => {
+        return records.reduce<InvoiceStatistics>(
+            (totals, invoice) => {
+                const excluded =
+                    invoice.status === "draft" ||
+                    invoice.status === "cancelled";
 
-        router.delete(invoicesDestroy(target.id).url, {
-            preserveScroll: true,
-            onSuccess: () => setDeleteTarget(null),
-            onError: () => toast.error("Failed to delete invoice."),
-            onFinish: () => setDeleting(false),
-        });
-    };
+                return {
+                    total_outstanding:
+                        totals.total_outstanding +
+                        (isInvoiceOutstanding(invoice)
+                            ? getInvoiceBalance(invoice)
+                            : 0),
 
-    const toggleOverdue = () => {
-        const params: Record<string, string | number | boolean> = {
-            overdue: !filters.overdue,
-        };
-        if (filters.search) params.search = filters.search;
-        if (filters.status) params.status = filters.status;
-        if (filters.tenant_id != null) params.tenant_id = filters.tenant_id;
-        if (filters.date_from) params.date_from = filters.date_from;
-        if (filters.date_to) params.date_to = filters.date_to;
-        if (filters.sort) params.sort = filters.sort;
-        if (filters.dir) params.dir = filters.dir;
+                    total_paid:
+                        totals.total_paid +
+                        (!excluded ? getInvoicePaid(invoice) : 0),
 
-        router.get(invoicesIndex().url, params, {
-            preserveScroll: true,
-            preserveState: true,
-            replace: true,
-        });
-    };
+                    overdue_count:
+                        totals.overdue_count +
+                        (isInvoiceOverdue(invoice) ? 1 : 0),
 
-    /* ------------------------------------------------------------------ */
-    /*                             Stat Cards                             */
-    /* ------------------------------------------------------------------ */
+                    draft_count:
+                        totals.draft_count +
+                        (invoice.status === "draft" ? 1 : 0),
+                };
+            },
+            {
+                total_outstanding: 0,
+                total_paid: 0,
+                overdue_count: 0,
+                draft_count: 0,
+            },
+        );
+    }, [records]);
 
     const statCards: StatCardData[] = useMemo(
         () => [
             {
                 id: "outstanding",
-                label: "Outstanding",
-                value: currency.format(stats.total_outstanding),
+                label: "Outstanding (Page)",
+                value: formatCurrency(resolvedStats.total_outstanding, "KES"),
                 icon: Clock,
                 tone: "warning",
                 accent: true,
             },
+
             {
                 id: "collected",
-                label: "Collected",
-                value: currency.format(stats.total_paid),
+                label: "Collected (Page)",
+                value: formatCurrency(resolvedStats.total_paid, "KES"),
                 icon: CheckCircle2,
                 tone: "success",
             },
+
             {
                 id: "overdue",
-                label: "Overdue",
-                value: String(stats.overdue_count),
+                label: "Overdue (Page)",
+                value: String(resolvedStats.overdue_count),
                 icon: AlertCircle,
                 tone: "danger",
             },
+
             {
                 id: "drafts",
-                label: "Drafts",
-                value: String(stats.draft_count),
+                label: "Drafts (Page)",
+                value: String(resolvedStats.draft_count),
                 icon: FileText,
             },
         ],
-        [
-            stats.total_outstanding,
-            stats.total_paid,
-            stats.overdue_count,
-            stats.draft_count,
-        ],
+        [resolvedStats],
     );
 
-    const columns: Column<Invoice>[] = useMemo(
+    /* ---------------------------------------------------------------------- */
+    /* Routes                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const routeAction: RouteAction = useMemo(
+        () => ({
+            url: (params) =>
+                invoicesIndex({
+                    query: (params ?? {}) as QueryParams,
+                }).url,
+        }),
+        [],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Delete                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const confirmDelete = useCallback(() => {
+        if (!deleteTarget || deleting) {
+            return;
+        }
+
+        setDeleting(true);
+
+        router.delete(invoicesDestroy(deleteTarget.id).url, {
+            preserveScroll: true,
+
+            onSuccess: () => {
+                setDeleteTarget(null);
+                toast.success("Invoice deleted successfully.");
+            },
+
+            onError: () => {
+                toast.error("Failed to delete invoice.");
+            },
+
+            onFinish: () => {
+                setDeleting(false);
+            },
+        });
+    }, [deleteTarget, deleting]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Overdue filter                                                         */
+    /* ---------------------------------------------------------------------- */
+
+    const toggleOverdue = useCallback(() => {
+        const params = buildInvoiceQuery(
+            resolvedFilters,
+            !resolvedFilters.overdue,
+        );
+
+        router.get(invoicesIndex({ query: params }).url, undefined, {
+            preserveScroll: true,
+            preserveState: true,
+            replace: true,
+        });
+    }, [resolvedFilters]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Active filters                                                         */
+    /* ---------------------------------------------------------------------- */
+
+    const hasActiveFilters = Boolean(
+        resolvedFilters.search ||
+        resolvedFilters.status ||
+        resolvedFilters.overdue ||
+        resolvedFilters.tenant_id !== "" ||
+        resolvedFilters.date_from ||
+        resolvedFilters.date_to,
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Table columns                                                          */
+    /* ---------------------------------------------------------------------- */
+
+    const columns: DataTableColumn<Invoice>[] = useMemo(
         () => [
             {
                 key: "invoice_number",
                 label: "Invoice",
                 sortable: true,
                 icon: Receipt,
-                headerClassName: "w-[22%]",
-                cell: (inv) => (
-                    <div className="min-w-0">
+                headerClassName: "w-[20%]",
+
+                cell: (invoice) => (
+                    <div className="min-w-0 space-y-1">
                         <Link
-                            href={invoicesShow(inv.id).url}
-                            className="truncate font-medium text-foreground hover:underline"
+                            href={invoicesShow(invoice.id).url}
+                            className="truncate font-semibold text-foreground hover:underline"
                         >
-                            {inv.invoice_number}
+                            {invoice.invoice_number}
                         </Link>
-                        {inv.description && (
-                            <div className="max-w-xs truncate text-xs text-muted-foreground">
-                                {inv.description}
-                            </div>
-                        )}
+
+                        <div className="text-xs text-muted-foreground">
+                            {invoice.currency || "KES"}
+                        </div>
                     </div>
                 ),
             },
+
             {
                 key: "tenant",
                 label: "Tenant",
                 icon: FileText,
-                headerClassName: "hidden w-[18%] md:table-cell",
+                headerClassName: "hidden w-[20%] md:table-cell",
                 className: "hidden md:table-cell",
-                cell: (inv) => (
-                    <div className="min-w-0">
+
+                cell: (invoice) => (
+                    <div className="min-w-0 space-y-1">
                         <div className="truncate font-medium text-foreground">
-                            {inv.tenant?.name ?? "—"}
+                            {invoice.tenant?.name ?? "—"}
                         </div>
+
                         <div className="truncate text-xs text-muted-foreground">
-                            Due {inv.formatted_due_date ?? "—"}
+                            {invoice.tenant?.email ?? "—"}
                         </div>
                     </div>
                 ),
             },
+
             {
                 key: "invoice_date",
                 label: "Invoice Date",
                 sortable: true,
                 icon: CalendarDays,
-                headerClassName: "hidden w-[14%] sm:table-cell",
+                headerClassName: "hidden w-[15%] sm:table-cell",
                 className: "hidden sm:table-cell",
-                cell: (inv) => (
-                    <div>
+
+                cell: (invoice) => (
+                    <div className="space-y-1">
                         <div className="text-sm text-foreground">
-                            {inv.formatted_invoice_date ?? "—"}
+                            {formatInvoiceDate(invoice.invoice_date)}
                         </div>
-                        {inv.formatted_period && (
-                            <div className="text-xs text-muted-foreground">
-                                {inv.formatted_period}
-                            </div>
-                        )}
+
+                        <div className="text-xs text-muted-foreground">
+                            Due: {formatInvoiceDate(invoice.due_date)}
+                        </div>
                     </div>
                 ),
             },
+
             {
                 key: "total",
-                label: "Amount",
+                label: "Invoice Amount",
                 sortable: true,
                 icon: Wallet,
-                headerClassName: "w-[16%]",
-                cell: (inv) => (
-                    <div>
-                        <div className="font-medium text-foreground">
-                            {currency.format(inv.total)}
+                headerClassName: "w-[27%]",
+
+                cell: (invoice) => {
+                    const total = getInvoiceTotal(invoice);
+                    const paid = getInvoicePaid(invoice);
+                    const balance = getInvoiceBalance(invoice);
+
+                    return (
+                        <div className="min-w-0 space-y-1.5">
+                            <div className="font-semibold tabular-nums text-foreground">
+                                {formatCurrency(total, invoice.currency)}
+                            </div>
+
+                            <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs">
+                                <span className="text-emerald-600 dark:text-emerald-400">
+                                    Paid:{" "}
+                                    {formatCurrency(paid, invoice.currency)}
+                                </span>
+
+                                <span className="text-muted-foreground">
+                                    Balance:
+                                </span>
+
+                                <span
+                                    className={cn(
+                                        "font-medium tabular-nums",
+                                        balance > 0
+                                            ? "text-amber-600 dark:text-amber-400"
+                                            : "text-emerald-600 dark:text-emerald-400",
+                                    )}
+                                >
+                                    {formatCurrency(balance, invoice.currency)}
+                                </span>
+                            </div>
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                            Paid {currency.format(inv.amount_paid)} · Due{" "}
-                            {currency.format(inv.amount_due)}
-                        </div>
-                    </div>
-                ),
+                    );
+                },
             },
+
             {
                 key: "status",
                 label: "Status",
                 sortable: true,
                 icon: CheckCircle2,
-                headerClassName: "w-[14%]",
-                cell: (inv) => <StatusBadge status={inv.status} />,
+                headerClassName: "w-[15%]",
+
+                cell: (invoice) => (
+                    <StatusBadge status={getInvoiceDisplayStatus(invoice)} />
+                ),
             },
         ],
         [],
     );
+
+    /* ---------------------------------------------------------------------- */
+    /* Render                                                                 */
+    /* ---------------------------------------------------------------------- */
 
     return (
         <>
@@ -365,15 +724,15 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
 
                 <DataTable<Invoice, InvoiceFiltersFull>
                     paginator={invoices}
-                    filters={filters}
+                    filters={resolvedFilters}
                     columns={columns}
-                    routeAction={invoicesIndex}
-                    rowKey={(inv) => inv.id}
-                    searchPlaceholder="Search by invoice number, tenant, or description…"
+                    routeAction={routeAction}
+                    rowKey={(invoice) => invoice.id}
+                    searchPlaceholder="Search by invoice number or tenant…"
                     emptyIcon={Receipt}
                     emptyTitle="No invoices found"
                     emptyDescription={
-                        filters.search || filters.status || filters.overdue
+                        hasActiveFilters
                             ? "Try adjusting your filters."
                             : "Get started by creating your first invoice."
                     }
@@ -387,16 +746,19 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                     }
                     toolbar={
                         <Button
-                            variant={filters.overdue ? "default" : "outline"}
+                            variant={
+                                resolvedFilters.overdue ? "default" : "outline"
+                            }
                             size="sm"
                             onClick={toggleOverdue}
                             className="h-9"
+                            aria-pressed={resolvedFilters.overdue}
                         >
                             <AlertCircle className="mr-1.5 h-3.5 w-3.5" />
                             Overdue
                         </Button>
                     }
-                    actions={(inv) => (
+                    actions={(invoice) => (
                         <>
                             <Button
                                 asChild
@@ -405,12 +767,13 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={invoicesShow(inv.id).url}
-                                    aria-label={`View ${inv.invoice_number}`}
+                                    href={invoicesShow(invoice.id).url}
+                                    aria-label={`View ${invoice.invoice_number}`}
                                 >
                                     <Eye className="h-4 w-4" />
                                 </Link>
                             </Button>
+
                             <Button
                                 asChild
                                 variant="ghost"
@@ -418,19 +781,27 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
                                 className="h-8 w-8"
                             >
                                 <Link
-                                    href={invoicesEdit(inv.id).url}
-                                    aria-label={`Edit ${inv.invoice_number}`}
+                                    href={invoicesEdit(invoice.id).url}
+                                    aria-label={`Edit ${invoice.invoice_number}`}
                                 >
                                     <Pencil className="h-4 w-4" />
                                 </Link>
                             </Button>
+
                             <Button
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => setDeleteTarget(inv)}
-                                disabled={deleting}
-                                aria-label={`Delete ${inv.invoice_number}`}
+                                onClick={() => setDeleteTarget(invoice)}
+                                disabled={
+                                    deleting || invoice.status !== "draft"
+                                }
+                                aria-label={`Delete ${invoice.invoice_number}`}
+                                title={
+                                    invoice.status !== "draft"
+                                        ? "Only draft invoices can be deleted"
+                                        : "Delete invoice"
+                                }
                             >
                                 <Trash2 className="h-4 w-4" />
                             </Button>
@@ -442,26 +813,30 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
             <AlertDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => {
-                    if (!open && !deleting) setDeleteTarget(null);
+                    if (!open && !deleting) {
+                        setDeleteTarget(null);
+                    }
                 }}
             >
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>Delete invoice?</AlertDialogTitle>
+
                         <AlertDialogDescription>
                             This will remove{" "}
-                            <strong>{deleteTarget?.invoice_number}</strong> and
-                            its line items. Payments already recorded against
-                            this invoice will remain in the ledger.
+                            <strong>{deleteTarget?.invoice_number}</strong>.
+                            Only draft invoices can be deleted.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
+
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleting}>
                             Cancel
                         </AlertDialogCancel>
+
                         <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
+                            onClick={(event) => {
+                                event.preventDefault();
                                 confirmDelete();
                             }}
                             disabled={deleting}
@@ -483,6 +858,15 @@ export default function InvoiceIndex({ invoices, filters, stats }: Props) {
     );
 }
 
+/* -------------------------------------------------------------------------- */
+/* Layout                                                                     */
+/* -------------------------------------------------------------------------- */
+
 InvoiceIndex.layout = {
-    breadcrumbs: [{ title: "Invoices", href: "/invoices" }],
+    breadcrumbs: [
+        {
+            title: "Invoices",
+            href: "/invoices",
+        },
+    ],
 };

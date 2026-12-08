@@ -1,9 +1,22 @@
 // resources/js/components/invoices/invoice-form.tsx
 import { Head, Link, useForm } from "@inertiajs/react";
-import React, { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
-import { AlertCircle, CreditCard, Loader2, Save, X } from "lucide-react";
+import {
+    CalendarClock,
+    FileText,
+    Loader2,
+    Package,
+    Save,
+    User,
+    X,
+} from "lucide-react";
+
+import { PageHeader } from "@/components/page-header";
+import { FormErrors } from "@/components/form-errors";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 import {
     emptyLine,
@@ -12,56 +25,94 @@ import {
     normalizeStatus,
     toDate,
     today,
-} from "@/lib/invoice-form";
+} from "@/lib/utils";
 
-import { InvoiceCompanyHeader } from "./sections/invoice-company-header";
-import { InvoiceBillTo } from "./sections/invoice-bill-to";
-import { InvoiceDatesCard } from "./sections/invoice-dates-card";
-import { InvoiceLineItems } from "./sections/invoice-line-items";
-import { InvoiceBillingNotes } from "./sections/invoice-billing-notes";
-import { InvoiceTotals } from "./sections/invoice-totals";
-
-// Wayfinder route helpers
 import {
     index as invoicesIndex,
     store as invoicesStore,
     update as invoicesUpdate,
 } from "@/routes/invoices";
 
+import { DetailsTab } from "./form-tabs/details-tab";
+import { TenantTab } from "./form-tabs/tenant-tab";
+import { ItemsTab } from "./form-tabs/items-tab";
+import { NotesTab } from "./form-tabs/notes-tab";
+
 import type {
     Invoice,
     InvoiceFormData,
     InvoiceLineInput,
-    Module,
-    Tenant,
 } from "@/types/invoice";
+import type { Tenant } from "@/types/tenant";
 
 /* -------------------------------------------------------------------------- */
-/*                                   Props                                    */
+/*                                   Types                                    */
 /* -------------------------------------------------------------------------- */
+
+type TabKey = "details" | "tenant" | "items" | "notes";
+
+interface ModuleOption {
+    id: number;
+    name: string;
+    base_price?: number | null;
+}
 
 interface Props {
     invoice?: Invoice;
     mode?: "create" | "edit";
     tenants?: Tenant[];
-    modules?: Module[];
+    modules?: ModuleOption[];
     defaultTenantId?: string;
 }
 
-/* -------------------------------------------------------------------------- */
-/*                          Payload (wire format)                             */
-/* -------------------------------------------------------------------------- */
-
-/** Line item shape sent to the API — the client-only `key` is stripped. */
 type InvoiceLinePayload = Omit<InvoiceLineInput, "key">;
-
-/** Full payload sent to `invoices.store` / `invoices.update`. */
 type InvoicePayload = Omit<InvoiceFormData, "items"> & {
     items: InvoiceLinePayload[];
 };
 
 /* -------------------------------------------------------------------------- */
-/*                                Component                                   */
+/*                                 Constants                                  */
+/* -------------------------------------------------------------------------- */
+
+const easeOut = [0.16, 1, 0.3, 1] as const;
+
+const TABS = [
+    { key: "details", label: "Details", icon: CalendarClock },
+    { key: "tenant", label: "Bill To", icon: User },
+    { key: "items", label: "Items", icon: Package },
+    { key: "notes", label: "Notes", icon: FileText },
+] as const;
+
+/* -------------------------------------------------------------------------- */
+/*                                  Helpers                                   */
+/* -------------------------------------------------------------------------- */
+
+function tabForError(field: string): TabKey | null {
+    if (
+        [
+            "invoice_number",
+            "status",
+            "invoice_date",
+            "due_date",
+            "currency",
+        ].includes(field)
+    ) {
+        return "details";
+    }
+    if (field === "tenant_id") {
+        return "tenant";
+    }
+    if (field === "items" || field.startsWith("items.")) {
+        return "items";
+    }
+    if (["period_start", "period_end", "description"].includes(field)) {
+        return "notes";
+    }
+    return null;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                 Component                                  */
 /* -------------------------------------------------------------------------- */
 
 export function InvoiceForm({
@@ -90,40 +141,59 @@ export function InvoiceForm({
                     : [emptyLine()],
         });
 
-    /* Stable identity for error object so useEffect doesn't churn. */
+    const [tab, setTab] = useState<TabKey>("details");
+
     const err = useMemo(
-        () => (errors as Record<string, string>) || {},
+        () => (errors as Record<string, string | undefined>) || {},
         [errors],
     );
-    const errorCount = Object.keys(err).length;
 
-    /* Compare tenant IDs as strings to tolerate string/number drift. */
     const selectedTenant = useMemo(() => {
         const targetId = String(data.tenant_id ?? "");
         return tenants.find((t) => String(t.id) === targetId) ?? null;
     }, [tenants, data.tenant_id]);
 
-    /* Single toast for validation errors — only fires when the error set changes. */
-    const sig = JSON.stringify(err);
-    const lastSig = useRef("");
-    useEffect(() => {
-        if (sig === lastSig.current) return;
-        lastSig.current = sig;
-        if (errorCount === 0) return;
-        toast.error(
-            errorCount === 1
-                ? "Please fix 1 field before submitting."
-                : `Please fix ${errorCount} fields before submitting.`,
-            {
-                description: Object.values(err).slice(0, 3).join("\n"),
-            },
-        );
-    }, [sig, errorCount, err]);
+    /* ---------------------------------------------------------------------- */
+    /*                         Validation notifications                       */
+    /* ---------------------------------------------------------------------- */
 
-    const submit = (e: React.FormEvent) => {
-        e.preventDefault();
+    useEffect(() => {
+        const messages = Object.values(err).filter(Boolean);
+        if (messages.length === 0) return;
+
+        toast.error(
+            messages.length === 1
+                ? "Please fix 1 field before submitting."
+                : `Please fix ${messages.length} fields before submitting.`,
+            { description: messages.slice(0, 3).join("\n") },
+        );
+    }, [err]);
+
+    /* ---------------------------------------------------------------------- */
+    /*                       Validation tab navigation                        */
+    /* ---------------------------------------------------------------------- */
+
+    useEffect(() => {
+        const keys = Object.keys(err);
+        if (keys.length === 0) return;
+
+        const firstInvalidTab = keys
+            .map(tabForError)
+            .find((target): target is TabKey => target !== null);
+
+        if (firstInvalidTab) setTab(firstInvalidTab);
+    }, [err]);
+
+    /* ---------------------------------------------------------------------- */
+    /*                                 Submit                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (processing) return;
 
         if (!data.tenant_id) {
+            setTab("tenant");
             toast.error("Please select a tenant.");
             return;
         }
@@ -132,11 +202,11 @@ export function InvoiceForm({
             (i) => i.description.trim() && i.quantity > 0,
         );
         if (!hasValid) {
+            setTab("items");
             toast.error("Add at least one valid line item.");
             return;
         }
 
-        // Strip the client-only `key` from each line item.
         const payload: InvoicePayload = {
             ...data,
             items: data.items.map(({ key, ...rest }) => rest),
@@ -145,19 +215,75 @@ export function InvoiceForm({
         const options = {
             preserveScroll: true,
             data: payload as Partial<InvoiceFormData>,
+            onSuccess: () => {
+                if (!isEdit) {
+                    reset();
+                    setTab("details");
+                }
+            },
         };
 
         if (isEdit && invoice) {
-            // Wayfinder update(id) -> { url, method: 'put' }
-            put(invoicesUpdate(invoice.id).url, options);
+            put(invoicesUpdate(invoice.id).url, options as never);
         } else {
-            // Wayfinder store() -> { url, method: 'post' }
-            post(invoicesStore().url, {
-                ...options,
-                onSuccess: () => reset(),
-            });
+            post(invoicesStore().url, options as never);
         }
     };
+
+    /* ---------------------------------------------------------------------- */
+    /*                                  Reset                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const resetForm = () => {
+        if (processing) return;
+
+        reset();
+        setTab("details");
+        toast.info("Form reset.");
+    };
+
+    /* ---------------------------------------------------------------------- */
+    /*                              Tab Content                               */
+    /* ---------------------------------------------------------------------- */
+
+    const renderTabContent = (key: TabKey) => {
+        switch (key) {
+            case "details":
+                return (
+                    <DetailsTab data={data} setData={setData} errors={err} />
+                );
+            case "tenant":
+                return (
+                    <TenantTab
+                        tenantId={String(data.tenant_id ?? "")}
+                        selectedTenant={selectedTenant}
+                        tenants={tenants}
+                        setData={setData}
+                        error={err.tenant_id}
+                    />
+                );
+            case "items":
+                return (
+                    <ItemsTab
+                        data={data}
+                        setData={setData}
+                        modules={modules}
+                        errors={err}
+                        onRemoveBlocked={() =>
+                            toast.warning("At least one line item is required.")
+                        }
+                    />
+                );
+            case "notes":
+                return <NotesTab data={data} setData={setData} errors={err} />;
+            default:
+                return null;
+        }
+    };
+
+    /* ---------------------------------------------------------------------- */
+    /*                                   UI                                   */
+    /* ---------------------------------------------------------------------- */
 
     return (
         <>
@@ -170,124 +296,145 @@ export function InvoiceForm({
             />
 
             <div className="mx-auto w-full max-w-5xl space-y-5 p-4 md:p-6">
-                <form onSubmit={submit} className="space-y-4">
-                    {errorCount > 0 && (
-                        <div
-                            role="alert"
-                            className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300"
-                        >
-                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                            <div className="min-w-0">
-                                <strong className="block">
-                                    Please fix {errorCount} field
-                                    {errorCount === 1 ? "" : "s"}:
-                                </strong>
-                                <ul className="mt-1 list-disc pl-5">
-                                    {Object.entries(err).map(([field, msg]) => (
-                                        <li key={field}>
-                                            <span className="font-mono text-xs">
-                                                {field}
-                                            </span>
-                                            : {msg}
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
+                <PageHeader
+                    title={isEdit ? "Edit Invoice" : "Create Invoice"}
+                    icon={
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
+                            <FileText className="h-7 w-7" />
                         </div>
-                    )}
+                    }
+                    meta={
+                        <p className="text-sm text-muted-foreground">
+                            {isEdit
+                                ? `Updating ${invoice!.invoice_number}. Review your changes before saving.`
+                                : "Create a new invoice with tenant, line items and notes."}
+                        </p>
+                    }
+                    backHref={invoicesIndex().url}
+                />
+
+                <form onSubmit={submit} className="space-y-4" noValidate>
+                    <FormErrors errors={err} />
 
                     <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                        <div className="space-y-6 p-5 md:p-6">
-                            <InvoiceCompanyHeader
-                                data={data}
-                                setData={setData}
-                                invoiceNumberError={err.invoice_number}
-                            />
+                        <div
+                            className="flex w-full flex-wrap items-center border-b px-3 pt-1"
+                            role="tablist"
+                            aria-label="Invoice form sections"
+                        >
+                            {TABS.map((item) => {
+                                const Icon = item.icon;
+                                const active = tab === item.key;
+                                const badgeCount =
+                                    item.key === "items"
+                                        ? data.items.length
+                                        : undefined;
 
-                            <div className="grid gap-4 md:grid-cols-12">
-                                <InvoiceBillTo
-                                    tenantId={String(data.tenant_id ?? "")}
-                                    selectedTenant={selectedTenant}
-                                    tenants={tenants}
-                                    setData={setData}
-                                    error={err.tenant_id}
-                                />
-                                <InvoiceDatesCard
-                                    data={data}
-                                    setData={setData}
-                                    invoiceDateError={err.invoice_date}
-                                    dueDateError={err.due_date}
-                                />
-                            </div>
-
-                            <InvoiceLineItems
-                                data={data}
-                                setData={setData}
-                                modules={modules}
-                                errors={err}
-                                onRemoveBlocked={() =>
-                                    toast.warning(
-                                        "At least one line item is required.",
-                                    )
-                                }
-                            />
-
-                            <InvoiceBillingNotes
-                                data={data}
-                                setData={setData}
-                                periodStartError={err.period_start}
-                                periodEndError={err.period_end}
-                                descriptionError={err.description}
-                            />
-
-                            <InvoiceTotals items={data.items} />
-
-                            <div className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-                                <CreditCard className="mt-0.5 h-4 w-4 shrink-0" />
-                                <div>
-                                    <strong className="text-foreground">
-                                        Payment Terms:
-                                    </strong>{" "}
-                                    Payment is due within 30 days of invoice
-                                    date. Late payments may incur additional
-                                    charges. Please include the invoice number
-                                    with your payment.
-                                </div>
-                            </div>
+                                return (
+                                    <button
+                                        key={item.key}
+                                        id={`invoice-form-tab-${item.key}`}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={active}
+                                        aria-controls={`invoice-form-panel-${item.key}`}
+                                        tabIndex={active ? 0 : -1}
+                                        onClick={() => setTab(item.key)}
+                                        className={cn(
+                                            "relative flex items-center gap-1.5 rounded-sm px-3 py-3 text-sm font-medium outline-none transition-colors focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary",
+                                            active
+                                                ? "text-foreground"
+                                                : "text-muted-foreground hover:text-foreground",
+                                        )}
+                                    >
+                                        <Icon className="size-3.5" />
+                                        {item.label}
+                                        {badgeCount !== undefined &&
+                                            badgeCount > 0 && (
+                                                <span className="ml-0.5 rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
+                                                    {badgeCount}
+                                                </span>
+                                            )}
+                                        {active && (
+                                            <motion.div
+                                                layoutId="invoice-form-tab-underline"
+                                                className="absolute inset-x-0 bottom-0 h-0.5 rounded-t-full bg-primary"
+                                                transition={{
+                                                    type: "spring",
+                                                    stiffness: 380,
+                                                    damping: 30,
+                                                }}
+                                            />
+                                        )}
+                                    </button>
+                                );
+                            })}
                         </div>
+
+                        {TABS.map((item) => {
+                            const active = tab === item.key;
+
+                            return (
+                                <div
+                                    key={item.key}
+                                    id={`invoice-form-panel-${item.key}`}
+                                    role="tabpanel"
+                                    aria-labelledby={`invoice-form-tab-${item.key}`}
+                                    tabIndex={active ? 0 : -1}
+                                    hidden={!active}
+                                    className="p-5"
+                                >
+                                    {active && (
+                                        <AnimatePresence mode="wait">
+                                            <motion.div
+                                                key={item.key}
+                                                initial={{ opacity: 0, y: 6 }}
+                                                animate={{ opacity: 1, y: 0 }}
+                                                exit={{ opacity: 0, y: -6 }}
+                                                transition={{
+                                                    duration: 0.15,
+                                                    ease: easeOut,
+                                                }}
+                                            >
+                                                {renderTabContent(item.key)}
+                                            </motion.div>
+                                        </AnimatePresence>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
 
-                    <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
                         <Button variant="outline" asChild>
                             <Link href={invoicesIndex().url}>
                                 <X className="mr-2 h-4 w-4" />
                                 Cancel
                             </Link>
                         </Button>
+
                         <div className="flex flex-col-reverse gap-2 sm:flex-row">
                             <Button
                                 type="button"
                                 variant="ghost"
-                                onClick={() => {
-                                    reset();
-                                    toast.info("Form reset.");
-                                }}
+                                onClick={resetForm}
                                 disabled={processing}
                             >
-                                Reset
+                                Reset form
                             </Button>
+
                             <Button type="submit" disabled={processing}>
                                 {processing ? (
                                     <>
-                                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                        {isEdit ? "Updating…" : "Creating…"}
+                                        <Loader2 className="mr-1.5 size-4 animate-spin" />
+                                        Saving...
                                     </>
                                 ) : (
                                     <>
-                                        <Save className="mr-1.5 h-4 w-4" />
+                                        <Save className="mr-1.5 size-4" />
                                         {isEdit
-                                            ? "Update Invoice"
-                                            : "Create Invoice"}
+                                            ? "Save changes"
+                                            : "Create invoice"}
                                     </>
                                 )}
                             </Button>

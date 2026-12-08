@@ -1,186 +1,157 @@
-// resources/js/types/student.ts
-import type { Option } from "@/types";
+/* -------------------------------------------------------------------------- */
+/* Enums / unions                                                             */
+/* -------------------------------------------------------------------------- */
 
-/* ---------- Status / general ---------- */
+export type StudentStatus =
+    | "active"
+    | "inactive"
+    | "graduated"
+    | "transferred"
+    | "withdrawn";
 
-export type StudentStatus = "pending" | "active" | "inactive" | "suspended";
+export type Gender = "male" | "female" | "other";
 
-export interface StudentUser {
-    id: number;
-    first_name: string;
-    other_name: string | null;
-    last_name: string;
-    name: string;
-    email: string;
-    phone: string | null;
-    gender: "male" | "female" | "other" | null;
-    gender_label: string;
-    status: StudentStatus;
-    status_label: string;
-    avatar_url: string | null;
-    signature_url?: string | null;
+export type InstitutionLevel =
+    | "primary"
+    | "secondary"
+    | "college"
+    | "university";
+
+/* -------------------------------------------------------------------------- */
+/* Option shapes (shared with FormSelect)                                     */
+/* -------------------------------------------------------------------------- */
+
+export interface Option<T extends string | number = string> {
+    value: T;
+    label: string;
 }
 
-export interface StudentCurriculum {
+export type StatusOption = Option<StudentStatus>;
+export type ClassOption = Option<number>;
+export type StreamOption = Option<number>;
+export type AcademicYearOption = Option<number>;
+export type ProgrammeOption = Option<number>;
+export type CourseOption = Option<number>;
+export type SubjectOption = Option<number>;
+export type UnitOption = Option<number>;
+
+/* -------------------------------------------------------------------------- */
+/* Enrolment sub-shapes (what StudentResource returns)                        */
+/* -------------------------------------------------------------------------- */
+
+export interface ClassEnrolment {
     id: number;
-    name: string;
-    code: string;
+    academic_year_id: number | null;
+    academic_year_code: string | null;
+    class_id: number | null;
+    class_name: string | null;
+    class_stream_id: number | null;
+    stream_name: string | null;
+    enrolment_date: string | null;
+    status: string;
+    is_active: boolean;
+    display_label: string;
 }
 
-export interface StudentPathway {
+export interface ProgrammeEnrolment {
     id: number;
-    name: string;
-    code: string;
+    programme_id: number | null;
+    programme_code: string | null;
+    programme_name: string | null;
+    course_id: number | null;
+    course_code: string | null;
+    course_name: string | null;
+    academic_year_id: number | null;
+    academic_year_code: string | null;
+    enrolment_date: string | null;
+    status: string;
+    is_active: boolean;
+    display_label: string;
 }
 
-export interface StudentClass {
-    id: number;
-    name: string;
-}
-
-export interface StudentClassStream {
-    id: number;
-    name: string | null;
-    stream: string | null;
-}
-
-export interface StudentParent {
-    id: number;
-    name: string;
-    relationship_type: string | null;
-    is_primary: boolean;
-}
+/* -------------------------------------------------------------------------- */
+/* Main student shape                                                         */
+/* -------------------------------------------------------------------------- */
 
 export interface Student {
     id: number;
-    user_id: number;
+
+    // user identity
+    first_name: string;
+    middle_name: string | null;
+    last_name: string;
+    name: string;
+    initials: string;
+    email: string;
+    phone: string | null;
+    gender: Gender | null;
+    gender_label: string;
+    avatar_url: string | null;
+
+    // account
+    status: string;
+    status_label: string;
+    can_login: boolean;
+    password_changed: boolean;
+
+    // student profile
     admission_number: string;
-    assessment_number: string | null;
-    date_of_birth: string | null;
     admission_date: string | null;
-    kcpe_marks: number | null;
-    points: string | number | null;
+    date_of_birth: string | null;
+    age: number | null;
+    nationality: string | null;
+    citizenship: string | null;
+    residential_address: string | null;
+    student_status: StudentStatus;
+    student_status_label: string;
+    is_active: boolean;
 
-    curriculum_id: number | null;
-    pathway_id: number | null;
-    class_id: number | null;
-    class_stream_id: number | null;
+    // enrolments (only one branch populated, per institution level)
+    class_enrolment: ClassEnrolment | null;
+    programme_enrolment: ProgrammeEnrolment | null;
 
-    user?: StudentUser;
-    curriculum?: StudentCurriculum | null;
-    pathway?: StudentPathway | null;
-    class?: StudentClass | null;
-    class_stream?: StudentClassStream | null;
-    parents?: StudentParent[];
+    institution_level: InstitutionLevel;
+    is_school_level: boolean;
+    is_tertiary_level: boolean;
 
     created_at: string | null;
     updated_at: string | null;
+    deleted_at: string | null;
 }
 
-/* ---------- Show page: extended relations ---------- */
-/* All optional — populated once StudentResource is extended.     */
+/* -------------------------------------------------------------------------- */
+/* Index filters                                                              */
+/* -------------------------------------------------------------------------- */
 
-export interface StudentSubject {
-    id: number;
-    name: string;
-    code?: string | null;
+export interface StudentFilters {
+    search: string;
+    status: "" | StudentStatus;
+    trashed?: "" | "only" | "with";
+    sort: string;
+    dir: "asc" | "desc";
+    per_page: number;
 }
 
-/**
- * A single money movement (invoice or payment).
- * Named `TransactionRow` (not `StudentTransaction`) so the same
- * shape can be reused by staff payroll and parent payments tabs.
- */
-export interface TransactionRow {
-    id: number;
-    type: "invoice" | "payment";
-    date: string | null;
-    reference?: string | null;
-    description?: string | null;
-    amount: number;
-    status?: string | null;
+/* -------------------------------------------------------------------------- */
+/* Create / edit page option bundle                                           */
+/* -------------------------------------------------------------------------- */
+
+export interface StudentFormOptions {
+    institution_level: InstitutionLevel;
+    is_school_level: boolean;
+    is_tertiary_level: boolean;
+
+    genders: Option<Gender>[];
+    statuses: StatusOption[];
+
+    // school branch
+    classes: ClassOption[];
+    streams: StreamOption[];
+    academic_years: AcademicYearOption[];
+    subjects: SubjectOption[];
+
+    // tertiary branch
+    programmes: ProgrammeOption[];
+    courses: CourseOption[];
+    units: UnitOption[];
 }
-
-/** @deprecated Use `TransactionRow`. Kept for backward-compat. */
-export type StudentTransaction = TransactionRow;
-
-export interface StudentNotification {
-    id: number;
-    title: string;
-    channel?: string | null; // "sms" | "email" | "push" | ...
-    status?: string | null; // "sent" | "failed" | "pending" | ...
-    sent_at: string | null;
-}
-
-export interface StudentWithRelations extends Student {
-    subjects_count?: number;
-    subjects?: StudentSubject[];
-
-    assessments_count?: number;
-    assessments_average_points?: number | null;
-    assessments_average_grade?: string | null;
-
-    fees_billed?: number | null;
-    fees_paid?: number | null;
-    fees_balance?: number | null;
-
-    attendance_present?: number | null;
-    attendance_absent?: number | null;
-    attendance_total?: number | null;
-
-    notifications_count?: number;
-    notifications?: StudentNotification[];
-
-    transactions?: TransactionRow[];
-
-    available_subjects?: StudentSubject[];
-    enrolled_subject_ids?: number[];
-}
-
-/* ---------- Show page: tab ids ---------- */
-
-export type StudentShowTab =
-    | "profile"
-    | "subjects"
-    | "assessments"
-    | "fees"
-    | "attendance"
-    | "notifications";
-
-/* ---------- Guardian form row (frontend-only) ---------- */
-
-export type GuardianMode = "existing" | "new";
-
-export interface GuardianFormRow {
-    mode: GuardianMode;
-
-    // when mode === "existing"
-    user_id: string;
-
-    // when mode === "new"
-    first_name: string;
-    last_name: string;
-    email: string;
-    phone: string;
-
-    // common
-    relationship_type: string;
-    is_primary: boolean;
-}
-
-/* ---------- Guardian option (parent user picker) ---------- */
-
-export type GuardianOption = Option<number>;
-
-/* ---------- Relationship types ---------- */
-
-export const RELATIONSHIP_TYPES = [
-    "father",
-    "mother",
-    "guardian",
-    "grandparent",
-    "sibling",
-    "other",
-] as const;
-
-export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number];

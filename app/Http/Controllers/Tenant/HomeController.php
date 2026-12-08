@@ -3,18 +3,36 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
+use App\Http\Resources\Tenant\ProgrammeResource;
+use App\Http\Resources\Tenant\Settings\SchoolImageResource;
+use App\Models\Programme;
+use App\Models\SchoolImage;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class HomeController extends Controller
 {
-    public function index(): Response
+    public function index()
     {
-        $tenantData = tenant();
+        $programmes = Programme::query()
+            ->active()
+            ->with([
+                'department',
+                ...Programme::imageEagerLoads(),
+            ])
+            ->orderBy('name')
+            ->get();
 
-        return Inertia::render('tenant/welcome', [
-            'tenantData' => $tenantData
+        $studentLifeImages = SchoolImage::query()
+            ->ofType('student')
+            ->public()
+            ->currentlyVisible()
+            ->ordered()
+            ->limit(9)
+            ->get();
+
+        return Inertia::render('welcome', [
+            'programmes' => ProgrammeResource::collection($programmes),
+            'studentLifeImages' => SchoolImageResource::collection($studentLifeImages),
         ]);
     }
 }

@@ -4,184 +4,249 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\Tenant;
 
+use App\Models\Student;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\Student
+ * @mixin Student
  */
 class StudentResource extends JsonResource
 {
+    protected ?string $institutionLevel = null;
+
     /**
-     * @return array<string, mixed>
+     * Set the institution type before resolving the resource.
      */
-    public function toArray(Request $request): array
+    public function withInstitutionLevel(string $institutionLevel): static
     {
-        $isShow = $request->routeIs('students.show');
+        $this->institutionLevel = $institutionLevel;
+
+        return $this;
+    }
+
+    /**
+     * Determine whether this is a school-level institution.
+     */
+    protected function isSchoolLevel(): bool
+    {
+        return in_array($this->institutionLevel, [
+            User::INSTITUTION_PRIMARY,
+            User::INSTITUTION_SECONDARY,
+        ], true);
+    }
+
+    /**
+     * Determine whether this is a tertiary institution.
+     */
+    protected function isTertiaryLevel(): bool
+    {
+        return in_array($this->institutionLevel, [
+            User::INSTITUTION_COLLEGE,
+            User::INSTITUTION_UNIVERSITY,
+        ], true);
+    }
+
+    /**
+     * Get the active class enrolment.
+     */
+    protected function classEnrolment(): ?array
+    {
+        if (!$this->resource->relationLoaded('classEnrolments')) {
+            return null;
+        }
+
+        $enrolment = $this->resource->classEnrolments
+            ->firstWhere('is_active', true);
+
+        if (!$enrolment) {
+            return null;
+        }
 
         return [
-            'id' => $this->id,
-            'user_id' => $this->user_id,
-            'admission_number' => $this->admission_number,
-            'assessment_number' => $this->assessment_number,
-            'date_of_birth' => $this->date_of_birth,
-            'admission_date' => $this->admission_date,
-            'kcpe_marks' => $this->kcpe_marks,
-            'points' => $this->points,
-
-            'curriculum_id' => $this->curriculum_id,
-            'pathway_id' => $this->pathway_id,
-            'class_id' => $this->class_id,
-            'class_stream_id' => $this->class_stream_id,
-
-            /* --------------------------------------------------------------
-             | Base relationships (index + show)
-             |------------------------------------------------------------- */
-
-            'user' => $this->whenLoaded('user', fn() => [
-                'id' => $this->user->id,
-                'first_name' => $this->user->first_name,
-                'other_name' => $this->user->other_name,
-                'last_name' => $this->user->last_name,
-                'name' => $this->user->name,
-                'email' => $this->user->email,
-                'phone' => $this->user->phone,
-                'gender' => $this->user->gender,
-                'gender_label' => $this->user->gender_label,
-                'status' => $this->user->status,
-                'status_label' => $this->user->status_label,
-                'avatar_url' => $this->user->avatar_url,
-            ]),
-
-            'curriculum' => $this->whenLoaded('curriculum', fn() => $this->curriculum ? [
-                'id' => $this->curriculum->id,
-                'name' => $this->curriculum->name,
-                'code' => $this->curriculum->code,
-            ] : null),
-
-            'pathway' => $this->whenLoaded('pathway', fn() => $this->pathway ? [
-                'id' => $this->pathway->id,
-                'name' => $this->pathway->name,
-                'code' => $this->pathway->code,
-            ] : null),
-
-            'class' => $this->whenLoaded('class', fn() => $this->class ? [
-                'id' => $this->class->id,
-                'name' => $this->class->name,
-            ] : null),
-
-            'class_stream' => $this->whenLoaded('classStream', fn() => $this->classStream ? [
-                'id' => $this->classStream->id,
-                'name' => $this->classStream->stream?->name,
-                'stream' => $this->classStream->stream?->name,
-            ] : null),
-
-            'parents' => $this->whenLoaded('parents', fn() => $this->parents->map(fn($p) => [
-                'id' => $p->id,
-                'name' => $p->name,
-                'relationship_type' => $p->pivot->relationship_type ?? null,
-                'is_primary' => (bool) ($p->pivot->is_primary ?? false),
-            ])->values()->all()),
-
-            /* --------------------------------------------------------------
-             | Show-only aggregates
-             |------------------------------------------------------------- */
-
-            $this->mergeWhen($isShow, fn() => [
-                'subjects_count' => $this->whenCounted('activeSubjects'),
-
-                'subjects' => $this->whenLoaded('activeSubjects', fn() => $this->activeSubjects
-                    ->map(fn($s) => [
-                        'id' => $s->id,
-                        'name' => $s->name,
-                        'code' => $s->code ?? null,
-                    ])
-                    ->values()
-                    ->all()),
-
-                /**
-                 * Catalogue the student can be enrolled in — injected via
-                 * `$student->setRelation('availableSubjects', ...)` in the
-                 * controller's `availableSubjectsFor()` helper.
-                 */
-                'available_subjects' => $this->whenLoaded(
-                    'availableSubjects',
-                    fn() =>
-                        $this->availableSubjects
-                            ->map(fn($s) => [
-                                'id' => $s->id,
-                                'name' => $s->name,
-                                'code' => $s->code ?? null,
-                            ])
-                            ->values()
-                            ->all()
-                ),
-
-                'enrolled_subject_ids' => $this->whenLoaded(
-                    'activeSubjects',
-                    fn() =>
-                        $this->activeSubjects->pluck('id')->values()->all()
-                ),
-
-                'assessments_count' => $this->assessments_count ?? null,
-                'assessments_average_points' => $this->assessments_average_points ?? null,
-                'assessments_average_grade' => $this->assessments_average_grade ?? null,
-
-                'fees_billed' => $this->fees_billed ?? null,
-                'fees_paid' => $this->fees_paid ?? null,
-                'fees_balance' => $this->fees_balance ?? null,
-
-                'attendance_present' => $this->attendance_present ?? 0,
-                'attendance_absent' => $this->attendance_absent ?? 0,
-                'attendance_total' => $this->attendance_total ?? 0,
-
-                'notifications_count' => $this->notifications_count ?? null,
-
-                'transactions' => $this->buildTransactions(),
-            ]),
-
-            'created_at' => $this->created_at?->toIso8601String(),
-            'updated_at' => $this->updated_at?->toIso8601String(),
+            'id' => $enrolment->id,
+            'academic_year_id' => $enrolment->academic_year_id,
+            'academic_year_code' => $enrolment->academicYear?->code,
+            'class_id' => $enrolment->class_id,
+            'class_name' => $enrolment->class?->name,
+            'class_stream_id' => $enrolment->class_stream_id,
+            'stream_name' => $enrolment->classStream?->name,
+            'enrolment_date' => $enrolment->enrolment_date,
+            'status' => $enrolment->status,
+            'is_active' => (bool) $enrolment->is_active,
+            'display_label' => $enrolment->display_label,
         ];
     }
 
     /**
-     * Merge invoices + payments into a single, newest-first list.
-     *
-     * @return list<array<string, mixed>>
+     * Get the active programme enrolment.
      */
-    private function buildTransactions(): array
+    protected function programmeEnrolment(): ?array
     {
-        $invoices = $this->relationLoaded('invoices')
-            ? $this->invoices->map(fn($inv) => [
-                'id' => $inv->id,
-                'type' => 'invoice',
-                'date' => $inv->issued_at?->toDateString(),
-                'reference' => $inv->invoice_number ?? null,
-                'description' => $inv->description ?? null,
-                'amount' => (float) $inv->total,
-                'status' => $inv->status ?? null,
-            ])
-            : collect();
+        if (!$this->resource->relationLoaded('programmeEnrolments')) {
+            return null;
+        }
 
-        $payments = $this->relationLoaded('payments')
-            ? $this->payments->map(fn($pay) => [
-                'id' => $pay->id,
-                'type' => 'payment',
-                'date' => $pay->paid_at?->toDateString()
-                    ?? $pay->created_at?->toDateString(),
-                'reference' => $pay->reference ?? null,
-                'description' => $pay->description
-                    ?? ('Payment via ' . ($pay->method ?? 'N/A')),
-                'amount' => (float) $pay->amount,
-                'status' => $pay->status ?? 'completed',
-            ])
-            : collect();
+        $enrolment = $this->resource->programmeEnrolments
+            ->firstWhere('is_active', true);
 
-        return $invoices
-            ->merge($payments)
-            ->sortByDesc('date')
-            ->values()
-            ->all();
+        if (!$enrolment) {
+            return null;
+        }
+
+        return [
+            'id' => $enrolment->id,
+            'programme_id' => $enrolment->programme_id,
+            'programme_code' => $enrolment->programme?->code,
+            'programme_name' => $enrolment->programme?->name,
+            'course_id' => $enrolment->course_id,
+            'course_code' => $enrolment->course?->code,
+            'course_name' => $enrolment->course?->name,
+            'academic_year_id' => $enrolment->academic_year_id,
+            'academic_year_code' => $enrolment->academicYear?->code,
+            'enrolment_date' => $enrolment->enrolment_date,
+            'status' => $enrolment->status,
+            'is_active' => (bool) $enrolment->is_active,
+            'display_label' => $enrolment->display_label,
+        ];
+    }
+
+    /**
+     * Transform the resource into an array.
+     */
+    public function toArray(Request $request): array
+    {
+        $user = $this->resource->relationLoaded('user')
+            ? $this->resource->user
+            : null;
+
+        $fullName = $user
+            ? trim(implode(' ', array_filter([
+                $user->first_name,
+                $user->middle_name,
+                $user->last_name,
+            ])))
+            : null;
+
+        $initials = $user
+            ? mb_strtoupper(
+                mb_substr((string) $user->first_name, 0, 1)
+                . mb_substr((string) $user->last_name, 0, 1)
+            )
+            : null;
+
+        return [
+            /*
+            |--------------------------------------------------------------------------
+            | Identity - users table
+            |--------------------------------------------------------------------------
+            */
+
+            'user_id' => $this->user_id,
+
+            'name' => $fullName,
+            'first_name' => $user?->first_name,
+            'middle_name' => $user?->middle_name,
+            'last_name' => $user?->last_name,
+
+            'initials' => $initials,
+
+            'email' => $user?->email,
+            'phone' => $user?->phone,
+            'gender' => $user?->gender,
+            'gender_label' => $user?->gender_label,
+            'avatar_url' => $user?->avatar_url,
+
+            'status' => $user?->status,
+            'status_label' => $user?->status_label,
+            'can_login' => $user?->can_login,
+            'password_changed' => (bool) ($user?->password_changed ?? false),
+
+            /*
+            |--------------------------------------------------------------------------
+            | Student profile - students table
+            |--------------------------------------------------------------------------
+            */
+
+            'id' => $this->id,
+
+            'admission_number' => $this->admission_number,
+            'admission_date' => $this->admission_date,
+            'date_of_birth' => $this->date_of_birth,
+            'age' => $this->age,
+            'nationality' => $this->nationality,
+            'citizenship' => $this->citizenship,
+            'residential_address' => $this->residential_address,
+
+            'student_status' => $this->student_status,
+            'student_status_label' => $this->student_status_label,
+            'is_active' => (bool) $this->is_active,
+
+            /*
+            |--------------------------------------------------------------------------
+            | Complete user relationship
+            |--------------------------------------------------------------------------
+            */
+
+            'user' => $this->whenLoaded('user', function () use ($user) {
+                if (!$user) {
+                    return null;
+                }
+
+                return [
+                    'id' => $user->id,
+                    'first_name' => $user->first_name,
+                    'middle_name' => $user->middle_name,
+                    'last_name' => $user->last_name,
+                    'name' => trim(implode(' ', array_filter([
+                        $user->first_name,
+                        $user->middle_name,
+                        $user->last_name,
+                    ]))),
+                    'email' => $user->email,
+                    'phone' => $user->phone,
+                    'gender' => $user->gender,
+                    'avatar_url' => $user->avatar_url,
+                    'status' => $user->status,
+                ];
+            }),
+
+            /*
+            |--------------------------------------------------------------------------
+            | Identifiers
+            |--------------------------------------------------------------------------
+            */
+
+            'identifiers' => $this->whenLoaded('identifiers'),
+
+            /*
+            |--------------------------------------------------------------------------
+            | Institution-specific enrolment
+            |--------------------------------------------------------------------------
+            */
+
+            'class_enrolment' => $this->when(
+                $this->isSchoolLevel()
+                && $this->resource->relationLoaded('classEnrolments'),
+                fn() => $this->classEnrolment()
+            ),
+
+            'programme_enrolment' => $this->when(
+                $this->isTertiaryLevel()
+                && $this->resource->relationLoaded('programmeEnrolments'),
+                fn() => $this->programmeEnrolment()
+            ),
+
+            /*
+            |--------------------------------------------------------------------------
+            | Timestamps
+            |--------------------------------------------------------------------------
+            */
+
+            'created_at' => $this->created_at,
+            'updated_at' => $this->updated_at,
+            'deleted_at' => $this->deleted_at,
+        ];
     }
 }

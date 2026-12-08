@@ -4,71 +4,99 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Landlord;
 
-use App\Concerns\SerializesPaginator;
+use App\Data\Landlord\PaymentFilters;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\IndexPaymentRequest;
-use App\Http\Requests\StorePaymentRequest;
-use App\Http\Requests\UpdatePaymentRequest;
-use App\Http\Resources\PaymentResource;
-use App\Models\Invoice;
-use App\Models\Payment;
-use App\Models\PaymentMethod;
+use App\Http\Requests\Landlord\Payment\StorePaymentRequest;
+use App\Http\Requests\Landlord\Payment\UpdatePaymentRequest;
+use App\Http\Resources\Landlord\Payment\PaymentResource;
+use App\Models\Landlord\Invoice;
+use App\Models\Landlord\Payment;
+use App\Models\Landlord\PaymentMethod;
 use App\Services\Landlord\PaymentService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Route;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class PaymentController extends Controller
 {
-    use SerializesPaginator;
-
     public function __construct(
-        private readonly PaymentService $paymentService
+        private readonly PaymentService $payments,
     ) {
+        $this->authorizeResource(Payment::class, 'payment');
     }
 
-    public function index(IndexPaymentRequest $request): Response
+    public function index(Request $request): Response
     {
-        $filters = $request->filters();
+        $filters = PaymentFilters::fromRequest($request, Payment::SORTS);
 
-        $paginator = Payment::query()
-            ->with(['invoice:id,invoice_number,total,amount_paid,status'])
-            ->with('paymentMethod:id,code,name')
-            ->filtered($filters)
-            ->latest('payment_date')
-            ->paginate($filters['per_page'])
-            ->withQueryString();
+        $payments = Payment::query()
+            ->with([
+                'invoice' => fn($q) => $q
+                    ->select('id', 'invoice_number', 'total', 'currency', 'status')
+                    ->withSum(
+                        ['payments as amount_paid' => fn($p) => $p->where('status', 'completed')],
+                        'amount',
+                    ),
+                'paymentMethod:id,code,name,icon,config',
+            ])
+            ->filtered($filters->toArray())
+            ->paginate($filters->perPage)
+            ->withQueryString()
+            ->through(fn(Payment $p) => (new PaymentResource($p))->resolve());
+
+        $invoices = Invoice::query()
+            ->whereIn('status', ['issued', 'partially_paid'])
+            ->withSum(
+                ['payments as amount_paid' => fn($q) => $q->where('status', 'completed')],
+                'amount',
+            )
+            ->orderByDesc('invoice_date')
+            ->get()
+            ->map(fn($invoice) => [
+                'id' => $invoice->id,
+                'invoice_number' => $invoice->invoice_number,
+                'total' => (float) $invoice->total,
+                'amount_paid' => (float) ($invoice->amount_paid ?? 0),
+                'amount_due' => max(0, (float) $invoice->total - (float) ($invoice->amount_paid ?? 0)),
+                'status' => $invoice->status,
+                'currency' => $invoice->currency,
+            ]);
+
+        $paymentMethods = PaymentMethod::query()
+            ->active()
+            ->orderBy('name')
+            ->get(['id', 'code', 'name', 'icon', 'config']);
 
         return Inertia::render('landlord/payments/index', [
-            'payments' => $this->paginateToArray($paginator, PaymentResource::class),
-            'filters' => $filters,
-            'stats' => $this->paymentService->summaryStats(),
-            'invoices' => $this->invoiceOptions(),
-            'paymentMethods' => $this->paymentMethodOptions(),
-            'hasShowRoute' => Route::has('payments.show'),
+            'payments' => $payments,
+            'filters' => $filters->toArray(),
+            'invoices' => $invoices,
+            'paymentMethods' => $paymentMethods,
         ]);
     }
 
     public function store(StorePaymentRequest $request): RedirectResponse
     {
-        $this->authorize('create', Payment::class);
-
-        $payment = $this->paymentService->create($request->validated());
+        $this->payments->record($request->validated());
 
         return redirect()
             ->route('payments.index')
-            ->with('success', "Payment #{$payment->id} recorded successfully.");
+            ->with('success', 'Payment recorded successfully.');
     }
 
     public function show(Payment $payment): Response
     {
-        $this->authorize('view', $payment);
-
         $payment->load([
-            'invoice:id,invoice_number,total,amount_paid,status',
-            'paymentMethod:id,code,name',
+            'paymentMethod',
+            'invoice' => fn($q) => $q
+                ->select('id', 'invoice_number', 'tenant_id', 'total', 'currency', 'status')
+                ->withSum(
+                    ['payments as amount_paid' => fn($p) => $p->where('status', 'completed')],
+                    'amount',
+                )
+                ->with('tenant:id,name'),
         ]);
 
         return Inertia::render('landlord/payments/show', [
@@ -76,70 +104,60 @@ class PaymentController extends Controller
         ]);
     }
 
-    public function update(UpdatePaymentRequest $request, Payment $payment): RedirectResponse
-    {
-        $this->authorize('update', $payment);
-
-        $this->paymentService->update($payment, $request->validated());
-
-        return redirect()
-            ->route('payments.index')
-            ->with('success', 'Payment updated successfully.');
-    }
-
-    public function destroy(Payment $payment): RedirectResponse
-    {
-        $this->authorize('delete', $payment);
-
-        $this->paymentService->delete($payment);
+    public function update(
+        UpdatePaymentRequest $request,
+        Payment $payment,
+    ): RedirectResponse {
+        $payment = $this->payments->update($payment, $request->validated());
 
         return redirect()
             ->route('payments.index')
-            ->with('success', 'Payment deleted successfully.');
+            ->with('success', 'Payment recorded updated successfully.');
     }
 
-    /* --------------------------------------------------------------------- */
-
-    /**
-     * @return Collection<int, array{id: int, invoice_number: string, total: float, amount_paid: float, amount_due: float, currency: string, status: string}>
-     */
-    private function invoiceOptions(): Collection
+    public function destroy(Payment $payment): JsonResponse
     {
-        return Invoice::query()
-            ->select(['id', 'invoice_number', 'total', 'amount_paid', 'currency', 'status'])
-            ->outstanding()
-            ->orderByDesc('invoice_date')
-            ->get()
-            ->map(fn($inv) => [
-                'id' => $inv->id,
-                'invoice_number' => $inv->invoice_number,
-                'total' => (float) $inv->total,
-                'amount_paid' => (float) $inv->amount_paid,
-                'amount_due' => (float) ($inv->total - $inv->amount_paid),
-                'currency' => $inv->currency,
-                'status' => $inv->status,
-            ]);
+        abort_unless(
+            $payment->status === 'pending',
+            422,
+            'Only pending payments can be deleted.',
+        );
+
+        $payment->delete();
+
+        return response()->json(null, 204);
     }
 
-    /**
-     * @return Collection<int, array{id: int, code: string, name: string, icon: string|null, is_active: bool, display_order: int, settings: array|null}>
-     */
-    private function paymentMethodOptions(): Collection
+    public function complete(Payment $payment): JsonResponse
     {
-        return PaymentMethod::query()
-            ->select(['id', 'code', 'name', 'icon', 'is_active', 'display_order', 'settings'])
-            ->where('is_active', true)
-            ->orderBy('display_order')
-            ->orderBy('name')
-            ->get()
-            ->map(fn($m) => [
-                'id' => $m->id,
-                'code' => $m->code,
-                'name' => $m->name,
-                'icon' => $m->icon,
-                'is_active' => $m->is_active,
-                'display_order' => $m->display_order,
-                'settings' => $m->settings, // Pass the settings object to the frontend
-            ]);
+        $this->authorize('complete', $payment);
+
+        $payment = $this->payments->markCompleted($payment);
+
+        return PaymentResource::make(
+            $payment->load('invoice:id,invoice_number'),
+        )->response();
+    }
+
+    public function fail(Payment $payment): JsonResponse
+    {
+        $this->authorize('fail', $payment);
+
+        $payment = $this->payments->markFailed($payment);
+
+        return PaymentResource::make(
+            $payment->load('invoice:id,invoice_number'),
+        )->response();
+    }
+
+    public function refund(Payment $payment): JsonResponse
+    {
+        $this->authorize('refund', $payment);
+
+        $payment = $this->payments->refund($payment);
+
+        return PaymentResource::make(
+            $payment->load('invoice:id,invoice_number'),
+        )->response();
     }
 }

@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\DivisionLevel;
+use App\Http\Resources\Tenant\Settings\SchoolImageResource;
+use App\Models\Landlord\Tenant;
 use App\Models\SchoolContact;
 use App\Models\SchoolImage;
-use App\Models\SchoolSlide;
+use App\Models\SchoolProfile;
 use App\Models\SchoolTheme;
-use App\Models\Tenant;
+use Illuminate\Support\Collection;
 
 class ActiveContextService
 {
@@ -21,14 +24,51 @@ class ActiveContextService
     public function resolve(): array
     {
         $tenant = tenant();
+        $module = currentModule();
+
+        if (!$tenant) {
+            return [
+                'is_landlord' => true,
+                'tenant' => null,
+                'current_module' => $module ?: null,
+                'primary_domain' => null,
+                'data' => $this->landlordData(),
+            ];
+        }
+
+        $profile = $this->getSchoolProfile();
 
         return [
-            'is_landlord' => !$tenant,
+            'is_landlord' => false,
             'tenant' => $tenant,
-            'data' => $tenant
-                ? $this->tenantData($tenant)
-                : $this->landlordData(),
+            'current_module' => $module ?: null,
+            'primary_domain' => $this->primaryDomain($tenant),
+            'data' => $this->tenantData($tenant, $profile),
         ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tenant Primary Domain
+    |--------------------------------------------------------------------------
+    */
+
+    private function primaryDomain(Tenant $tenant): ?string
+    {
+        return $tenant->domains()
+            ->orderByDesc('is_primary')
+            ->value('domain');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | School Profile
+    |--------------------------------------------------------------------------
+    */
+
+    private function getSchoolProfile(): ?SchoolProfile
+    {
+        return SchoolProfile::query()->first();
     }
 
     /*
@@ -40,8 +80,6 @@ class ActiveContextService
     private function landlordData(): array
     {
         return $this->defaults() + [
-            'platform_name' => 'EduPulse LMIS',
-
             'contacts' => [
                 'name' => 'EduPulse',
                 'phone' => '+254796594366',
@@ -49,7 +87,8 @@ class ActiveContextService
                 'address' => '222-90200 Kitui',
                 'motto' => 'Empowering Education Everywhere',
                 'mission' => 'To provide quality education to all learners',
-                'vission' => 'To provide quality education to all learners',
+                'vision' => 'To provide quality education to all learners',
+                'core_values' => [],
                 'description' => "EduPulse is Kenya's leading school management platform, designed by educators for educators. Our comprehensive solution integrates all aspects of school administration, from student records to financial management, in one intuitive platform.",
             ],
 
@@ -98,94 +137,129 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function tenantData(Tenant $tenant): array
-    {
+    private function tenantData(
+        Tenant $tenant,
+        ?SchoolProfile $profile
+    ): array {
         $defaults = $this->defaults();
 
-        $contacts = SchoolContact::active()
-            ->ordered()
-            ->pluck('value', 'contact_type');
+        $theme = SchoolTheme::getOrCreateSingleton();
 
-        $theme = SchoolTheme::default()->first();
+        $logo = $this->brandingImage('logo');
+        $favicon = $this->brandingImage('favicon');
 
         return array_replace($defaults, [
-            'platform_name' => $tenant->name,
+            'platform_name' => $profile?->school_name
+                ?: $tenant->name
+                ?: $defaults['platform_name'],
 
-            // Tenant's active subscribed modules.
+            'highest_division_level' => $profile?->highest_division_level?->value
+                ?? $defaults['highest_division_level'],
+
+            'institution_type' => $profile?->institution_type
+                ?: $tenant->institution_type,
+
             'modules' => $this->activeModules($tenant),
-
-            'contacts' => [
-                'name' => $tenant->name,
-                'phone' => $contacts['phone'] ?? '',
-                'email' => $contacts['email'] ?? '',
-                'address' => $contacts['address'] ?? '',
-                'motto' => $contacts['motto'] ?? '',
-                'mission' => $contacts['mission'] ?? '',
-                'vission' => $contacts['vission'] ?? '',
-                'description' => $contacts['description'] ?? '',
-            ],
-
+            'contacts' => $this->tenantContacts($tenant, $profile),
             'themes' => [
-                'primary_color' => $theme?->primary_color
-                    ?? $defaults['themes']['primary_color'],
-
-                'secondary_color' => $theme?->secondary_color
-                    ?? $defaults['themes']['secondary_color'],
+                'primary_color' => $theme->primary_color
+                    ?: $defaults['themes']['primary_color'],
+                'secondary_color' => $theme->secondary_color
+                    ?: $defaults['themes']['secondary_color'],
+                'accent_color' => $theme->accent_color
+                    ?: $defaults['themes']['accent_color'],
+                'text_color' => $theme->text_color
+                    ?: $defaults['themes']['text_color'],
+                'background_color' => $theme->background_color
+                    ?: $defaults['themes']['background_color'],
+                'font_family' => $theme->font_family
+                    ?: $defaults['themes']['font_family'],
+                'css_variables' => $theme->css_variables,
             ],
-
             'images' => array_replace(
                 $defaults['images'],
                 [
-                    'logo' => SchoolImage::where('image_type', 'logo')
-                        ->value('image_path')
-                        ?: $defaults['images']['logo'],
+                    'logo' => $logo ?: $defaults['images']['logo'],
+                    'favicon' => $favicon ?: $defaults['images']['favicon'],
                 ]
             ),
-
-            'system_portals' => $this->systemPortals($tenant),
-
-            'stats_data' => [
-                [
-                    'title' => 'Departments',
-                    'to' => '5',
-                    'suffix' => '+',
-                    'icon' => 'bi bi-diagram-3',
-                ],
-                [
-                    'title' => 'Students',
-                    'to' => '200',
-                    'suffix' => '+',
-                    'icon' => 'bi bi-mortarboard',
-                ],
-                [
-                    'title' => 'Teachers',
-                    'to' => '20',
-                    'suffix' => '+',
-                    'icon' => 'bi bi-person-workspace',
-                ],
-                [
-                    'title' => 'Resources',
-                    'to' => '50',
-                    'suffix' => 'K+',
-                    'icon' => 'bi bi-journal-richtext',
-                ],
-            ],
-
-            'slides' => $this->tenantSlides($tenant),
+            'system_portals' => $this->systemPortals($tenant, $profile),
+            'stats_data' => [],
+            'slides' => $this->tenantSlides($tenant, $profile),
         ]);
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Active Tenant Modules
+    | School Contacts
     |--------------------------------------------------------------------------
-    |
-    | Only return modules with active subscriptions.
-    |
-    | A subscription is considered active when:
-    | - Its status is active.
-    | - It has no expiry date OR its expiry date has not passed.
-    |
+    */
+
+    private function tenantContacts(
+        Tenant $tenant,
+        ?SchoolProfile $profile
+    ): array {
+        $contacts = SchoolContact::query()
+            ->active()
+            ->ordered()
+            ->get([
+                'contact_type',
+                'value',
+                'is_primary',
+            ])
+            ->groupBy('contact_type');
+
+        $pick = static function (array $types) use ($contacts): ?string {
+            foreach ($types as $type) {
+                $group = $contacts->get($type);
+
+                if (!$group || $group->isEmpty()) {
+                    continue;
+                }
+
+                return $group->firstWhere('is_primary', true)?->value
+                    ?: $group->first()?->value;
+            }
+
+            return null;
+        };
+
+        return [
+            'name' => $profile?->school_name
+                ?: $tenant->name
+                ?: '',
+
+            'abbreviation' => $profile?->abbreviation
+                ?: '',
+
+            'phone' => $pick(['phone'])
+                ?: $profile?->phone
+                ?: $tenant->phone
+                ?: '',
+
+            'email' => $pick(['email'])
+                ?: $profile?->email
+                ?: $tenant->email
+                ?: '',
+
+            'address' => $pick(['address', 'location'])
+                ?: $profile?->physical_address
+                ?: $tenant->address
+                ?: '',
+
+            'motto' => $profile?->motto ?? '',
+            'mission' => $profile?->mission ?? '',
+            'vision' => $profile?->vision ?? '',
+            'core_values' => $profile?->core_values ?? [],
+
+            'description' => $pick(['description', 'about']) ?? '',
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Active Modules
+    |--------------------------------------------------------------------------
     */
 
     private function activeModules(Tenant $tenant): array
@@ -193,8 +267,8 @@ class ActiveContextService
         return $tenant->modules()
             ->wherePivot('status', 'active')
             ->where(function ($query) {
-                $query->whereNull('tenant_module.expires_at')
-                    ->orWhereDate('tenant_module.expires_at', '>=', today());
+                $query->whereNull('tenant_modules.expires_at')
+                    ->orWhereDate('tenant_modules.expires_at', '>=', today());
             })
             ->get()
             ->map(fn($module) => [
@@ -202,12 +276,16 @@ class ActiveContextService
                 'name' => $module->name,
                 'slug' => $module->slug,
                 'description' => $module->description,
-                'subscription' => [
+
+                'access' => [
                     'status' => $module->pivot->status,
-                    'student_count' => $module->pivot->student_count,
-                    'billing_cycle' => $module->pivot->billing_cycle,
                     'activated_at' => $module->pivot->activated_at,
                     'expires_at' => $module->pivot->expires_at,
+                ],
+
+                'billing' => [
+                    'student_count' => $module->pivot->student_count,
+                    'billing_cycle' => $module->pivot->billing_cycle,
                     'billing_start_date' => $module->pivot->billing_start_date,
                     'billing_end_date' => $module->pivot->billing_end_date,
                 ],
@@ -218,36 +296,116 @@ class ActiveContextService
 
     /*
     |--------------------------------------------------------------------------
-    | Tenant Slides
+    | Branding Images
     |--------------------------------------------------------------------------
     */
 
-    private function tenantSlides(Tenant $tenant): array
+    private function brandingImage(string $type): ?string
     {
-        $slides = SchoolSlide::active()
-            ->ordered()
-            ->get()
-            ->map(fn($slide) => [
-                'id' => $slide->id,
-                'title' => $slide->title,
-                'text' => $slide->description,
-                'cta' => $slide->link_text,
-                'href' => $slide->link_url,
-                'image' => $slide->image_path,
-                'stat' => [
-                    'icon' => 'bi bi-send',
-                    'label' => 'Messages delivered today',
-                    'value' => '12,480',
-                ],
-            ])
-            ->all();
+        $image = SchoolImage::query()
+            ->ofType($type)
+            ->active()
+            ->currentlyVisible()
+            ->latest('id')
+            ->first();
 
-        return $slides ?: $this->landlordSlides();
+        if (!$image) {
+            return null;
+        }
+
+        return SchoolImageResource::make($image)->resolve()['url'] ?? null;
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Landlord Default Slides
+    | Tenant Slides
+    |--------------------------------------------------------------------------
+    */
+
+    private function tenantSlides(
+        Tenant $tenant,
+        ?SchoolProfile $profile
+    ): array {
+        $slides = SchoolImage::query()
+            ->ofType('hero')
+            ->active()
+            ->public()
+            ->currentlyVisible()
+            ->ordered()
+            ->get()
+            ->map(function ($image) {
+                $data = SchoolImageResource::make($image)->resolve();
+
+                return [
+                    'id' => $data['id'],
+                    'title' => $data['title'],
+                    'text' => $data['description'],
+                    'cta' => $data['button_text'],
+                    'href' => $data['button_url'],
+                    'image' => $data['url'],
+                    'open_in_new_tab' => $data['open_in_new_tab'],
+                    'background_overlay' => $data['background_overlay'],
+
+                    'stat' => [
+                        'icon' => 'bi bi-send',
+                        'label' => 'Messages delivered today',
+                        'value' => '12,480',
+                    ],
+                ];
+            })
+            ->values()
+            ->all();
+
+        return $slides ?: [
+            $this->welcomeSlide($tenant, $profile),
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Welcome Slide
+    |--------------------------------------------------------------------------
+    */
+
+    private function welcomeSlide(
+        Tenant $tenant,
+        ?SchoolProfile $profile
+    ): array {
+        $educationImages = [
+            'https://images.unsplash.com/photo-1427504494785-3a9ca7044f45',
+            'https://images.unsplash.com/photo-1509062522246-3755977927d7',
+            'https://images.unsplash.com/photo-1580582932707-520aed937b7b',
+        ];
+
+        return [
+            'id' => 'welcome',
+
+            'title' => 'Welcome to ' . (
+                $profile?->school_name ?: $tenant->name ?: 'your school'
+            ),
+
+            'text' => $profile?->mission
+                ?: 'Your school management platform — manage students, staff, finances, and communication all in one place. Get started by exploring your dashboard.',
+
+            'cta' => 'Learn More',
+            'href' => '#about',
+
+            'image' => $educationImages[array_rand($educationImages)],
+
+            'open_in_new_tab' => false,
+            'background_overlay' => null,
+
+            'stat' => [
+                'icon' => 'bi bi-mortarboard',
+                'label' => 'Learners supported',
+                'value' => '200+',
+            ],
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Landlord Slides
     |--------------------------------------------------------------------------
     */
 
@@ -261,6 +419,7 @@ class ActiveContextService
                 'cta' => 'Send Messages',
                 'href' => '#sms',
                 'image' => 'https://images.unsplash.com/photo-1556656793-08538906a9f8',
+
                 'stat' => [
                     'icon' => 'bi bi-send',
                     'label' => 'Messages delivered today',
@@ -274,6 +433,7 @@ class ActiveContextService
                 'cta' => 'View Analytics',
                 'href' => '#analytics',
                 'image' => 'https://images.unsplash.com/photo-1551288049-bebda4e38f71',
+
                 'stat' => [
                     'icon' => 'bi bi-graph-up',
                     'label' => 'Average mean score',
@@ -287,6 +447,7 @@ class ActiveContextService
                 'cta' => 'Explore Finance',
                 'href' => '#finance',
                 'image' => 'https://images.unsplash.com/photo-1501504905252-473c47e087f8',
+
                 'stat' => [
                     'icon' => 'bi bi-cash',
                     'label' => 'Total fees collected',
@@ -298,65 +459,129 @@ class ActiveContextService
 
     /*
     |--------------------------------------------------------------------------
-    | Shared Defaults
-    |--------------------------------------------------------------------------
-    */
-
-    private function defaults(): array
-    {
-        return [
-            // Consistent structure for landlord and tenant contexts.
-            'modules' => [],
-
-            'themes' => [
-                'primary_color' => '#0071BC',
-                'secondary_color' => '#16a34a',
-            ],
-
-            'images' => [
-                'logo' => 'https://i.ibb.co/MDpn15Tc/edupulse-logo.png',
-                'welcome' => 'https://i.ibb.co/nNMFty5n/edupulse-welcome.png',
-                'background' => 'https://i.ibb.co/zW5m6z54/edupulse-bg.png',
-                'stamp' => 'https://i.ibb.co/2tqNn9D/edupulse-stamp.png',
-                'signature' => 'https://i.ibb.co/2tqNn9D/edupulse-stamp.png',
-                'empty_state_img' => 'https://i.ibb.co/JWfwhymF/empty-state-removebg-preview.png',
-
-                'others' => [
-                    'avatar' => 'https://images.unsplash.com/photo-1499714608240-22fc6ad53fb2',
-                    'analytics' => 'https://images.unsplash.com/photo-1460925895917-afdab827c52f',
-                    'finance' => 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40',
-                    'sms' => 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3',
-                    'elearning' => 'https://images.unsplash.com/photo-1523240795612-9a054b0db644',
-                    'contact' => 'https://images.unsplash.com/photo-1521791055366-0d553872125f',
-                ],
-            ],
-        ];
-    }
-
-    /*
-    |--------------------------------------------------------------------------
     | System Portals
     |--------------------------------------------------------------------------
     */
 
-    private function systemPortals(Tenant $tenant): array
-    {
-        return $tenant->domains()
+    private function systemPortals(
+        Tenant $tenant,
+        ?SchoolProfile $profile
+    ): array {
+        $domains = $tenant->domains()
             ->where('is_primary', false)
-            ->get()
+            ->get();
+
+        if ($this->isHigherEd($tenant, $profile)) {
+            return $this->higherEdPortals($tenant, $domains);
+        }
+
+        return $domains
             ->map(function ($domain) {
                 $subdomain = strtolower(explode('.', $domain->domain)[0]);
 
                 return [
                     'name' => ucfirst($subdomain),
-                    'url' => env('APP_ENV') === 'local'
-                        ? 'http://' . $domain->domain . ':8000'
-                        : 'https://' . $domain->domain,
+                    'url' => $this->domainUrl($domain->domain),
                     'icon' => $this->portalIcon($subdomain),
                 ];
             })
             ->values()
             ->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Higher Education Portals
+    |--------------------------------------------------------------------------
+    */
+
+    private function higherEdPortals(
+        Tenant $tenant,
+        Collection $domains
+    ): array {
+        $definition = [
+            'Student Portal' => 'student',
+            'Staff Portal' => 'staff',
+            'Online Registration' => 'registration',
+            'Jobs' => 'jobs',
+            'Tenders' => 'tenders',
+        ];
+
+        $rootDomain = $this->rootDomain($tenant, $domains);
+
+        $bySubdomain = $domains->keyBy(
+            fn($domain) => strtolower(explode('.', $domain->domain)[0])
+        );
+
+        return collect($definition)
+            ->map(function (string $subdomain, string $name) use ($bySubdomain, $rootDomain) {
+                $domain = $bySubdomain->get($subdomain);
+
+                $host = $domain?->domain
+                    ?: ($rootDomain ? "{$subdomain}.{$rootDomain}" : null);
+
+                return [
+                    'name' => $name,
+                    'url' => $host ? $this->domainUrl($host) : '#',
+                    'icon' => $this->portalIcon($subdomain),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Institution Classification
+    |--------------------------------------------------------------------------
+    */
+
+    private function isHigherEd(
+        Tenant $tenant,
+        ?SchoolProfile $profile
+    ): bool {
+        $institutionType = $profile?->institution_type
+            ?: $tenant->institution_type;
+
+        return in_array(
+            strtolower((string) $institutionType),
+            ['college', 'university'],
+            true
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Domain Resolution
+    |--------------------------------------------------------------------------
+    */
+
+    private function rootDomain(
+        Tenant $tenant,
+        Collection $domains
+    ): ?string {
+        $primary = $tenant->domains()
+            ->where('is_primary', true)
+            ->value('domain');
+
+        $candidate = $primary ?: $domains->first()?->domain;
+
+        if (!$candidate) {
+            return null;
+        }
+
+        $labels = explode('.', strtolower($candidate));
+
+        return count($labels) > 2
+            ? implode('.', array_slice($labels, 1))
+            : implode('.', $labels);
+    }
+
+    private function domainUrl(string $domain): string
+    {
+        return app()->environment('local')
+            ? "http://{$domain}:8000"
+            : "https://{$domain}";
     }
 
     /*
@@ -373,7 +598,63 @@ class ActiveContextService
             'finance' => 'bi bi-cash',
             'elearning' => 'bi bi-book',
             'sms' => 'bi bi-chat-dots',
+            'student' => 'bi bi-mortarboard',
+            'staff' => 'bi bi-person-badge',
+            'registration' => 'bi bi-pencil-square',
+            'jobs' => 'bi bi-briefcase',
+            'tenders' => 'bi bi-file-earmark-text',
             default => 'bi bi-globe',
         };
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Shared Defaults
+    |--------------------------------------------------------------------------
+    */
+
+    private function defaults(): array
+    {
+        return [
+            'platform_name' => 'EduPulse LMIS',
+
+            'highest_division_level' => DivisionLevel::Faculty->value,
+            'institution_type' => null,
+
+            'modules' => [],
+
+            'themes' => [
+                'primary_color' => '#0071BC',
+                'secondary_color' => '#16a34a',
+                'accent_color' => '#f59e0b',
+                'text_color' => '#111827',
+                'background_color' => '#ffffff',
+                'font_family' => 'Inter, sans-serif',
+                'css_variables' => '',
+            ],
+
+            'images' => [
+                'logo' => 'https://i.ibb.co/MDpn15Tc/edupulse-logo.png',
+                'favicon' => 'https://i.ibb.co/MDpn15Tc/edupulse-logo.png',
+                'welcome' => 'https://i.ibb.co/nNMFty5n/edupulse-welcome.png',
+                'background' => 'https://i.ibb.co/zW5m6z54/edupulse-bg.png',
+                'stamp' => 'https://i.ibb.co/2tqNn9D/edupulse-stamp.png',
+                'signature' => 'https://i.ibb.co/2tqNn9D/edupulse-stamp.png',
+                'empty_state_img' => 'https://i.ibb.co/JWfwhymF/empty-state-removebg-preview.png',
+
+                'others' => [
+                    'avatar' => 'https://images.unsplash.com/photo-1499714608240-22fc6ad53fb2',
+                    'analytics' => 'https://images.unsplash.com/photo-1460925895917-afdab827c52f',
+                    'finance' => 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40',
+                    'sms' => 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3',
+                    'elearning' => 'https://images.unsplash.com/photo-1523240795612-9a054b0db644',
+                    'contact' => 'https://images.unsplash.com/photo-1521791055366-0d553872125f',
+                ],
+            ],
+
+            'system_portals' => [],
+            'stats_data' => [],
+            'slides' => [],
+        ];
     }
 }

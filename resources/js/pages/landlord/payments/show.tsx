@@ -1,20 +1,21 @@
-// resources/js/pages/payments/show.tsx
+// resources/js/pages/landlord/payments/show.tsx
 import { Head } from "@inertiajs/react";
+import type { ComponentType } from "react";
+
 import {
     AlertCircle,
     CheckCircle2,
     Clock,
     CreditCard,
     FileText,
-    Info,
     Receipt,
-    User,
     Wallet,
     XCircle,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
 import { StatsCards, type StatCardData } from "@/components/stats-cards";
+
 import {
     Card,
     CardContent,
@@ -22,16 +23,14 @@ import {
     CardHeader,
     CardTitle,
 } from "@/components/ui/card";
+
+import { DetailRow } from "@/components/ui/detail-row";
 import { Separator } from "@/components/ui/separator";
-import { cn } from "@/lib/utils";
+
+import { cn, formatCurrency, formatDate } from "@/lib/utils";
 
 import type { Payment, PaymentStatus } from "@/types";
-import {
-    currency,
-    SETTING_FIELDS,
-} from "@/components/forms/payments/payment-form-types";
 
-// Wayfinder Imports
 import { index as paymentsIndex } from "@/routes/payments";
 
 /* -------------------------------------------------------------------------- */
@@ -42,58 +41,49 @@ interface Props {
     payment: Payment;
 }
 
-/**
- * ✅ Complete map for every PaymentStatus value. Adding a new status to
- * `PaymentStatus` will now fail to compile until it's styled here.
- */
-const STATUS_MAP: Record<
-    PaymentStatus,
-    {
-        label: string;
-        className: string;
-        icon: React.ComponentType<{ className?: string }>;
-    }
-> = {
+interface StatusConfig {
+    label: string;
+    className: string;
+    icon: ComponentType<{ className?: string }>;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                            Status configuration                            */
+/* -------------------------------------------------------------------------- */
+
+const STATUS_MAP: Record<PaymentStatus, StatusConfig> = {
     pending: {
         label: "Pending",
         className:
             "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
         icon: Clock,
     },
+
     completed: {
         label: "Completed",
         className:
             "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
         icon: CheckCircle2,
     },
-    paid: {
-        label: "Paid",
-        className:
-            "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-        icon: CheckCircle2,
-    },
+
     failed: {
         label: "Failed",
         className: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
         icon: XCircle,
     },
+
     refunded: {
         label: "Refunded",
         className:
             "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
         icon: AlertCircle,
     },
-    cancelled: {
-        label: "Cancelled",
-        className:
-            "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-        icon: XCircle,
-    },
 };
 
 function StatusBadge({ status }: { status: PaymentStatus }) {
     const config = STATUS_MAP[status] ?? STATUS_MAP.pending;
     const Icon = config.icon;
+
     return (
         <span
             className={cn(
@@ -108,37 +98,112 @@ function StatusBadge({ status }: { status: PaymentStatus }) {
 }
 
 /* -------------------------------------------------------------------------- */
+/*                                   Helpers                                  */
+/* -------------------------------------------------------------------------- */
+
+function formatAmount(
+    amount: number | string | null | undefined,
+    currency = "KES",
+): string {
+    if (amount === null || amount === undefined || amount === "") {
+        return "—";
+    }
+
+    const numericAmount = Number(amount);
+
+    return Number.isFinite(numericAmount)
+        ? formatCurrency(numericAmount, currency)
+        : "—";
+}
+
+/**
+ * Convert database keys into readable labels.
+ */
+function formatDetailLabel(key: string): string {
+    const specialLabels: Record<string, string> = {
+        id: "ID",
+        transaction_id: "Transaction ID",
+        reference: "Reference",
+        payer_phone: "Payer Phone",
+        payer_name: "Payer Name",
+        mpesa_receipt_number: "M-Pesa Receipt Number",
+        phone_number: "Phone Number",
+        email_address: "Email Address",
+    };
+
+    if (specialLabels[key.toLowerCase()]) {
+        return specialLabels[key.toLowerCase()];
+    }
+
+    return key
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .replace(/[_-]+/g, " ")
+        .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+/**
+ * Format values from payment_details.
+ */
+function formatDetailValue(value: unknown): string {
+    if (value === null || value === undefined || value === "") {
+        return "—";
+    }
+
+    if (typeof value === "boolean") {
+        return value ? "Yes" : "No";
+    }
+
+    if (typeof value === "object") {
+        return JSON.stringify(value, null, 2) ?? "—";
+    }
+
+    return String(value);
+}
+
+/**
+ * Identify values that should use monospace formatting.
+ */
+function isMonospaceDetail(key: string): boolean {
+    return /reference|transaction|receipt|code|account|phone|number|id/i.test(
+        key,
+    );
+}
+
+/* -------------------------------------------------------------------------- */
 /*                                    Page                                    */
 /* -------------------------------------------------------------------------- */
 
 export default function PaymentShow({ payment }: Props) {
-    // Derive settings fields to show (only non-null values)
-    const settingsEntries = Object.entries(payment.settings ?? {}).filter(
-        ([, value]) => value !== null && value !== "" && value !== undefined,
-    );
+    const invoice = payment.invoice;
+    const currency = invoice?.currency ?? "KES";
 
-    /* ------------------------------------------------------------------ */
-    /*                             Stat Cards                             */
-    /* ------------------------------------------------------------------ */
+    /**
+     * Dynamically retrieve every payment detail.
+     */
+    const paymentDetails = Object.entries(
+        (payment.payment_details ?? {}) as Record<string, unknown>,
+    ).filter(
+        ([, value]) => value !== null && value !== undefined && value !== "",
+    );
 
     const statCards: StatCardData[] = [
         {
             id: "amount",
             label: "Amount",
-            value: currency.format(payment.amount),
+            value: formatCurrency(Number(payment.amount), currency),
             icon: Wallet,
             accent: true,
         },
         {
             id: "method",
-            label: "Method",
+            label: "Payment method",
             value: payment.payment_method?.name ?? "—",
             icon: CreditCard,
         },
         {
             id: "invoice",
             label: "Invoice",
-            value: payment.invoice?.invoice_number ?? "—",
+            value: invoice?.invoice_number ?? "—",
             icon: Receipt,
         },
     ];
@@ -148,6 +213,7 @@ export default function PaymentShow({ payment }: Props) {
             <Head title={`Payment #${payment.id}`} />
 
             <div className="mx-auto w-full max-w-5xl space-y-5 p-4 md:p-6">
+                {/* Page header */}
                 <PageHeader
                     title={`Payment #${payment.id}`}
                     icon={
@@ -157,16 +223,20 @@ export default function PaymentShow({ payment }: Props) {
                     }
                     meta={
                         <p className="text-sm text-muted-foreground">
-                            Recorded on {payment.formatted_payment_date ?? "—"}
+                            Recorded on{" "}
+                            {payment.payment_date
+                                ? formatDate(payment.payment_date)
+                                : "—"}
                         </p>
                     }
                     statuses={<StatusBadge status={payment.status} />}
                     backHref={paymentsIndex().url}
                 />
 
-                {/* Summary strip */}
+                {/* Summary cards */}
                 <StatsCards data={statCards} />
 
+                {/* Payment and invoice information */}
                 <div className="grid gap-5 lg:grid-cols-2">
                     {/* Payment details */}
                     <Card>
@@ -175,134 +245,130 @@ export default function PaymentShow({ payment }: Props) {
                                 <CreditCard className="h-4 w-4 text-muted-foreground" />
                                 Payment details
                             </CardTitle>
+
+                            <CardDescription>
+                                Transaction and payment information.
+                            </CardDescription>
                         </CardHeader>
-                        <CardContent className="space-y-3 text-sm">
-                            <DetailRow
-                                label="Reference"
-                                value={payment.reference}
-                                mono
-                            />
-                            <DetailRow
-                                label="Provider"
-                                value={payment.provider}
-                            />
-                            <DetailRow
-                                label="Provider transaction"
-                                value={payment.provider_transaction_id}
-                                mono
-                            />
-                            <DetailRow
-                                label="Payer name"
-                                value={payment.payer_name}
-                            />
-                            {payment.payer_phone && (
-                                <DetailRow
-                                    label="Payer phone"
-                                    value={payment.payer_phone}
-                                />
+
+                        <CardContent className="space-y-1 text-sm">
+                            <DetailRow label="Payment ID">
+                                <span className="font-mono">{payment.id}</span>
+                            </DetailRow>
+
+                            {paymentDetails.length > 0 && (
+                                <>
+                                    <Separator className="my-2" />
+
+                                    {paymentDetails.map(([key, value]) => (
+                                        <DetailRow
+                                            key={key}
+                                            label={formatDetailLabel(key)}
+                                            icon={CheckCircle2}
+                                        >
+                                            <span
+                                                className={cn(
+                                                    "min-w-0 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground",
+                                                    isMonospaceDetail(key) &&
+                                                        "font-mono text-xs text-muted-foreground",
+                                                )}
+                                            >
+                                                {formatDetailValue(value)}
+                                            </span>
+                                        </DetailRow>
+                                    ))}
+                                </>
                             )}
-                            <DetailRow
-                                label="Currency"
-                                value={payment.currency}
-                            />
+
+                            {payment.payment_method?.name && (
+                                <>
+                                    <Separator className="my-2" />
+
+                                    <DetailRow label="Payment method">
+                                        {payment.payment_method.name}
+                                    </DetailRow>
+                                </>
+                            )}
+
+                            <DetailRow label="Payment date">
+                                {payment.payment_date
+                                    ? formatDate(payment.payment_date)
+                                    : "—"}
+                            </DetailRow>
+
+                            {paymentDetails.length === 0 &&
+                                !payment.payment_method?.name && (
+                                    <p className="py-2 text-sm text-muted-foreground">
+                                        No additional payment details available.
+                                    </p>
+                                )}
                         </CardContent>
                     </Card>
 
-                    {/* Invoice details */}
+                    {/* Linked invoice */}
                     <Card>
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2 text-base">
                                 <Receipt className="h-4 w-4 text-muted-foreground" />
                                 Linked invoice
                             </CardTitle>
+
+                            <CardDescription>
+                                Invoice balance and payment allocation.
+                            </CardDescription>
                         </CardHeader>
-                        <CardContent className="space-y-3 text-sm">
-                            {payment.invoice ? (
+
+                        <CardContent className="space-y-1 text-sm">
+                            {invoice ? (
                                 <>
-                                    <DetailRow
-                                        label="Invoice #"
-                                        value={payment.invoice.invoice_number}
-                                        mono
-                                    />
-                                    <DetailRow
-                                        label="Invoice total"
-                                        value={currency.format(
-                                            payment.invoice.total,
+                                    <DetailRow label="Invoice number">
+                                        <span className="font-mono">
+                                            {invoice.invoice_number ?? "—"}
+                                        </span>
+                                    </DetailRow>
+
+                                    <DetailRow label="Invoice total">
+                                        {formatAmount(invoice.total, currency)}
+                                    </DetailRow>
+
+                                    <DetailRow label="Amount paid">
+                                        {formatAmount(
+                                            invoice.amount_paid,
+                                            currency,
                                         )}
-                                    />
-                                    <DetailRow
-                                        label="Amount paid"
-                                        value={currency.format(
-                                            payment.invoice.amount_paid,
-                                        )}
-                                    />
-                                    <Separator />
-                                    <DetailRow
-                                        label="Amount due"
-                                        value={currency.format(
-                                            payment.invoice.amount_due,
-                                        )}
-                                        emphasis
-                                    />
-                                    <DetailRow
-                                        label="Invoice status"
-                                        value={payment.invoice.status}
-                                    />
+                                    </DetailRow>
+
+                                    <Separator className="my-2" />
+
+                                    <DetailRow label="Amount due">
+                                        <span className="font-semibold text-primary">
+                                            {formatAmount(
+                                                invoice.amount_due,
+                                                currency,
+                                            )}
+                                        </span>
+                                    </DetailRow>
+
+                                    {invoice.status && (
+                                        <DetailRow label="Invoice status">
+                                            {invoice.status.replace(/_/g, " ")}
+                                        </DetailRow>
+                                    )}
+
+                                    {invoice.currency && (
+                                        <DetailRow label="Currency">
+                                            {invoice.currency}
+                                        </DetailRow>
+                                    )}
                                 </>
                             ) : (
-                                <p className="text-muted-foreground">
+                                <p className="py-2 text-sm text-muted-foreground">
                                     No invoice linked to this payment.
                                 </p>
                             )}
                         </CardContent>
                     </Card>
                 </div>
-
-                {/* Method-specific settings */}
-                {settingsEntries.length > 0 && (
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-base">
-                                <Info className="h-4 w-4 text-muted-foreground" />
-                                {payment.payment_method?.name ?? "Method"}{" "}
-                                details
-                            </CardTitle>
-                            <CardDescription>
-                                Reference information captured for this payment
-                                method.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                                {settingsEntries.map(([key, value]) => {
-                                    const meta = SETTING_FIELDS[key];
-                                    const label =
-                                        meta?.label ??
-                                        key
-                                            .replace(/_/g, " ")
-                                            .replace(/\b\w/g, (c) =>
-                                                c.toUpperCase(),
-                                            );
-                                    return (
-                                        <div key={key} className="min-w-0">
-                                            <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                                {label}
-                                            </dt>
-                                            <dd
-                                                className={cn(
-                                                    "mt-1 truncate text-sm text-foreground",
-                                                    meta?.mono && "font-mono",
-                                                )}
-                                            >
-                                                {String(value)}
-                                            </dd>
-                                        </div>
-                                    );
-                                })}
-                            </dl>
-                        </CardContent>
-                    </Card>
-                )}
 
                 {/* Notes */}
                 {payment.notes && (
@@ -313,6 +379,7 @@ export default function PaymentShow({ payment }: Props) {
                                 Notes
                             </CardTitle>
                         </CardHeader>
+
                         <CardContent>
                             <p className="whitespace-pre-line text-sm text-foreground">
                                 {payment.notes}
@@ -320,80 +387,24 @@ export default function PaymentShow({ payment }: Props) {
                         </CardContent>
                     </Card>
                 )}
-
-                {/* Audit trail */}
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-base">
-                            <User className="h-4 w-4 text-muted-foreground" />
-                            Audit trail
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="grid gap-4 sm:grid-cols-2">
-                        <DetailRow
-                            label="Recorded"
-                            value={payment.created_at ?? "—"}
-                        />
-                        <DetailRow
-                            label="Last updated"
-                            value={payment.updated_at ?? "—"}
-                        />
-                        {payment.confirmed_at && (
-                            <DetailRow
-                                label="Confirmed"
-                                value={payment.confirmed_at}
-                            />
-                        )}
-                        {payment.processed_at && (
-                            <DetailRow
-                                label="Processed"
-                                value={payment.processed_at}
-                            />
-                        )}
-                    </CardContent>
-                </Card>
             </div>
         </>
     );
 }
 
 /* -------------------------------------------------------------------------- */
-/*                               Sub-components                               */
+/*                                   Layout                                   */
 /* -------------------------------------------------------------------------- */
-
-function DetailRow({
-    label,
-    value,
-    mono,
-    emphasis,
-}: {
-    label: string;
-    value: string | number | null | undefined;
-    mono?: boolean;
-    emphasis?: boolean;
-}) {
-    return (
-        <div className="flex items-baseline justify-between gap-3">
-            <span className="text-xs text-muted-foreground">{label}</span>
-            <span
-                className={cn(
-                    "truncate text-right text-sm",
-                    mono && "font-mono",
-                    emphasis ? "font-semibold text-primary" : "text-foreground",
-                )}
-            >
-                {value ?? "—"}
-            </span>
-        </div>
-    );
-}
 
 PaymentShow.layout = (props: Props) => ({
     breadcrumbs: [
-        { title: "Payments", href: "/payments" },
         {
-            title: props.payment ? `Payment #${props.payment.id}` : "Payment",
-            href: `/payments/${props.payment?.id ?? ""}`,
+            title: "Payments",
+            href: paymentsIndex().url,
+        },
+        {
+            title: `Payment #${props.payment.id}`,
+            href: `/payments/${props.payment.id}`,
         },
     ],
 });

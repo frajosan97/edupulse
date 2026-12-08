@@ -1,6 +1,6 @@
 // resources/js/pages/modules/index.tsx
 import { Head, Link, router, usePage } from "@inertiajs/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     BookOpen,
     Eye,
@@ -17,7 +17,11 @@ import {
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
-import type { Column, DataTableFilters } from "@/types/data-table";
+import type {
+    DataTableColumn,
+    DataTableFilters,
+    RouteAction,
+} from "@/types/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +35,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 
 // Wayfinder-generated route helpers
 import {
@@ -45,16 +49,6 @@ import {
 import type { PaginatedData, Module } from "@/types";
 
 /* ------------------------------------------------------------------ */
-/* Formatting                                                          */
-/* ------------------------------------------------------------------ */
-
-const currency = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "KES",
-    maximumFractionDigits: 2,
-});
-
-/* ------------------------------------------------------------------ */
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -65,8 +59,21 @@ interface ModuleFiltersFull extends DataTableFilters {
 
 interface Props {
     modules: PaginatedData<Module>;
-    filters: ModuleFiltersFull;
+    filters?: Partial<ModuleFiltersFull>;
 }
+
+/**
+ * Defaults mirror the backend (`Module::DEFAULT_SORT_DIRECTION = 'asc'`)
+ * so the first render matches what the server would produce with no query.
+ */
+const DEFAULT_FILTERS = {
+    search: "",
+    status: "",
+    featured: false,
+    sort: "",
+    dir: "asc",
+    per_page: 10,
+} as const satisfies ModuleFiltersFull;
 
 /* ------------------------------------------------------------------ */
 /* Module icon                                                         */
@@ -102,8 +109,29 @@ function ModuleIcon({ icon }: { icon: string | null }) {
 
 export default function ModuleIndex({ modules, filters }: Props) {
     const { flash } = usePage<{
-        flash?: { success?: string; error?: string };
+        flash?: { success?: string | null; error?: string | null } | null;
     }>().props;
+
+    const resolvedFilters: ModuleFiltersFull = useMemo(() => {
+        const status =
+            filters?.status === "active" || filters?.status === "inactive"
+                ? filters.status
+                : DEFAULT_FILTERS.status;
+
+        const dir =
+            filters?.dir === "asc" || filters?.dir === "desc"
+                ? filters.dir
+                : DEFAULT_FILTERS.dir;
+
+        return {
+            search: filters?.search ?? DEFAULT_FILTERS.search,
+            status,
+            featured: Boolean(filters?.featured ?? DEFAULT_FILTERS.featured),
+            sort: filters?.sort ?? DEFAULT_FILTERS.sort,
+            dir,
+            per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
+        };
+    }, [filters]);
 
     const [deleteTarget, setDeleteTarget] = useState<Module | null>(null);
     const [deleting, setDeleting] = useState(false);
@@ -113,7 +141,7 @@ export default function ModuleIndex({ modules, filters }: Props) {
         if (flash?.error) toast.error(flash.error);
     }, [flash?.success, flash?.error]);
 
-    const confirmDelete = () => {
+    const confirmDelete = useCallback(() => {
         if (!deleteTarget || deleting) return;
 
         const target = deleteTarget;
@@ -122,28 +150,53 @@ export default function ModuleIndex({ modules, filters }: Props) {
         router.delete(modulesDestroy(target.id).url, {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
-            onError: () => toast.error("Failed to delete module."),
+            onError: () => {
+                toast.error("Failed to delete module.");
+                setDeleteTarget(null);
+            },
             onFinish: () => setDeleting(false),
         });
-    };
+    }, [deleteTarget, deleting]);
 
-    const toggleFeatured = () => {
-        const params: Record<string, string | boolean> = {
-            featured: !filters.featured,
+    const toggleFeatured = useCallback(() => {
+        const params: Record<string, string | number | boolean> = {
+            featured: !resolvedFilters.featured,
+            per_page: resolvedFilters.per_page ?? DEFAULT_FILTERS.per_page,
         };
-        if (filters.search) params.search = filters.search;
-        if (filters.status) params.status = filters.status;
-        if (filters.sort) params.sort = filters.sort;
-        if (filters.dir) params.dir = filters.dir;
+
+        if (resolvedFilters.search) params.search = resolvedFilters.search;
+        if (resolvedFilters.status) params.status = resolvedFilters.status;
+        if (resolvedFilters.sort) params.sort = resolvedFilters.sort;
+        // Only forward a real direction; never send dir="".
+        if (resolvedFilters.dir === "asc" || resolvedFilters.dir === "desc") {
+            params.dir = resolvedFilters.dir;
+        }
 
         router.get(modulesIndex({ query: params }).url, undefined, {
             preserveScroll: true,
             preserveState: true,
             replace: true,
         });
-    };
+    }, [resolvedFilters]);
 
-    const columns: Column<Module>[] = useMemo(
+    /**
+     * DataTable expects `routeAction.url(params?) => string`, while the
+     * Wayfinder helper is `modulesIndex({ query }) => { url }`. Wrap once.
+     */
+    const routeAction: RouteAction = useMemo(
+        () => ({
+            url: (params) =>
+                modulesIndex({
+                    query: (params ?? {}) as Record<
+                        string,
+                        string | number | boolean
+                    >,
+                }).url,
+        }),
+        [],
+    );
+
+    const columns: DataTableColumn<Module>[] = useMemo(
         () => [
             {
                 key: "name",
@@ -197,10 +250,10 @@ export default function ModuleIndex({ modules, filters }: Props) {
                 cell: (m) => (
                     <div>
                         <div className="font-medium text-foreground">
-                            {currency.format(m.base_price)}
+                            {formatCurrency(m.base_price)}
                         </div>
                         <div className="truncate text-xs text-muted-foreground">
-                            +{currency.format(m.per_student_price)}/student
+                            +{formatCurrency(m.per_student_price)}/student
                         </div>
                     </div>
                 ),
@@ -214,7 +267,7 @@ export default function ModuleIndex({ modules, filters }: Props) {
                 className: "hidden md:table-cell",
                 cell: (m) => (
                     <span className="font-medium text-foreground">
-                        {m.included_students.toLocaleString()}
+                        {formatNumber(m.included_students)}
                     </span>
                 ),
             },
@@ -274,15 +327,17 @@ export default function ModuleIndex({ modules, filters }: Props) {
 
                 <DataTable<Module, ModuleFiltersFull>
                     paginator={modules}
-                    filters={filters}
+                    filters={resolvedFilters}
                     columns={columns}
-                    routeAction={modulesIndex}
+                    routeAction={routeAction}
                     rowKey={(m) => m.id}
                     searchPlaceholder="Search by name or code…"
                     emptyIcon={Layers}
                     emptyTitle="No modules found"
                     emptyDescription={
-                        filters.search || filters.status || filters.featured
+                        resolvedFilters.search ||
+                        resolvedFilters.status ||
+                        resolvedFilters.featured
                             ? "Try adjusting your filters."
                             : "Get started by creating your first module."
                     }
@@ -296,15 +351,18 @@ export default function ModuleIndex({ modules, filters }: Props) {
                     }
                     toolbar={
                         <Button
-                            variant={filters.featured ? "default" : "outline"}
+                            variant={
+                                resolvedFilters.featured ? "default" : "outline"
+                            }
                             size="sm"
                             onClick={toggleFeatured}
                             className="h-9"
+                            aria-pressed={resolvedFilters.featured}
                         >
                             <Star
                                 className={cn(
                                     "mr-1.5 h-3.5 w-3.5",
-                                    filters.featured && "fill-current",
+                                    resolvedFilters.featured && "fill-current",
                                 )}
                             />
                             Featured

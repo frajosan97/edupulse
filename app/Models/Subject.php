@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Subject extends Model
@@ -17,7 +19,6 @@ class Subject extends Model
         'description',
         'curriculum_id',
         'pathway_id',
-        'department_id',
         'grading_system_id',
         'type',
         'has_theory',
@@ -29,7 +30,6 @@ class Subject extends Model
         'theory_weightage',
         'practical_weightage',
         'is_active',
-        'created_by',
     ];
 
     protected $casts = [
@@ -37,85 +37,54 @@ class Subject extends Model
         'has_practical' => 'boolean',
         'theory_hours' => 'integer',
         'practical_hours' => 'integer',
-        'passing_score' => 'decimal:2',
-        'max_score' => 'decimal:2',
-        'theory_weightage' => 'decimal:2',
-        'practical_weightage' => 'decimal:2',
+        'passing_score' => 'float',
+        'max_score' => 'float',
+        'theory_weightage' => 'float',
+        'practical_weightage' => 'float',
         'is_active' => 'boolean',
     ];
 
-    public const SWAHILI_CODES = ['102', '102-1'];
+    // ---------------------------------------------------------------------
+    // Relationships
+    // ---------------------------------------------------------------------
 
-    // Relationships (unchanged) ...
-
-    public function curriculum()
+    public function curriculum(): BelongsTo
     {
         return $this->belongsTo(Curriculum::class);
     }
 
-    public function pathway()
+    public function pathway(): BelongsTo
     {
         return $this->belongsTo(Pathway::class);
     }
 
-    public function department()
-    {
-        return $this->belongsTo(Department::class);
-    }
-
-    public function gradingSystem()
+    public function gradingSystem(): BelongsTo
     {
         return $this->belongsTo(GradingSystem::class);
     }
 
-    public function getGradingSystem()
+    public function teacherAssignments(): HasMany
     {
-        if ($this->grading_system_id) {
-            return $this->gradingSystem;
-        }
-
-        return GradingSystem::default()->first();
+        return $this->hasMany(TeacherSubjectAssignment::class);
     }
 
-    public function createdBy()
-    {
-        return $this->belongsTo(User::class, 'created_by');
-    }
-
-    public function teachers()
-    {
-        return $this->belongsToMany(User::class, 'teacher_subjects', 'subject_id', 'teacher_id')
-            ->withPivot('class_id', 'class_stream_id', 'role', 'can_grade', 'can_finalize_grades', 'allocated_hours', 'teaching_schedule', 'is_active', 'notes', 'assigned_by')
-            ->withTimestamps();
-    }
-
-    public function subjectTeachers()
-    {
-        return $this->hasMany(TeacherSubject::class);
-    }
-
-    public function students()
-    {
-        return $this->belongsToMany(Student::class, 'student_subjects')
-            ->withPivot('class_id', 'is_active')
-            ->withTimestamps();
-    }
-
-    public function studentSubjects()
+    public function studentSubjects(): HasMany
     {
         return $this->hasMany(StudentSubject::class);
     }
 
-    public function results()
-    {
-        return $this->hasMany(Result::class);
-    }
-
-    // Scopes (unchanged except byCurriculum / forCurriculum)
+    // ---------------------------------------------------------------------
+    // Scopes
+    // ---------------------------------------------------------------------
 
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
+    }
+
+    public function scopeOfType($query, string $type)
+    {
+        return $query->where('type', $type);
     }
 
     public function scopeCore($query)
@@ -128,42 +97,19 @@ class Subject extends Model
         return $query->where('type', 'elective');
     }
 
-    /**
-     * Filter by curriculum "flavour": 'cbe' or '844'.
-     * Shared subjects (curriculum_id IS NULL) are included in both.
-     */
-    public function scopeByCurriculum($query, string $type)
+    public function scopeForCurriculum($query, int $curriculumId)
     {
-        $code = $type === 'cbe' ? 'CBC' : '844';
-
-        return $query->where(function ($q) use ($code) {
-            $q->whereNull('curriculum_id')
-                ->orWhereHas('curriculum', fn($q) => $q->where('code', $code));
-        });
+        return $query->where('curriculum_id', $curriculumId);
     }
 
-    /**
-     * Filter by a specific curriculum id, including shared subjects.
-     */
-    public function scopeForCurriculum($query, $curriculumId)
+    public function scopeForPathway($query, int $pathwayId)
     {
-        return $query->where(function ($q) use ($curriculumId) {
-            $q->where('curriculum_id', $curriculumId)
-                ->orWhereNull('curriculum_id');
-        });
+        return $query->where('pathway_id', $pathwayId);
     }
 
-    public function scopeForPathway($query, $pathwayId)
+    public function scopeWithoutPathway($query)
     {
-        return $query->where(function ($q) use ($pathwayId) {
-            $q->where('pathway_id', $pathwayId)
-                ->orWhereNull('pathway_id');
-        });
-    }
-
-    public function scopeWithTheory($query)
-    {
-        return $query->where('has_theory', true);
+        return $query->whereNull('pathway_id');
     }
 
     public function scopeWithPractical($query)
@@ -171,17 +117,39 @@ class Subject extends Model
         return $query->where('has_practical', true);
     }
 
-    public function scopeSwahili($query)
+    public function scopeSearch($query, string $term)
     {
-        return $query->whereIn('code', self::SWAHILI_CODES);
+        return $query->where(function ($q) use ($term) {
+            $q->where('name', 'like', "%{$term}%")
+                ->orWhere('code', 'like', "%{$term}%")
+                ->orWhere('short_name', 'like', "%{$term}%");
+        });
     }
 
-    public function scopeNotSwahili($query)
+    // ---------------------------------------------------------------------
+    // Accessors
+    // ---------------------------------------------------------------------
+
+    public function getDisplayNameAttribute(): string
     {
-        return $query->whereNotIn('code', self::SWAHILI_CODES);
+        return $this->short_name
+            ? "{$this->name} ({$this->short_name})"
+            : $this->name;
     }
 
+    public function getTotalHoursAttribute(): int
+    {
+        return (int) ($this->theory_hours ?? 0) + (int) ($this->practical_hours ?? 0);
+    }
+
+    public function getIsCompositeAttribute(): bool
+    {
+        return $this->has_theory && $this->has_practical;
+    }
+
+    // ---------------------------------------------------------------------
     // Helpers
+    // ---------------------------------------------------------------------
 
     public function isCore(): bool
     {
@@ -193,86 +161,36 @@ class Subject extends Model
         return $this->type === 'elective';
     }
 
-    public function isCBC(): bool
-    {
-        // Shared subjects (no curriculum) are usable in CBC too.
-        if ($this->curriculum_id === null) {
-            return true;
-        }
-
-        return $this->curriculum?->code === 'CBC';
-    }
-
-    public function isEightFourFour(): bool
-    {
-        if ($this->curriculum_id === null) {
-            return true;
-        }
-
-        return $this->curriculum?->code === '844';
-    }
-
-    public function belongsToPathway(): bool
-    {
-        return $this->pathway_id !== null;
-    }
-
-    public function belongsToCurriculum(): bool
-    {
-        return $this->curriculum_id !== null;
-    }
-
-    public function isSwahili(): bool
-    {
-        return in_array((string) $this->code, self::SWAHILI_CODES, true);
-    }
-
-    public function getFullNameAttribute(): string
-    {
-        return "{$this->name} ({$this->code})";
-    }
-
-    public function getTypeLabelAttribute(): string
-    {
-        $labels = [
-            'core' => 'Core Subject',
-            'elective' => 'Elective Subject',
-            'optional' => 'Optional Subject',
-            'extracurricular' => 'Extracurricular Activity',
-        ];
-
-        return $labels[$this->type] ?? $this->type;
-    }
-
     /**
-     * Replaces the old curriculum_type-based accessor.
-     * Shared subjects (no curriculum) report "Both Curricula".
+     * Resolve the grading system: subject → curriculum → global default.
      */
-    public function getCurriculumTypeLabelAttribute(): string
+    public function resolveGradingSystem(): ?GradingSystem
     {
-        if ($this->curriculum_id === null) {
-            return 'Both Curricula';
-        }
-
-        return match ($this->curriculum?->code) {
-            'CBC' => 'CBC',
-            '844' => '8-4-4',
-            default => 'General',
-        };
+        return $this->gradingSystem
+            ?? $this->curriculum?->gradingSystem
+            ?? GradingSystem::getDefault();
     }
 
-    public function getCurriculumPathwayLabelAttribute(): string
+    public function computeWeightedScore(?float $theoryScore, ?float $practicalScore): ?float
     {
-        $parts = [];
-
-        if ($this->curriculum) {
-            $parts[] = $this->curriculum->code;
+        if (!$this->has_theory && !$this->has_practical) {
+            return null;
         }
 
-        if ($this->pathway) {
-            $parts[] = $this->pathway->code;
+        $theoryWeight = $this->theory_weightage ?? 100;
+        $practicalWeight = $this->practical_weightage ?? 0;
+
+        if (!$this->has_practical) {
+            return $theoryScore;
         }
 
-        return implode(' - ', $parts) ?: 'General';
+        if (!$this->has_theory) {
+            return $practicalScore;
+        }
+
+        $total = ($theoryScore ?? 0) * ($theoryWeight / 100)
+            + ($practicalScore ?? 0) * ($practicalWeight / 100);
+
+        return round($total, 2);
     }
 }

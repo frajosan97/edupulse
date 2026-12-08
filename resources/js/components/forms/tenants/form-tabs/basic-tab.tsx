@@ -1,16 +1,13 @@
-// resources/js/components/tenants/tabs/basic-tab.tsx
 import { Building2, Mail, Phone, UserRound } from "lucide-react";
 
-import { cn } from "@/lib/utils";
-import { FormSelect, RSOption, selectValue } from "@/components/ui/form-select";
+import { FormSelect, selectValue } from "@/components/ui/form-select";
+import type { RSOption } from "@/components/ui/form-select";
+import { Field } from "@/components/input-form-field";
+import { Input } from "@/components/ui/input";
+import SectionHeading from "@/components/section-heading";
 
-import { Field, SectionHeader, inputClass } from "../shared/helpers";
-import type { TenantFormPayload } from "../shared/types";
-
-const STATUS_OPTIONS: RSOption<"active" | "inactive">[] = [
-    { value: "active", label: "Active" },
-    { value: "inactive", label: "Inactive" },
-];
+import type { InstitutionType, TenantStatus } from "@/types/enums";
+import type { TenantFormPayload } from "@/types/tenant";
 
 interface Props {
     data: TenantFormPayload;
@@ -24,112 +21,176 @@ interface Props {
     };
 }
 
+const INSTITUTION_OPTIONS: RSOption<InstitutionType>[] = [
+    { value: "primary", label: "Primary" },
+    { value: "secondary", label: "Secondary" },
+    { value: "college", label: "College" },
+    { value: "university", label: "University" },
+];
+
+const STATUS_OPTIONS: RSOption<TenantStatus>[] = [
+    { value: "pending", label: "Pending" },
+    { value: "active", label: "Active" },
+    { value: "suspended", label: "Suspended" },
+    { value: "cancelled", label: "Cancelled" },
+];
+
 export function BasicTab({ data, errors, setData }: Props) {
     return (
-        <section className="space-y-4 rounded-xl border border-sidebar-border/70 bg-card px-4 py-3">
-            <div>
-                <SectionHeader icon={Building2} title="Tenant" />
-                <div className="grid gap-3 sm:grid-cols-2">
+        <section className="space-y-6">
+            <div className="rounded-xl border bg-card p-4 sm:p-5">
+                <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                        <Field
+                            label="School / Organisation name"
+                            error={errors.name}
+                        >
+                            <Input
+                                id="name"
+                                value={data.name}
+                                onChange={(event) =>
+                                    setData("name", event.target.value)
+                                }
+                                placeholder="e.g. Nairobi Academy"
+                                autoFocus
+                                required
+                            />
+                        </Field>
+                    </div>
+
                     <Field
-                        label="School / Organisation name"
-                        error={errors.name}
-                        required
+                        label="Institution type"
+                        error={errors.institution_type}
                     >
-                        <input
-                            className={inputClass}
-                            value={data.name}
-                            onChange={(e) => setData("name", e.target.value)}
-                            placeholder="e.g. Nairobi Academy"
-                            autoFocus
-                            required
+                        <FormSelect<RSOption<InstitutionType>>
+                            usePortal
+                            isSearchable={false}
+                            options={INSTITUTION_OPTIONS}
+                            value={
+                                INSTITUTION_OPTIONS.find(
+                                    (option) =>
+                                        option.value === data.institution_type,
+                                ) ?? null
+                            }
+                            onChange={(option) => {
+                                const value = selectValue(option);
+
+                                if (value != null) {
+                                    setData("institution_type", value);
+                                }
+                            }}
                         />
                     </Field>
 
                     <Field label="Status" error={errors.status}>
-                        <FormSelect<RSOption<"active" | "inactive">>
+                        <FormSelect<RSOption<TenantStatus>>
+                            usePortal
                             isSearchable={false}
                             options={STATUS_OPTIONS}
                             value={
                                 STATUS_OPTIONS.find(
-                                    (o) => o.value === data.status,
-                                ) ?? STATUS_OPTIONS[0]
+                                    (option) => option.value === data.status,
+                                ) ??
+                                STATUS_OPTIONS[0] ??
+                                null
                             }
-                            onChange={(opt) => {
-                                const v = selectValue(opt);
-                                if (v) setData("status", v);
+                            onChange={(option) => {
+                                const value = selectValue(option);
+
+                                if (value != null) {
+                                    setData("status", value);
+                                }
                             }}
                         />
                     </Field>
                 </div>
             </div>
 
-            <div>
-                <SectionHeader
-                    icon={UserRound}
-                    title="Contact person"
-                    description="Primary contact for billing and support."
-                />
-                <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border bg-card p-4 sm:p-5">
+                <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
                     <Field label="Full name" error={errors.contact_name}>
-                        <input
-                            className={inputClass}
+                        <Input
+                            id="contact_name"
                             value={data.contact_name}
-                            onChange={(e) =>
-                                setData("contact_name", e.target.value)
+                            onChange={(event) =>
+                                setData("contact_name", event.target.value)
                             }
                             placeholder="Jane Doe"
                             autoComplete="name"
                         />
                     </Field>
 
-                    <Field label="Email" error={errors.email} required>
+                    <Field label="Email" error={errors.email}>
                         <div className="relative">
-                            <Mail className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                            <input
+                            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                                id="email"
                                 type="email"
-                                className={cn(inputClass, "pl-8")}
                                 value={data.email}
-                                onChange={(e) =>
-                                    setData("email", e.target.value)
+                                onChange={(event) =>
+                                    setData("email", event.target.value)
                                 }
                                 placeholder="jane@school.ac.ke"
                                 autoComplete="email"
+                                className="pl-9"
                                 required
+                            />
+                        </div>
+                    </Field>
+
+                    <Field label="Billing email" error={errors.billing_email}>
+                        <div className="relative">
+                            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                                id="billing_email"
+                                type="email"
+                                value={data.billing_email}
+                                onChange={(event) =>
+                                    setData("billing_email", event.target.value)
+                                }
+                                placeholder="billing@school.ac.ke"
+                                autoComplete="email"
+                                className="pl-9"
                             />
                         </div>
                     </Field>
 
                     <Field
                         label="Phone"
+                        hint="Used for SMS notifications and communication."
                         error={errors.phone}
-                        hint="Used for SMS notifications."
                     >
                         <div className="relative">
-                            <Phone className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                            <input
-                                className={cn(inputClass, "pl-8")}
+                            <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                                id="phone"
                                 value={data.phone}
-                                onChange={(e) =>
-                                    setData("phone", e.target.value)
+                                onChange={(event) =>
+                                    setData("phone", event.target.value)
                                 }
                                 placeholder="07XX XXX XXX"
                                 autoComplete="tel"
+                                className="pl-9"
                             />
                         </div>
                     </Field>
 
-                    <Field
-                        label="Address"
-                        error={errors.address}
-                        hint="Postal / physical address."
-                    >
-                        <input
-                            className={inputClass}
-                            value={data.address}
-                            onChange={(e) => setData("address", e.target.value)}
-                            placeholder="P.O. Box 1234, Nairobi"
-                        />
-                    </Field>
+                    <div className="sm:col-span-2">
+                        <Field
+                            label="Address"
+                            hint="Postal or physical address."
+                            error={errors.address}
+                        >
+                            <Input
+                                id="address"
+                                value={data.address}
+                                onChange={(event) =>
+                                    setData("address", event.target.value)
+                                }
+                                placeholder="P.O. Box 1234, Nairobi"
+                            />
+                        </Field>
+                    </div>
                 </div>
             </div>
         </section>

@@ -1,8 +1,13 @@
-// resources/js/pages/payments/index.tsx
 import { Head, Link, router, usePage } from "@inertiajs/react";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
 import {
-    AlertCircle,
+    useCallback,
+    useEffect,
+    useMemo,
+    useState,
+    type ComponentType,
+} from "react";
+import {
+    CheckCircle,
     CheckCircle2,
     CircleDollarSign,
     Clock,
@@ -12,6 +17,7 @@ import {
     Pencil,
     Plus,
     Receipt,
+    RotateCcw,
     Trash2,
     Wallet,
     XCircle,
@@ -19,16 +25,16 @@ import {
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
-import type { Column, DataTableFilters } from "@/types/data-table";
+import type {
+    DataTableColumn,
+    DataTableFilters,
+    RouteAction,
+} from "@/types/data-table";
+
 import { PageHeader } from "@/components/page-header";
 import { StatsCards, type StatCardData } from "@/components/stats-cards";
 import { Button } from "@/components/ui/button";
-import {
-    Dialog,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog";
+
 import {
     AlertDialog,
     AlertDialogAction,
@@ -39,12 +45,9 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
 
-import { PaymentForm } from "@/components/forms/payments";
-import { currency } from "@/lib/payment-form";
+import { cn, formatCurrency, formatDate, formatTime } from "@/lib/utils";
 
-// Wayfinder Imports
 import {
     index as paymentsIndex,
     destroy as paymentsDestroy,
@@ -55,38 +58,39 @@ import type {
     PaginatedData,
     InvoiceRef,
     Payment,
+    PaymentDetails,
+    PaymentMethodField,
     PaymentMethodRef,
-    PaymentStats,
     PaymentStatus,
 } from "@/types";
+import { PaymentFormDialog } from "@/components/modals/landlord/payment-form-dialog";
 
 /* -------------------------------------------------------------------------- */
-/*                                   Types                                    */
+/* Types                                                                      */
 /* -------------------------------------------------------------------------- */
 
-/**
- * ✅ Nullable fields removed — `DataTableFilters` index signature rejects
- * `null`. Optional fields (`?:`) map to `X | undefined`, which is allowed.
- */
 interface PaymentFiltersFull extends DataTableFilters {
     status: "" | PaymentStatus;
-    invoice_id?: number | string;
-    date_from?: string;
-    date_to?: string;
+    invoice_id: number | string | "";
+    date_from: string;
+    date_to: string;
 }
 
 interface Props {
     payments: PaginatedData<Payment>;
-    filters: PaymentFiltersFull;
-    stats?: PaymentStats;
-    invoices?: InvoiceRef[];
-    paymentMethods?: PaymentMethodRef[];
-    hasShowRoute?: boolean;
+    filters?: Partial<PaymentFiltersFull>;
+    invoices: InvoiceRef[];
+    paymentMethods: PaymentMethodRef[];
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                   Status                                   */
-/* -------------------------------------------------------------------------- */
+interface PaymentStats {
+    total_collected: number;
+    total_pending: number;
+    completed_count: number;
+    failed_count: number;
+    refunded_count: number;
+    total_count: number;
+}
 
 interface StatusConfig {
     label: string;
@@ -94,47 +98,190 @@ interface StatusConfig {
     icon: ComponentType<{ className?: string }>;
 }
 
+type QueryParams = Record<string, string | number | boolean>;
+
+/* -------------------------------------------------------------------------- */
+/* Defaults                                                                   */
+/* -------------------------------------------------------------------------- */
+
+const PAYMENT_STATUSES: PaymentStatus[] = [
+    "pending",
+    "completed",
+    "failed",
+    "refunded",
+];
+
+const DEFAULT_FILTERS: PaymentFiltersFull = {
+    search: "",
+    status: "",
+    invoice_id: "",
+    date_from: "",
+    date_to: "",
+    sort: "",
+    dir: "desc",
+    per_page: 10,
+};
+
+/* -------------------------------------------------------------------------- */
+/* Filter helpers                                                             */
+/* -------------------------------------------------------------------------- */
+
+function resolveFilters(
+    filters?: Partial<PaymentFiltersFull>,
+): PaymentFiltersFull {
+    const status = filters?.status ?? "";
+
+    return {
+        search: filters?.search ?? "",
+        status: PAYMENT_STATUSES.includes(status as PaymentStatus)
+            ? (status as PaymentStatus)
+            : "",
+        invoice_id: filters?.invoice_id ?? "",
+        date_from: filters?.date_from ?? "",
+        date_to: filters?.date_to ?? "",
+        sort: filters?.sort ?? "",
+        dir:
+            filters?.dir === "asc" || filters?.dir === "desc"
+                ? filters.dir
+                : DEFAULT_FILTERS.dir,
+        per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
+    };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Invoice helpers                                                            */
+/* -------------------------------------------------------------------------- */
+
+function getInvoiceAmountDue(invoice: {
+    total: number | string;
+    amount_paid?: number | string | null;
+    amount_due?: number | string | null;
+}): number {
+    if (invoice.amount_due !== undefined && invoice.amount_due !== null) {
+        return Math.max(0, Number(invoice.amount_due));
+    }
+
+    const total = Number(invoice.total ?? 0);
+    const amountPaid = Number(invoice.amount_paid ?? 0);
+
+    return Math.max(0, total - amountPaid);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Stats                                                                      */
+/* -------------------------------------------------------------------------- */
+
+function computeStats(payments: Payment[]): PaymentStats {
+    return payments.reduce<PaymentStats>(
+        (totals, payment) => {
+            const amount = Number(payment.amount ?? 0);
+
+            switch (payment.status) {
+                case "completed":
+                    totals.total_collected += amount;
+                    totals.completed_count += 1;
+                    break;
+                case "pending":
+                    totals.total_pending += amount;
+                    break;
+                case "failed":
+                    totals.failed_count += 1;
+                    break;
+                case "refunded":
+                    totals.refunded_count += 1;
+                    break;
+            }
+
+            totals.total_count += 1;
+            return totals;
+        },
+        {
+            total_collected: 0,
+            total_pending: 0,
+            completed_count: 0,
+            failed_count: 0,
+            refunded_count: 0,
+            total_count: 0,
+        },
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Payment details display helper                                             */
+/* -------------------------------------------------------------------------- */
+
+function getPaymentLabel(payment: Payment): {
+    primary: string;
+    secondary: string;
+    primaryKey: string | null;
+} {
+    const details: PaymentDetails = payment.payment_details ?? {};
+    const fields: PaymentMethodField[] =
+        payment.payment_method?.config?.fields ?? [];
+
+    const labelFor = (key: string, fallback: string): string => {
+        const field = fields.find((f) => f.key === key);
+        return field?.label ?? fallback;
+    };
+
+    const preferredKeys = ["transaction_id", "reference"];
+    const preferredKey = preferredKeys.find(
+        (key) =>
+            details[key] !== null &&
+            details[key] !== undefined &&
+            details[key] !== "",
+    );
+
+    const primaryKey =
+        preferredKey ??
+        Object.keys(details).find(
+            (key) =>
+                details[key] !== null &&
+                details[key] !== undefined &&
+                details[key] !== "",
+        ) ??
+        null;
+
+    const primary = primaryKey
+        ? `${labelFor(primaryKey, primaryKey)}: ${String(details[primaryKey])}`
+        : `#${payment.id}`;
+
+    const secondary = payment.payment_method?.name ?? "—";
+
+    return { primary, secondary, primaryKey };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Status                                                                     */
+/* -------------------------------------------------------------------------- */
+
 const STATUS_MAP: Record<PaymentStatus, StatusConfig> = {
     pending: {
         label: "Pending",
-        className:
-            "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+        className: "bg-yellow-100 text-yellow-800",
         icon: Clock,
     },
     completed: {
         label: "Completed",
-        className:
-            "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-        icon: CheckCircle2,
-    },
-    paid: {
-        label: "Paid",
-        className:
-            "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-        icon: CheckCircle2,
+        className: "bg-green-100 text-green-800",
+        icon: CheckCircle,
     },
     failed: {
         label: "Failed",
-        className: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
+        className: "bg-red-100 text-red-800",
         icon: XCircle,
     },
     refunded: {
         label: "Refunded",
-        className:
-            "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-        icon: AlertCircle,
-    },
-    cancelled: {
-        label: "Cancelled",
-        className:
-            "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-        icon: XCircle,
+        className: "bg-gray-100 text-gray-800",
+        icon: RotateCcw,
     },
 };
 
 function StatusBadge({ status }: { status: PaymentStatus }) {
-    const config = STATUS_MAP[status];
+    const config = STATUS_MAP[status] ?? STATUS_MAP.pending;
     const Icon = config.icon;
+
     return (
         <span
             className={cn(
@@ -149,134 +296,242 @@ function StatusBadge({ status }: { status: PaymentStatus }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                    Page                                    */
+/* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
 export default function PaymentIndex({
     payments,
     filters,
-    stats = {},
     invoices = [],
     paymentMethods = [],
-    hasShowRoute = false,
 }: Props) {
     const { flash } = usePage<{
-        flash?: { success?: string; error?: string };
+        flash?: {
+            success?: string | null;
+            error?: string | null;
+        } | null;
     }>().props;
 
-    const [createOpen, setCreateOpen] = useState(false);
+    const resolvedFilters = useMemo(() => resolveFilters(filters), [filters]);
+
+    const records = payments?.data ?? [];
+
+    /* ---------------------------------------------------------------------- */
+    /* Dialog and deletion state                                               */
+    /* ---------------------------------------------------------------------- */
+
+    const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
     const [editTarget, setEditTarget] = useState<Payment | null>(null);
+
     const [deleteTarget, setDeleteTarget] = useState<Payment | null>(null);
     const [deleting, setDeleting] = useState(false);
 
+    /* ---------------------------------------------------------------------- */
+    /* Notifications                                                           */
+    /* ---------------------------------------------------------------------- */
+
     useEffect(() => {
-        if (flash?.success) toast.success(flash.success);
-        if (flash?.error) toast.error(flash.error);
+        if (flash?.success) {
+            toast.success(flash.success);
+        }
+
+        if (flash?.error) {
+            toast.error(flash.error);
+        }
     }, [flash?.success, flash?.error]);
 
-    const invoicesForEdit = useMemo<InvoiceRef[]>(() => {
-        const inv = editTarget?.invoice;
-        if (!inv) return invoices;
+    /* ---------------------------------------------------------------------- */
+    /* Routes                                                                  */
+    /* ---------------------------------------------------------------------- */
 
-        const exists = invoices.some((i) => i.id === inv.id);
-        if (exists) return invoices;
+    const routeAction: RouteAction = useMemo(
+        () => ({
+            url: (params) =>
+                paymentsIndex({
+                    query: (params ?? {}) as QueryParams,
+                }).url,
+        }),
+        [],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Reload                                                                  */
+    /* ---------------------------------------------------------------------- */
+
+    const reloadAll = useCallback(() => {
+        router.reload({
+            only: ["payments", "invoices", "paymentMethods"],
+        });
+    }, []);
+
+    /* ---------------------------------------------------------------------- */
+    /* Payment dialog handlers                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const openCreateDialog = useCallback(() => {
+        setEditTarget(null);
+        setPaymentDialogOpen(true);
+    }, []);
+
+    const openEditDialog = useCallback((payment: Payment) => {
+        setEditTarget(payment);
+        setPaymentDialogOpen(true);
+    }, []);
+
+    const closePaymentDialog = useCallback(() => {
+        setPaymentDialogOpen(false);
+        setEditTarget(null);
+    }, []);
+
+    const handlePaymentDialogChange = useCallback((open: boolean) => {
+        setPaymentDialogOpen(open);
+
+        if (!open) {
+            setEditTarget(null);
+        }
+    }, []);
+
+    const handlePaymentSuccess = useCallback(() => {
+        closePaymentDialog();
+        reloadAll();
+    }, [closePaymentDialog, reloadAll]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Invoice options for editing                                             */
+    /* ---------------------------------------------------------------------- */
+
+    const invoicesForEdit = useMemo<InvoiceRef[]>(() => {
+        const invoice = editTarget?.invoice;
+
+        if (!invoice) {
+            return invoices;
+        }
+
+        const exists = invoices.some((item) => item.id === invoice.id);
+
+        if (exists) {
+            return invoices;
+        }
+
+        const amountPaid = Number(invoice.amount_paid ?? 0);
+        const total = Number(invoice.total ?? 0);
 
         return [
             {
-                id: inv.id,
-                invoice_number: inv.invoice_number,
-                total: inv.total,
-                amount_paid: inv.amount_paid,
-                amount_due: inv.amount_due,
-                status: inv.status,
-            },
+                ...invoice,
+                id: invoice.id,
+                invoice_number: invoice.invoice_number,
+                total,
+                amount_paid: amountPaid,
+                amount_due: getInvoiceAmountDue({
+                    total,
+                    amount_paid: amountPaid,
+                    amount_due: invoice.amount_due,
+                }),
+            } as InvoiceRef,
             ...invoices,
         ];
     }, [invoices, editTarget]);
 
-    const confirmDelete = () => {
-        if (!deleteTarget || deleting) return;
+    /* ---------------------------------------------------------------------- */
+    /* Delete                                                                  */
+    /* ---------------------------------------------------------------------- */
 
-        const target = deleteTarget;
+    const confirmDelete = useCallback(() => {
+        if (!deleteTarget || deleting) {
+            return;
+        }
+
         setDeleting(true);
 
-        router.delete(paymentsDestroy(target.id).url, {
+        router.delete(paymentsDestroy(deleteTarget.id).url, {
             preserveScroll: true,
-            onSuccess: () => setDeleteTarget(null),
-            onError: () => toast.error("Failed to delete payment."),
-            onFinish: () => setDeleting(false),
-        });
-    };
 
-    const reloadAll = () =>
-        router.reload({
-            only: ["payments", "stats", "invoices", "paymentMethods"],
-        });
+            onSuccess: () => {
+                setDeleteTarget(null);
+                toast.success("Payment deleted successfully.");
+                reloadAll();
+            },
 
-    /* ------------------------------------------------------------------ */
-    /*                             Stat Cards                             */
-    /* ------------------------------------------------------------------ */
+            onError: () => {
+                toast.error("Failed to delete payment.");
+            },
+
+            onFinish: () => {
+                setDeleting(false);
+            },
+        });
+    }, [deleteTarget, deleting, reloadAll]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Statistics (computed client-side from the current page)                 */
+    /* ---------------------------------------------------------------------- */
+
+    const resolvedStats = useMemo<PaymentStats>(
+        () => computeStats(records),
+        [records],
+    );
 
     const statCards: StatCardData[] = useMemo(
         () => [
             {
                 id: "collected",
-                label: "Collected",
-                value: currency.format(Number(stats.total_collected ?? 0)),
+                label: "Collected (Page)",
+                value: formatCurrency(resolvedStats.total_collected),
                 icon: CheckCircle2,
                 tone: "success",
                 accent: true,
             },
             {
                 id: "pending",
-                label: "Pending",
-                value: currency.format(Number(stats.total_pending ?? 0)),
+                label: "Pending (Page)",
+                value: formatCurrency(resolvedStats.total_pending),
                 icon: Clock,
                 tone: "warning",
             },
             {
                 id: "completed",
-                label: "Completed",
-                value: String(stats.completed_count ?? 0),
+                label: "Completed (Page)",
+                value: String(resolvedStats.completed_count),
                 icon: Receipt,
             },
             {
                 id: "failed",
-                label: "Failed",
-                value: String(stats.failed_count ?? 0),
+                label: "Failed (Page)",
+                value: String(resolvedStats.failed_count),
                 icon: XCircle,
                 tone: "danger",
             },
         ],
-        [
-            stats.total_collected,
-            stats.total_pending,
-            stats.completed_count,
-            stats.failed_count,
-        ],
+        [resolvedStats],
     );
 
-    const columns: Column<Payment>[] = useMemo(
+    /* ---------------------------------------------------------------------- */
+    /* Columns                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const columns: DataTableColumn<Payment>[] = useMemo(
         () => [
             {
-                key: "reference",
+                key: "details",
                 label: "Payment",
-                sortable: true,
                 icon: CreditCard,
-                headerClassName: "w-[22%]",
-                cell: (p) => (
-                    <div className="min-w-0">
-                        <div className="truncate font-medium text-foreground">
-                            {p.reference ??
-                                p.provider_transaction_id ??
-                                `#${p.id}`}
+                headerClassName: "w-[24%]",
+                cell: (payment) => {
+                    const { primary, secondary } = getPaymentLabel(payment);
+
+                    return (
+                        <div className="min-w-0">
+                            <div className="truncate font-medium text-foreground">
+                                {primary}
+                            </div>
+
+                            <div className="truncate text-xs text-muted-foreground">
+                                {secondary}
+                            </div>
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                            {p.payer_name ?? "—"}
-                            {p.provider ? ` · ${p.provider}` : ""}
-                        </div>
-                    </div>
-                ),
+                    );
+                },
             },
             {
                 key: "invoice",
@@ -284,30 +539,49 @@ export default function PaymentIndex({
                 icon: Receipt,
                 headerClassName: "hidden w-[18%] md:table-cell",
                 className: "hidden md:table-cell",
-                cell: (p) => (
-                    <div className="min-w-0">
-                        <div className="truncate font-mono text-xs text-foreground">
-                            {p.invoice?.invoice_number ?? "—"}
+                cell: (payment) => {
+                    const invoice = payment.invoice;
+
+                    if (!invoice) {
+                        return (
+                            <span className="text-sm text-muted-foreground">
+                                —
+                            </span>
+                        );
+                    }
+
+                    const amountDue = getInvoiceAmountDue(invoice);
+
+                    return (
+                        <div className="min-w-0">
+                            <div className="truncate font-mono text-xs text-foreground">
+                                {invoice.invoice_number || "—"}
+                            </div>
+
+                            <div className="truncate text-xs text-muted-foreground">
+                                {formatCurrency(
+                                    amountDue,
+                                    invoice.currency ?? "KES",
+                                )}{" "}
+                                due
+                            </div>
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                            {p.invoice
-                                ? `${currency.format(p.invoice.amount_due)} due`
-                                : ""}
-                        </div>
-                    </div>
-                ),
+                    );
+                },
             },
             {
                 key: "payment_date",
-                label: "Date",
+                label: "Date & Time",
                 sortable: true,
                 icon: Clock,
                 headerClassName: "hidden w-[14%] sm:table-cell",
                 className: "hidden sm:table-cell",
-                cell: (p) => (
-                    <div className="text-sm text-foreground">
-                        {p.formatted_payment_date ?? "—"}
-                    </div>
+                cell: (payment) => (
+                    <span className="text-sm text-foreground">
+                        {formatDate(payment.payment_date) || "—"}
+                        <br />
+                        {formatTime(payment.payment_date) || "—"}
+                    </span>
                 ),
             },
             {
@@ -316,13 +590,17 @@ export default function PaymentIndex({
                 sortable: true,
                 icon: CircleDollarSign,
                 headerClassName: "w-[16%]",
-                cell: (p) => (
-                    <div>
+                cell: (payment) => (
+                    <div className="min-w-0">
                         <div className="font-medium text-foreground">
-                            {currency.format(p.amount)}
+                            {formatCurrency(
+                                payment.amount,
+                                payment.invoice?.currency ?? "KES",
+                            )}
                         </div>
+
                         <div className="truncate text-xs text-muted-foreground">
-                            {p.payment_method?.name ?? "—"}
+                            {payment.payment_method?.name || "—"}
                         </div>
                     </div>
                 ),
@@ -333,11 +611,33 @@ export default function PaymentIndex({
                 sortable: true,
                 icon: CheckCircle2,
                 headerClassName: "w-[14%]",
-                cell: (p) => <StatusBadge status={p.status} />,
+                cell: (payment) => <StatusBadge status={payment.status} />,
             },
         ],
         [],
     );
+
+    /* ---------------------------------------------------------------------- */
+    /* Active filters                                                          */
+    /* ---------------------------------------------------------------------- */
+
+    const hasActiveFilters = Boolean(
+        resolvedFilters.search ||
+        resolvedFilters.status ||
+        resolvedFilters.invoice_id !== "" ||
+        resolvedFilters.date_from ||
+        resolvedFilters.date_to,
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Delete dialog label                                                     */
+    /* ---------------------------------------------------------------------- */
+
+    const deleteLabel = deleteTarget ? getPaymentLabel(deleteTarget) : null;
+
+    /* ---------------------------------------------------------------------- */
+    /* Render                                                                  */
+    /* ---------------------------------------------------------------------- */
 
     return (
         <>
@@ -358,7 +658,10 @@ export default function PaymentIndex({
                         </p>
                     }
                     actions={
-                        <Button onClick={() => setCreateOpen(true)}>
+                        <Button
+                            onClick={openCreateDialog}
+                            disabled={invoices.length === 0}
+                        >
                             <Plus className="mr-2 h-4 w-4" />
                             Record Payment
                         </Button>
@@ -369,144 +672,129 @@ export default function PaymentIndex({
 
                 <DataTable<Payment, PaymentFiltersFull>
                     paginator={payments}
-                    filters={filters}
+                    filters={resolvedFilters}
                     columns={columns}
-                    routeAction={paymentsIndex}
-                    rowKey={(p) => p.id}
-                    searchPlaceholder="Search by reference, payer, or invoice…"
+                    routeAction={routeAction}
+                    rowKey={(payment) => payment.id}
+                    searchPlaceholder="Search by transaction ID, invoice, or notes…"
                     emptyIcon={Wallet}
                     emptyTitle="No payments found"
                     emptyDescription={
-                        filters.search || filters.status
+                        hasActiveFilters
                             ? "Try adjusting your filters."
                             : "Record your first payment to get started."
                     }
                     emptyAction={
-                        <Button size="sm" onClick={() => setCreateOpen(true)}>
+                        <Button
+                            size="sm"
+                            onClick={openCreateDialog}
+                            disabled={invoices.length === 0}
+                        >
                             <Plus className="mr-2 h-4 w-4" />
                             Record Payment
                         </Button>
                     }
-                    actions={(p) => (
+                    actions={(payment) => (
                         <>
-                            {hasShowRoute && (
-                                <Button
-                                    asChild
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8"
+                            <Button
+                                asChild
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8"
+                            >
+                                <Link
+                                    href={paymentsShow(payment.id).url}
+                                    aria-label={`View payment ${payment.id}`}
                                 >
-                                    <Link
-                                        href={paymentsShow(p.id).url}
-                                        aria-label={`View payment ${p.id}`}
-                                    >
-                                        <Eye className="h-4 w-4" />
-                                    </Link>
-                                </Button>
-                            )}
+                                    <Eye className="h-4 w-4" />
+                                </Link>
+                            </Button>
+
                             <Button
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8"
-                                onClick={() => setEditTarget(p)}
+                                onClick={() => openEditDialog(payment)}
                                 disabled={deleting}
-                                aria-label={`Edit payment ${p.id}`}
+                                aria-label={`Edit payment ${payment.id}`}
                             >
                                 <Pencil className="h-4 w-4" />
                             </Button>
+
                             <Button
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => setDeleteTarget(p)}
+                                onClick={() => setDeleteTarget(payment)}
                                 disabled={deleting}
-                                aria-label={`Delete payment ${p.id}`}
+                                aria-label={`Delete payment ${payment.id}`}
                             >
                                 <Trash2 className="h-4 w-4" />
                             </Button>
                         </>
                     )}
                 />
+
+                {invoices.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                        There are currently no outstanding invoices available
+                        for payment.
+                    </p>
+                )}
             </div>
 
-            {/* ---------- Create modal ---------- */}
-            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-                <DialogContent className="h-[96vh] w-[98vw] max-w-[1600px] overflow-hidden p-0 flex flex-col">
-                    <DialogHeader className="border-b px-6 py-4 shrink-0 bg-background">
-                        <DialogTitle>Record Payment</DialogTitle>
-                    </DialogHeader>
-                    <div className="overflow-y-auto p-4 md:p-6 flex-1 bg-muted/10">
-                        <PaymentForm
-                            mode="create"
-                            invoices={invoices}
-                            paymentMethods={paymentMethods}
-                            onSuccess={() => {
-                                setCreateOpen(false);
-                                reloadAll();
-                            }}
-                            onCancel={() => setCreateOpen(false)}
-                        />
-                    </div>
-                </DialogContent>
-            </Dialog>
+            {/* ---------------------------------------------------------------- */}
+            {/* Shared create / edit payment dialog                              */}
+            {/* ---------------------------------------------------------------- */}
 
-            {/* ---------- Edit modal ---------- */}
-            <Dialog
-                open={!!editTarget}
-                onOpenChange={(open) => {
-                    if (!open) setEditTarget(null);
-                }}
-            >
-                <DialogContent className="h-[96vh] w-[98vw] max-w-[1600px] overflow-hidden p-0 flex flex-col">
-                    <DialogHeader className="border-b px-6 py-4 shrink-0 bg-background">
-                        <DialogTitle>Edit Payment</DialogTitle>
-                    </DialogHeader>
-                    <div className="overflow-y-auto p-4 md:p-6 flex-1 bg-muted/10">
-                        {editTarget && (
-                            <PaymentForm
-                                mode="edit"
-                                payment={editTarget}
-                                invoices={invoicesForEdit}
-                                paymentMethods={paymentMethods}
-                                onSuccess={() => {
-                                    setEditTarget(null);
-                                    reloadAll();
-                                }}
-                                onCancel={() => setEditTarget(null)}
-                            />
-                        )}
-                    </div>
-                </DialogContent>
-            </Dialog>
+            <PaymentFormDialog
+                open={paymentDialogOpen}
+                onOpenChange={handlePaymentDialogChange}
+                mode={editTarget ? "edit" : "create"}
+                payment={editTarget ?? undefined}
+                invoices={editTarget ? invoicesForEdit : invoices}
+                paymentMethods={paymentMethods}
+                onSuccess={handlePaymentSuccess}
+                onCancel={closePaymentDialog}
+            />
 
-            {/* ---------- Delete confirmation ---------- */}
+            {/* ---------------------------------------------------------------- */}
+            {/* Delete confirmation                                              */}
+            {/* ---------------------------------------------------------------- */}
+
             <AlertDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => {
-                    if (!open && !deleting) setDeleteTarget(null);
+                    if (!open && !deleting) {
+                        setDeleteTarget(null);
+                    }
                 }}
             >
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>Delete payment?</AlertDialogTitle>
+
                         <AlertDialogDescription>
-                            This will remove the payment record and restore the
-                            invoice balance.{" "}
-                            {deleteTarget?.reference && (
+                            This will remove the payment record. If the payment
+                            was completed, the invoice balance may increase.
+                            {deleteLabel && (
                                 <>
-                                    Reference:{" "}
-                                    <strong>{deleteTarget.reference}</strong>.
+                                    {" "}
+                                    Payment:{" "}
+                                    <strong>{deleteLabel.primary}</strong>.
                                 </>
                             )}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
+
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleting}>
                             Cancel
                         </AlertDialogCancel>
+
                         <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
+                            onClick={(event) => {
+                                event.preventDefault();
                                 confirmDelete();
                             }}
                             disabled={deleting}
@@ -528,6 +816,15 @@ export default function PaymentIndex({
     );
 }
 
+/* -------------------------------------------------------------------------- */
+/* Layout                                                                     */
+/* -------------------------------------------------------------------------- */
+
 PaymentIndex.layout = {
-    breadcrumbs: [{ title: "Payments", href: "/payments" }],
+    breadcrumbs: [
+        {
+            title: "Payments",
+            href: "/payments",
+        },
+    ],
 };

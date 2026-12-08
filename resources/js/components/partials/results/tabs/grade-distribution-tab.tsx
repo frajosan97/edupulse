@@ -14,8 +14,7 @@ import {
     AccordionItem,
     AccordionTrigger,
 } from "@/components/ui/accordion";
-import { cn } from "@/lib/utils";
-import { formatNumber } from "@/lib/formatters";
+import { cn, formatNumber } from "@/lib/utils";
 import type {
     ClassDistribution,
     GroupBucket,

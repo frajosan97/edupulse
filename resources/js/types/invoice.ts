@@ -1,41 +1,18 @@
 // resources/js/types/invoice.ts
 
 import { InertiaFormProps } from "@inertiajs/react";
-
+import { InvoiceStatus } from "./enums";
 import type { Payment } from "./payment";
 
-/* =========================================================================
- * Payments
- * -------------------------------------------------------------------------
- * The canonical payment types live in `./payment`. Re-export them here so
- * existing `import { Payment } from "@/types/invoice"` calls keep working,
- * and so `Invoice.payments` uses the same shape as the `/payments` pages.
- *
- * No circular import: `payment.ts` does not import from `invoice.ts`
- * (`InvoiceRef` there is a self-contained interface).
- * ========================================================================= */
+/* -------------------------------------------------------------------------- */
+/* Payment status (derived, frontend-only)                                    */
+/* -------------------------------------------------------------------------- */
 
-export type {
-    Payment,
-    PaymentStatus,
-    PaymentMethodRef as PaymentMethod,
-} from "./payment";
+export type InvoicePaymentStatus = "paid" | "partially_paid" | "unpaid";
 
-/* =========================================================================
- * Invoice status
- * ========================================================================= */
-
-export type InvoiceStatus =
-    | "draft"
-    | "issued"
-    | "partially_paid"
-    | "paid"
-    | "overdue"
-    | "cancelled";
-
-/* =========================================================================
- * Invoice line item (as returned by the API / Inertia props)
- * ========================================================================= */
+/* -------------------------------------------------------------------------- */
+/* Nested resources                                                           */
+/* -------------------------------------------------------------------------- */
 
 export interface InvoiceItemModuleRef {
     id: number;
@@ -45,55 +22,48 @@ export interface InvoiceItemModuleRef {
 
 export interface InvoiceItem {
     id: number;
-    description: string;
+    invoice_id: number;
     module_id: number | null;
+    description: string;
     quantity: number;
     unit_price: number;
-    subtotal: number;
-    discount_amount: number;
-    tax_rate: number;
-    tax_amount: number;
     total: number;
     module?: InvoiceItemModuleRef | null;
     created_at: string | null;
-    updated_at: string | null;
 }
-
-/* =========================================================================
- * Invoice
- * ========================================================================= */
 
 export interface InvoiceTenantRef {
-    id: string;
+    id: number;
     name: string;
+    email?: string | null;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Invoice                                                                    */
+/* -------------------------------------------------------------------------- */
 
 export interface Invoice {
     id: number;
+    tenant_id: number;
     invoice_number: string;
-    status: InvoiceStatus;
-    description: string | null;
-    currency: string;
 
     invoice_date: string | null;
     due_date: string | null;
-    period_start: string | null;
-    period_end: string | null;
 
-    formatted_invoice_date: string | null;
-    formatted_due_date: string | null;
-    formatted_period: string | null;
+    currency: string;
 
     subtotal: number;
-    discount_total: number;
-    tax_total: number;
+    discount: number;
+    tax: number;
     total: number;
-    amount_paid: number;
-    amount_due: number;
 
-    issued_at: string | null;
-    paid_at: string | null;
-    cancelled_at: string | null;
+    /** Only present when the backend ran a `withSum` aggregate (index page). */
+    amount_paid?: number | null;
+    /** Only present when the backend computed it; otherwise derive on client. */
+    amount_due?: number | null;
+
+    status: InvoiceStatus;
+    notes: string | null;
 
     tenant?: InvoiceTenantRef | null;
     items?: InvoiceItem[];
@@ -101,20 +71,12 @@ export interface Invoice {
 
     created_at: string | null;
     updated_at: string | null;
-    deleted_at: string | null;
 }
 
-/* =========================================================================
- * Form types (used by components/invoices/invoice-form.tsx + sections/*)
- * ========================================================================= */
+/* -------------------------------------------------------------------------- */
+/* Form types                                                                 */
+/* -------------------------------------------------------------------------- */
 
-/**
- * A single line item in the form state.
- *
- * - `key` is a client-only React list key; it is stripped before submit.
- * - `module_id` is a string in the form (empty string for "none") but may
- *   be a number from the server — callers normalize via `String(...)`.
- */
 export interface InvoiceLineInput {
     key: string;
     description: string;
@@ -125,11 +87,6 @@ export interface InvoiceLineInput {
     tax_rate: number;
 }
 
-/**
- * Shape of the useForm<InvoiceFormData> payload in InvoiceForm.
- * Note the API expects `items` without the `key` field — see the form's
- * submit handler where `key` is stripped.
- */
 export interface InvoiceFormData {
     tenant_id: string | number;
     invoice_number: string;
@@ -143,16 +100,5 @@ export interface InvoiceFormData {
     items: InvoiceLineInput[];
 }
 
-/**
- * Curried `setData` matching Inertia's `useForm().setData` signature.
- * Supports both `setData("field", value)` and `setData({ ...partial })`.
- */
 export type SetDataFn<T extends Record<string, any> = InvoiceFormData> =
     InertiaFormProps<T>["setData"];
-
-/* =========================================================================
- * Re-exports for convenience
- * ========================================================================= */
-
-export type { Tenant } from "./tenant";
-export type { Module } from "./module";

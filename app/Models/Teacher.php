@@ -2,12 +2,9 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Teacher extends Model
@@ -16,197 +13,113 @@ class Teacher extends Model
 
     protected $fillable = [
         'user_id',
-        'department_id',
-        'joining_date',
-        'qualifications',
+        'employee_number',
+        'tsc_number',
+        'national_id',
+        'highest_qualification',
         'specialization',
+        'professional_bio',
+        'employment_type',
+        'employment_date',
+        'termination_date',
+        'employment_status',
+        'residential_address',
+        'notes',
     ];
 
     protected $casts = [
-        'joining_date' => 'date',
+        'employment_date' => 'date',
+        'termination_date' => 'date',
     ];
 
-    /* ────────────────────────────────────────────────────────────
-     *  Relationships
-     * ──────────────────────────────────────────────────────────── */
+    // ---------------------------------------------------------------------
+    // Relationships
+    // ---------------------------------------------------------------------
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
 
-    public function department(): BelongsTo
+    // ---------------------------------------------------------------------
+    // Scopes
+    // ---------------------------------------------------------------------
+
+    public function scopeActive($query)
     {
-        return $this->belongsTo(Department::class);
+        return $query->where('employment_status', 'active');
     }
 
-    public function teacherClasses(): HasMany
+    public function scopeOnLeave($query)
     {
-        return $this->hasMany(TeacherClass::class);
+        return $query->where('employment_status', 'on_leave');
     }
 
-    public function teacherSubjects(): HasMany
+    public function scopeSuspended($query)
     {
-        return $this->hasMany(TeacherSubject::class);
+        return $query->where('employment_status', 'suspended');
     }
 
-    /**
-     * Subjects taught (through teacher_subjects assignments).
-     *
-     * HasManyThrough does NOT support wherePivot(). Filter the intermediate
-     * table directly:
-     *   $teacher->subjects()->where('teacher_subjects.is_active', true)
-     */
-    public function subjects(): HasManyThrough
+    public function scopeTerminated($query)
     {
-        return $this->hasManyThrough(
-            Subject::class,
-            TeacherSubject::class,
-            'teacher_id',
-            'id',
-            'id',
-            'subject_id'
-        );
+        return $query->where('employment_status', 'terminated');
     }
 
-    /**
-     * Classes taught (through teacher_classes assignments).
-     */
-    public function classes(): HasManyThrough
+    public function scopePermanent($query)
     {
-        return $this->hasManyThrough(
-            Classes::class,
-            TeacherClass::class,
-            'teacher_id',
-            'id',
-            'id',
-            'class_id'
-        );
+        return $query->where('employment_type', 'permanent');
     }
 
-    /* ────────────────────────────────────────────────────────────
-     *  Convenience relationships (used by StaffController)
-     * ──────────────────────────────────────────────────────────── */
-
-    /**
-     * Alias used by StaffController::teachingPayload().
-     */
-    public function subjectAssignments(): HasMany
+    public function scopeContract($query)
     {
-        return $this->teacherSubjects();
+        return $query->where('employment_type', 'contract');
     }
 
-    /**
-     * Alias used by StaffController::teachingPayload().
-     */
-    public function classAssignments(): HasMany
+    public function scopeWithTsc($query)
     {
-        return $this->teacherClasses();
+        return $query->whereNotNull('tsc_number');
     }
 
-    /**
-     * Students taught by this teacher — resolves via teacher_classes and
-     * teacher_subjects (active) → class/stream → students.
-     *
-     * Adjust the `classes()`/`students()` relation names on the Student
-     * model to match your schema. The base query is:
-     *   students where class_id ∈ teacher's active classes
-     *            OR class_stream_id ∈ teacher's active streams
-     */
-    public function studentsQuery(): Builder
+    public function scopeSearch($query, string $term)
     {
-        $classIds = $this->teacherClasses()
-            ->where('is_active', true)
-            ->pluck('class_id')
-            ->merge(
-                $this->teacherSubjects()
-                    ->where('is_active', true)
-                    ->pluck('class_id')
-            )
-            ->filter()
-            ->unique()
-            ->all();
+        return $query->where(function ($q) use ($term) {
+            $q->where('employee_number', 'like', "%{$term}%")
+                ->orWhere('tsc_number', 'like', "%{$term}%")
+                ->orWhere('national_id', 'like', "%{$term}%")
+                ->orWhere('specialization', 'like', "%{$term}%")
+                ->orWhereHas('user', function ($uq) use ($term) {
+                    $uq->where('name', 'like', "%{$term}%")
+                        ->orWhere('email', 'like', "%{$term}%")
+                        ->orWhere('phone', 'like', "%{$term}%");
+                });
+        });
+    }
 
-        $streamIds = $this->teacherClasses()
-            ->where('is_active', true)
-            ->whereNotNull('class_stream_id')
-            ->pluck('class_stream_id')
-            ->merge(
-                $this->teacherSubjects()
-                    ->where('is_active', true)
-                    ->whereNotNull('class_stream_id')
-                    ->pluck('class_stream_id')
-            )
-            ->filter()
-            ->unique()
-            ->all();
+    // ---------------------------------------------------------------------
+    // Accessors
+    // ---------------------------------------------------------------------
 
-        return Student::query()
-            ->when(empty($classIds) && empty($streamIds), fn($q) => $q->whereRaw('1 = 0'))
-            ->where(function ($q) use ($classIds, $streamIds) {
-                if (!empty($classIds)) {
-                    $q->whereIn('class_id', $classIds);
-                }
-                if (!empty($streamIds)) {
-                    $q->orWhereIn('class_stream_id', $streamIds);
-                }
-            });
+    public function getFullNameAttribute(): ?string
+    {
+        return $this->user?->name;
+    }
+
+    public function getIsActiveAttribute(): bool
+    {
+        return $this->employment_status === 'active';
     }
 
     /**
-     * Active subjects for this teacher.
+     * Number of years of service (up to termination or today).
      */
-    public function activeSubjects(): HasManyThrough
+    public function getYearsOfServiceAttribute(): ?float
     {
-        return $this->subjects()
-            ->where('teacher_subjects.is_active', true)
-            ->distinct();
-    }
+        if (!$this->employment_date) {
+            return null;
+        }
 
-    /**
-     * Active classes for this teacher.
-     */
-    public function activeClasses(): HasManyThrough
-    {
-        return $this->classes()
-            ->where('teacher_classes.is_active', true)
-            ->distinct();
-    }
+        $end = $this->termination_date ?? now();
 
-    /* ────────────────────────────────────────────────────────────
-     *  Scopes
-     * ──────────────────────────────────────────────────────────── */
-
-    public function scopeForDepartment($query, int $departmentId)
-    {
-        return $query->where('department_id', $departmentId);
-    }
-
-    /* ────────────────────────────────────────────────────────────
-     *  Helpers
-     * ──────────────────────────────────────────────────────────── */
-
-    public function subjectAssignment(
-        int $subjectId,
-        int $classId,
-        ?int $streamId = null,
-        ?int $termId = null,
-        ?int $academicYearId = null
-    ): ?TeacherSubject {
-        return TeacherSubject::query()
-            ->where('teacher_id', $this->id)
-            ->where('subject_id', $subjectId)
-            ->where('class_id', $classId)
-            ->when($streamId, fn($q) => $q->where('class_stream_id', $streamId))
-            ->when($termId, fn($q) => $q->where('term_id', $termId))
-            ->when($academicYearId, fn($q) => $q->where('academic_year_id', $academicYearId))
-            ->where('is_active', true)
-            ->first();
-    }
-
-    public function isActive(): bool
-    {
-        return $this->teacherSubjects()->where('is_active', true)->exists()
-            || $this->teacherClasses()->where('is_active', true)->exists();
+        return round($this->employment_date->diffInYears($end, true), 2);
     }
 }

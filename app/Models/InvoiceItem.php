@@ -1,53 +1,42 @@
 <?php
 
-declare(strict_types=1);
-
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class InvoiceItem extends Model
 {
+    use HasFactory, SoftDeletes;
+
     protected $fillable = [
         'invoice_id',
-        'description',
-        'module_id',
-        'quantity',
+        'fee_structure_item_id',
+        'name',
+        'category',
         'unit_price',
-        'subtotal',
-        'discount_amount',
-        'tax_rate',
-        'tax_amount',
+        'quantity',
+        'discount',
         'total',
+        'notes',
+        'sort_order',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'quantity' => 'decimal:3',
-            'unit_price' => 'decimal:2',
-            'subtotal' => 'decimal:2',
-            'discount_amount' => 'decimal:2',
-            'tax_rate' => 'decimal:4',
-            'tax_amount' => 'decimal:2',
-            'total' => 'decimal:2',
-        ];
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Relationships
-    |--------------------------------------------------------------------------
-    */
+    protected $casts = [
+        'unit_price' => 'decimal:2',
+        'discount' => 'decimal:2',
+        'total' => 'decimal:2',
+        'quantity' => 'integer',
+    ];
 
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(Invoice::class);
     }
-
-    public function module(): BelongsTo
+    public function feeStructureItem(): BelongsTo
     {
-        return $this->belongsTo(Module::class);
+        return $this->belongsTo(FeeStructureItem::class);
     }
 }

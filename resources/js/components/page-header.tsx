@@ -9,6 +9,7 @@ const easeOut = [0.16, 1, 0.3, 1] as const;
 
 export interface PageHeaderProps {
     title: string;
+    description?: ReactNode;
     icon?: ReactNode;
     meta?: ReactNode;
     statuses?: ReactNode;
@@ -21,6 +22,7 @@ export interface PageHeaderProps {
 
 export function PageHeader({
     title,
+    description,
     icon,
     meta,
     statuses,
@@ -48,9 +50,9 @@ export function PageHeader({
                 className,
             )}
         >
-            {/* Left Side: Icon, Title, Meta, Statuses */}
+            {/* Left Side: Icon, Title, Description, Meta, Statuses */}
             <div className="flex flex-col gap-3">
-                {/* Top Row: Icon + Title & Meta, vertically centered */}
+                {/* Top Row: Icon + Title & Description & Meta, vertically centered */}
                 <div className="flex items-center gap-4">
                     {icon && (
                         <div className="flex shrink-0 items-center">{icon}</div>
@@ -60,6 +62,12 @@ export function PageHeader({
                         <h1 className="truncate text-2xl font-semibold tracking-tight text-foreground">
                             {title}
                         </h1>
+
+                        {description && (
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                {description}
+                            </p>
+                        )}
 
                         {meta && (
                             <div className="mt-1 flex flex-wrap items-center text-sm text-muted-foreground">
@@ -112,7 +120,7 @@ export function PageHeader({
                 )}
 
                 {actions && (
-                    <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
+                    <div className="ml-1 flex items-center gap-1 pl-2">
                         {actions}
                     </div>
                 )}

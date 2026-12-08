@@ -4,15 +4,11 @@ import AppLogoIcon from "@/components/app-logo-icon";
 import type { AuthLayoutProps } from "@/types";
 import { useAppData } from "@/hooks/use-app-data";
 
-export default function AuthSplitLayout({
-    children,
-    title,
-    description,
-}: AuthLayoutProps) {
+export default function AuthSplitLayout({ children }: AuthLayoutProps) {
     const { platformName, contacts, themes, isLandlord } = useAppData();
 
-    const primary = themes.primary_color || "#0070c0";
-    const secondary = themes.secondary_color || "#16a34a";
+    const primary = themes.primary_color;
+    const secondary = themes.secondary_color;
 
     const marketingBadge = isLandlord
         ? "Trusted by 500+ schools nationwide"
@@ -137,18 +133,6 @@ export default function AuthSplitLayout({
                             {platformName}
                         </span>
                     </Link>
-
-                    <div className="flex flex-col items-start gap-1.5 text-left sm:items-center sm:text-center">
-                        <h1
-                            className="text-2xl font-extrabold tracking-tight"
-                            style={{ color: primary }}
-                        >
-                            {title}
-                        </h1>
-                        <p className="text-sm text-balance text-slate-500 dark:text-slate-400">
-                            {description}
-                        </p>
-                    </div>
 
                     {children}
 

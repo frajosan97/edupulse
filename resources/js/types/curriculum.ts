@@ -1,3 +1,4 @@
+// resources/js/types/curriculum.ts
 export interface Curriculum {
     id: number;
     name: string;

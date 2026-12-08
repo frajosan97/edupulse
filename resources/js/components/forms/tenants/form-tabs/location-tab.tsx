@@ -1,16 +1,21 @@
-// resources/js/components/tenants/tabs/location-tab.tsx
 import { useMemo } from "react";
+import { MapPin } from "lucide-react";
 
+import { Field } from "@/components/input-form-field";
 import {
-    FormSelect,
-    RSOption,
     findOption,
+    FormSelect,
     selectValue,
     toOptions,
+    type RSOption,
 } from "@/components/ui/form-select";
 
-import { Field, inputClass } from "../shared/helpers";
-import type { LocationOption, TenantFormPayload } from "../shared/types";
+import type { LocationRef, TenantFormPayload } from "@/types/tenant";
+
+interface LocationOption extends LocationRef {
+    county_id?: number;
+    constituency_id?: number;
+}
 
 interface Props {
     data: TenantFormPayload;
@@ -40,49 +45,52 @@ export function LocationTab({
         [counties],
     );
 
-    const filteredConstituencies = useMemo(
+    const constituencyOptions = useMemo(
         () =>
-            data.county_id
-                ? constituencies.filter((c) => c.county_id === data.county_id)
-                : [],
+            toOptions(
+                constituencies.filter(
+                    (item) => item.county_id === data.county_id,
+                ),
+                "id",
+                "name",
+            ),
         [constituencies, data.county_id],
     );
 
-    const constituencyOptions = useMemo(
-        () => toOptions(filteredConstituencies, "id", "name"),
-        [filteredConstituencies],
-    );
-
-    const filteredWards = useMemo(
+    const wardOptions = useMemo(
         () =>
-            data.constituency_id
-                ? wards.filter(
-                      (w) => w.constituency_id === data.constituency_id,
-                  )
-                : [],
+            toOptions(
+                wards.filter(
+                    (item) => item.constituency_id === data.constituency_id,
+                ),
+                "id",
+                "name",
+            ),
         [wards, data.constituency_id],
     );
 
-    const wardOptions = useMemo(
-        () => toOptions(filteredWards, "id", "name"),
-        [filteredWards],
-    );
-
     return (
-        <section className="rounded-xl border border-sidebar-border/70 bg-card px-4 py-3">
+        <section className="rounded-xl border bg-card p-4">
+            <div className="mb-4 flex items-center gap-2">
+                <MapPin className="h-5 w-5 text-primary" />
+                <h2 className="font-semibold">Location</h2>
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="County" error={errors.county_id}>
                     <FormSelect<RSOption<number>>
+                        usePortal
                         isSearchable
                         isClearable
-                        placeholder="Select county…"
+                        placeholder="Select county..."
                         options={countyOptions}
                         value={findOption(data.county_id, countyOptions)}
-                        onChange={(opt) => {
-                            const county_id = selectValue(opt);
-                            setData((d) => ({
-                                ...d,
-                                county_id,
+                        onChange={(option) => {
+                            const countyId = selectValue(option);
+
+                            setData((current) => ({
+                                ...current,
+                                county_id: countyId,
                                 constituency_id: null,
                                 ward_id: null,
                             }));
@@ -90,81 +98,42 @@ export function LocationTab({
                     />
                 </Field>
 
-                <Field
-                    label="Constituency"
-                    error={errors.constituency_id}
-                    hint={
-                        !data.county_id ? "Select a county first." : undefined
-                    }
-                >
+                <Field label="Constituency" error={errors.constituency_id}>
                     <FormSelect<RSOption<number>>
+                        usePortal
                         isSearchable
                         isClearable
-                        isDisabled={!data.county_id}
-                        placeholder={
-                            data.county_id
-                                ? "Select constituency…"
-                                : "Select a county first"
-                        }
+                        isDisabled={data.county_id == null}
+                        placeholder="Select constituency..."
                         options={constituencyOptions}
                         value={findOption(
                             data.constituency_id,
                             constituencyOptions,
                         )}
-                        onChange={(opt) => {
-                            const constituency_id = selectValue(opt);
-                            setData((d) => ({
-                                ...d,
-                                constituency_id,
+                        onChange={(option) => {
+                            const constituencyId = selectValue(option);
+
+                            setData((current) => ({
+                                ...current,
+                                constituency_id: constituencyId,
                                 ward_id: null,
                             }));
                         }}
                     />
                 </Field>
 
-                <Field
-                    label="Ward"
-                    error={errors.ward_id}
-                    hint={
-                        !data.constituency_id
-                            ? "Select a constituency first."
-                            : undefined
-                    }
-                >
+                <Field label="Ward" error={errors.ward_id}>
                     <FormSelect<RSOption<number>>
+                        usePortal
                         isSearchable
                         isClearable
-                        isDisabled={!data.constituency_id}
-                        placeholder={
-                            data.constituency_id
-                                ? "Select ward…"
-                                : "Select a constituency first"
-                        }
+                        isDisabled={data.constituency_id == null}
+                        placeholder="Select ward..."
                         options={wardOptions}
                         value={findOption(data.ward_id, wardOptions)}
-                        onChange={(opt) => setData("ward_id", selectValue(opt))}
-                    />
-                </Field>
-
-                <Field
-                    label="Location ID"
-                    error={errors.location_id}
-                    hint="Optional extra location reference."
-                >
-                    <input
-                        type="number"
-                        min={0}
-                        className={inputClass}
-                        value={data.location_id ?? ""}
-                        onChange={(e) =>
-                            setData(
-                                "location_id",
-                                e.target.value === ""
-                                    ? null
-                                    : Number(e.target.value),
-                            )
+                        onChange={(option) =>
+                            setData("ward_id", selectValue(option))
                         }
-                        placeholder="Optional"
                     />
                 </Field>
             </div>

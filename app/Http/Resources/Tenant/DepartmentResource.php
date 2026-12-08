@@ -1,8 +1,9 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Resources\Tenant;
 
-use App\Http\Resources\UserResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -12,14 +13,27 @@ class DepartmentResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'faculty_id' => $this->faculty_id,
+            'school_id' => $this->school_id,
             'name' => $this->name,
             'code' => $this->code,
             'description' => $this->description,
-            'head_id' => $this->head_id,
+            'email' => $this->email,
+            'phone' => $this->phone,
             'is_active' => (bool) $this->is_active,
-            'subjects_count' => $this->whenCounted('subjects', 0),
-            'teachers_count' => $this->whenCounted('teachers', 0),
-            'head' => new StaffResource($this->whenLoaded('head')),
+            'display_name' => $this->display_name,
+            'full_label' => $this->full_label,
+            'faculty' => $this->whenLoaded('faculty', fn() => [
+                'id' => $this->faculty->id,
+                'name' => $this->faculty->name,
+                'code' => $this->faculty->code,
+            ]),
+            'school' => $this->whenLoaded('school', fn() => [
+                'id' => $this->school->id,
+                'name' => $this->school->name,
+                'code' => $this->school->code,
+            ]),
+            'programmes_count' => $this->whenCounted('programmes'),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
             'deleted_at' => $this->deleted_at?->toISOString(),

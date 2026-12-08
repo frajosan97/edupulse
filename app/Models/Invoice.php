@@ -1,153 +1,147 @@
 <?php
 
-declare(strict_types=1);
-
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Database\Eloquent\Builder;
 
 class Invoice extends Model
 {
-    use SoftDeletes;
+    use HasFactory, SoftDeletes;
+
+    public const STATUS_DRAFT = 'draft';
+    public const STATUS_ISSUED = 'issued';
+    public const STATUS_PARTIALLY_PAID = 'partially_paid';
+    public const STATUS_PAID = 'paid';
+    public const STATUS_OVERDUE = 'overdue';
+    public const STATUS_VOIDED = 'voided';
 
     protected $fillable = [
-        'tenant_id',
         'invoice_number',
-        'period_start',
-        'period_end',
-        'invoice_date',
-        'due_date',
+        'student_id',
+        'academic_year_id',
+        'term_id',
+        'fee_structure_id',
+        'class_id',
+        'class_stream_id',
         'currency',
         'subtotal',
         'discount_total',
-        'tax_total',
         'total',
         'amount_paid',
+        'balance',
+        'issue_date',
+        'due_date',
         'status',
-        'description',
-        'issued_at',
-        'paid_at',
-        'cancelled_at',
+        'voided_at',
+        'voided_by',
+        'void_reason',
+        'notes',
+        'created_by',
+        'updated_by',
     ];
 
-    protected function casts(): array
+    protected $casts = [
+        'subtotal' => 'decimal:2',
+        'discount_total' => 'decimal:2',
+        'total' => 'decimal:2',
+        'amount_paid' => 'decimal:2',
+        'balance' => 'decimal:2',
+        'issue_date' => 'date',
+        'due_date' => 'date',
+        'voided_at' => 'datetime',
+    ];
+
+    /* ----- Relationships ----- */
+
+    public function student(): BelongsTo
     {
-        return [
-            'period_start' => 'immutable_date',
-            'period_end' => 'immutable_date',
-            'invoice_date' => 'immutable_date',
-            'due_date' => 'immutable_date',
-
-            'subtotal' => 'decimal:2',
-            'discount_total' => 'decimal:2',
-            'tax_total' => 'decimal:2',
-            'total' => 'decimal:2',
-            'amount_paid' => 'decimal:2',
-
-            'issued_at' => 'immutable_datetime',
-            'paid_at' => 'immutable_datetime',
-            'cancelled_at' => 'immutable_datetime',
-        ];
+        return $this->belongsTo(Student::class);
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Relationships
-    |--------------------------------------------------------------------------
-    */
-
-    public function tenant(): BelongsTo
+    public function academicYear(): BelongsTo
     {
-        return $this->belongsTo(Tenant::class);
+        return $this->belongsTo(AcademicYear::class);
+    }
+    public function term(): BelongsTo
+    {
+        return $this->belongsTo(Term::class);
+    }
+    public function feeStructure(): BelongsTo
+    {
+        return $this->belongsTo(FeeStructure::class);
+    }
+    public function class(): BelongsTo
+    {
+        return $this->belongsTo(Classes::class);
+    }
+    public function classStream(): BelongsTo
+    {
+        return $this->belongsTo(ClassStream::class);
     }
 
     public function items(): HasMany
     {
         return $this->hasMany(InvoiceItem::class);
     }
-
-    public function payments(): HasMany
+    public function allocations(): HasMany
     {
-        return $this->hasMany(Payment::class);
+        return $this->hasMany(PaymentAllocation::class);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Query Scopes
-    |--------------------------------------------------------------------------
-    */
+    /* ----- Scopes ----- */
 
-    public function scopeDraft($query)
+    public function scopeUnpaid(Builder $q): Builder
     {
-        return $query->where('status', 'draft');
+        return $q->whereIn('status', [self::STATUS_ISSUED, self::STATUS_PARTIALLY_PAID])
+            ->where('balance', '>', 0);
     }
 
-    public function scopeIssued($query)
+    public function scopeOverdue(Builder $q): Builder
     {
-        return $query->where('status', 'issued');
+        return $q->whereIn('status', [self::STATUS_ISSUED, self::STATUS_PARTIALLY_PAID])
+            ->where('balance', '>', 0)
+            ->where('due_date', '<', now()->toDateString());
     }
 
-    public function scopePaid($query)
+    public function scopeForTerm(Builder $q, int $termId): Builder
     {
-        return $query->where('status', 'paid');
+        return $q->where('term_id', $termId);
     }
 
-    public function scopeOutstanding($query)
+    /* ----- Convenience ----- */
+
+    public function isVoided(): bool
     {
-        return $query->whereIn('status', [
-            'issued',
-            'partially_paid',
-        ]);
+        return $this->status === self::STATUS_VOIDED;
     }
 
-    public function scopeFiltered(Builder $query, array $filters): Builder
+    public function recalculate(): void
     {
-        return $query
-            ->when($filters['search'] ?? null, function (Builder $q, string $search) {
-                $q->where(function (Builder $inner) use ($search) {
-                    $inner->where('invoice_number', 'like', "%{$search}%")
-                        ->orWhere('description', 'like', "%{$search}%")
-                        ->orWhereHas(
-                            'tenant',
-                            fn(Builder $t) =>
-                                $t->where('name', 'like', "%{$search}%")
-                        );
-                });
-            })
-            ->when(
-                $filters['status'] ?? null,
-                fn(Builder $q, string $status) =>
-                    $q->where('status', $status)
-            )
-            ->when(
-                $filters['tenant_id'] ?? null,
-                fn(Builder $q, $id) =>
-                    $q->where('tenant_id', $id)
-            )
-            ->when(
-                $filters['date_from'] ?? null,
-                fn(Builder $q, $date) =>
-                    $q->whereDate('invoice_date', '>=', $date)
-            )
-            ->when(
-                $filters['date_to'] ?? null,
-                fn(Builder $q, $date) =>
-                    $q->whereDate('invoice_date', '<=', $date)
-            )
-            ->when(
-                $filters['overdue'] ?? false,
-                fn(Builder $q) =>
-                    $q->whereIn('status', ['issued', 'partially_paid'])
-                        ->whereDate('due_date', '<', now())
-            )
-            ->when(
-                $filters['sort'] ?? null,
-                fn(Builder $q, string $sort) =>
-                    $q->orderBy($sort, $filters['direction'] ?? 'desc')
-            );
+        $paid = (float) $this->allocations()->sum('amount');
+        $balance = max(0, (float) $this->total - $paid);
+
+        $status = $this->status;
+        if ($status !== self::STATUS_VOIDED) {
+            if ($paid <= 0) {
+                $dueDate = $this->getRawOriginal('due_date');
+                $status = $dueDate !== null && $dueDate < now()->toDateString()
+                    ? self::STATUS_OVERDUE
+                    : self::STATUS_ISSUED;
+            } elseif ($balance > 0) {
+                $status = self::STATUS_PARTIALLY_PAID;
+            } else {
+                $status = self::STATUS_PAID;
+            }
+        }
+
+        $this->forceFill([
+            'amount_paid' => $paid,
+            'balance' => $balance,
+            'status' => $status,
+        ])->save();
     }
 }

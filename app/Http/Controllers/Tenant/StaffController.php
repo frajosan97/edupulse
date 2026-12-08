@@ -1,186 +1,285 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Tenant;
 
-use App\Concerns\SerializesPaginator;
+use App\Data\Tenant\StaffFilters;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Tenant\IndexStaffRequest;
 use App\Http\Requests\Tenant\StoreStaffRequest;
 use App\Http\Requests\Tenant\UpdateStaffRequest;
 use App\Http\Resources\Tenant\StaffResource;
 use App\Models\User;
 use App\Services\Tenant\StaffService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
 
 class StaffController extends Controller
 {
-    use SerializesPaginator;
+    /**
+     * Institution level for this request (resolved once).
+     */
+    private readonly string $institutionLevel;
 
-    public function __construct(private readonly StaffService $staffService)
-    {
+    public function __construct(
+        private readonly StaffService $staff,
+        Request $request,
+    ) {
+        // Resolve once. Adapt to your tenancy package.
+        $tenant = function_exists('tenant') ? tenant() : null;
+
+        $this->institutionLevel = $tenant?->institution_type
+            ?? User::INSTITUTION_SECONDARY;
     }
 
-    public function index(IndexStaffRequest $request): Response
+    /*
+    |--------------------------------------------------------------------------
+    | Index
+    |--------------------------------------------------------------------------
+    */
+
+    public function index(Request $request): Response
     {
-        $filters = $request->filters();
-        $search = trim($filters['search'] ?? '');
+        $this->authorize('viewAny', User::class);
 
-        $paginator = User::query()
-            ->whereHas('roles', fn($q) => $q->whereIn('name', User::STAFF_ROLES))
-            ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($q) use ($search) {
-                    $q->where('first_name', 'like', "%{$search}%")
-                        ->orWhere('other_name', 'like', "%{$search}%")
-                        ->orWhere('last_name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%")
-                        ->orWhere('phone', 'like', "%{$search}%");
-                });
-            })
-            ->when(
-                $filters['role'] ?? null,
-                fn($q, $role) => $q->whereHas('roles', fn($r) => $r->where('name', $role))
-            )
-            ->when(
-                $filters['status'] ?? null,
-                fn($q, $status) => $q->where('status', $status)
-            )
-            ->with('roles:id,name')
-            ->orderBy('first_name')
-            ->paginate($filters['per_page'])
-            ->withQueryString();
+        $filters = StaffFilters::fromRequest($request);
+        $users = $this->staff->paginate($filters);
 
-        return Inertia::render('tenant/staff/index', [
-            'staff' => $this->paginateToArray($paginator, StaffResource::class),
-            'filters' => $filters,
-            'roles' => $this->staffService->assignableRoles(),
-            'statuses' => $this->statuses(),
+        return Inertia::render('common/staff/index', [
+            'users' => $users->through(
+                fn($user) => (new StaffResource($user))
+                    ->withInstitutionLevel($this->institutionLevel)
+                    ->resolve()
+            ),
+            'filters' => $filters->toArray(),
+            'options' => $this->staff->options(),
+            'can' => [
+                'create' => $request->user()->can('create', User::class),
+                'update' => $request->user()->can('updateAny', User::class),
+                'delete' => $request->user()->can('deleteAny', User::class),
+                'restore' => $request->user()->can('restoreAny', User::class),
+                'forceDelete' => $request->user()->can('forceDeleteAny', User::class),
+            ],
         ]);
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Create
+    |--------------------------------------------------------------------------
+    */
 
     public function create(): Response
     {
         $this->authorize('create', User::class);
 
-        return Inertia::render('tenant/staff/create', [
-            'roles' => $this->staffService->assignableRoles(),
-            'genders' => User::GENDERS,
-            'statuses' => $this->statuses(),
+        return Inertia::render('common/staff/create', [
+            'roles_options' => $this->staff->options()['roles'],
         ]);
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Store
+    |--------------------------------------------------------------------------
+    */
 
     public function store(StoreStaffRequest $request): RedirectResponse
     {
         try {
-            $user = $this->staffService->create(
-                $request->validated(),
-                $request->file('avatar'),
-                $request->file('signature'),
-            );
-        } catch (ValidationException $e) {
-            throw $e;
-        } catch (Throwable $e) {
-            Log::error('Staff creation failed', [
-                'payload' => $request->validated(),
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+            $result = $this->staff->create($request->validated());
+
+            // TODO: send invitation with $result['plain_password'].
+            // Mail::to($result['user']->email)->send(
+            //     new StaffInvitation($result['user'], $result['plain_password'])
+            // );
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Staff member created successfully.'),
             ]);
 
-            return back()
-                ->withInput()
-                ->with('error', 'Failed to create staff member: ' . $e->getMessage());
-        }
+            return redirect()->route('staff.index');
+        } catch (Throwable $exception) {
+            report($exception);
 
-        return redirect()
-            ->route('staff.index')
-            ->with('success', "Staff member \"{$user->name}\" created successfully. An invite has been prepared for them to set their password.");
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to create staff member.'),
+            ]);
+
+            return back()->withInput();
+        }
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Show
+    |--------------------------------------------------------------------------
+    */
 
     public function show(User $staff): Response
     {
+        abort_unless($staff->exists, 404);
         $this->authorize('view', $staff);
 
-        return Inertia::render('tenant/staff/show', $this->staffService->show($staff));
-    }
-
-    public function edit(User $staff): Response
-    {
-        $this->authorize('update', $staff);
-
-        $staff->load('roles:id,name');
-
-        return Inertia::render('tenant/staff/edit', [
-            'staff' => new StaffResource($staff),
-            'roles' => $this->staffService->assignableRoles(),
-            'genders' => User::GENDERS,
-            'statuses' => $this->statuses(),
+        return Inertia::render('common/staff/show', [
+            'staff' => (new StaffResource($staff->load('roles')))
+                ->withInstitutionLevel($this->institutionLevel)
+                ->resolve(),
         ]);
     }
 
-    public function update(UpdateStaffRequest $request, User $staff): RedirectResponse
+    /*
+    |--------------------------------------------------------------------------
+    | Edit
+    |--------------------------------------------------------------------------
+    */
+
+    public function edit(User $staff): Response
     {
-        try {
-            $this->staffService->update(
-                $staff,
-                $request->validated(),
-                $request->file('avatar'),
-                $request->file('signature'),
-            );
-        } catch (ValidationException $e) {
-            throw $e;
-        } catch (Throwable $e) {
-            Log::error('Staff update failed', [
-                'staff_id' => $staff->id,
-                'payload' => $request->validated(),
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
+        abort_unless($staff->exists, 404);
 
-            return back()
-                ->withInput()
-                ->with('error', 'Failed to update staff member: ' . $e->getMessage());
-        }
+        $this->authorize('update', $staff);
 
-        return redirect()
-            ->route('staff.index')
-            ->with('success', 'Staff member updated successfully.');
+        return Inertia::render('common/staff/edit', [
+            'staff' => (new StaffResource($staff->load('roles')))
+                ->withInstitutionLevel($this->institutionLevel)
+                ->resolve(),
+            'roles_options' => $this->staff->options()['roles'],
+        ]);
     }
 
-    public function destroy(User $staff): RedirectResponse
+    /*
+    |--------------------------------------------------------------------------
+    | Update
+    |--------------------------------------------------------------------------
+    */
+
+    public function update(
+        UpdateStaffRequest $request,
+        User $staff,
+    ): RedirectResponse {
+        $this->authorize('update', $staff);
+
+        try {
+            $this->staff->update($staff, $request->validated());
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Staff member updated successfully.'),
+            ]);
+
+            return redirect()->route('staff.index');
+        } catch (Throwable $exception) {
+            report($exception);
+
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to update staff member.'),
+            ]);
+
+            return back()->withInput();
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Destroy
+    |--------------------------------------------------------------------------
+    */
+
+    public function destroy(Request $request, User $staff): RedirectResponse
     {
         $this->authorize('delete', $staff);
 
         try {
-            $this->staffService->delete($staff);
-        } catch (Throwable $e) {
-            Log::error('Staff deletion failed', [
-                'staff_id' => $staff->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+            $this->staff->delete($staff, $request->user());
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Staff member deleted successfully.'),
             ]);
 
-            return back()->with('error', 'Failed to delete staff member.');
-        }
+            return redirect()->route('staff.index');
+        } catch (Throwable $exception) {
+            report($exception);
 
-        return redirect()
-            ->route('staff.index')
-            ->with('success', 'Staff member deleted successfully.');
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to delete staff member.'),
+            ]);
+
+            return back();
+        }
     }
 
-    /**
-     * @return list<string>
-     */
-    private function statuses(): array
+    /*
+    |--------------------------------------------------------------------------
+    | Restore
+    |--------------------------------------------------------------------------
+    */
+
+    public function restore(int $id): RedirectResponse
     {
-        return [
-            User::STATUS_ACTIVE,
-            User::STATUS_PENDING,
-            User::STATUS_INACTIVE,
-            User::STATUS_SUSPENDED,
-        ];
+        $staff = User::withTrashed()->findOrFail($id);
+
+        $this->authorize('restore', $staff);
+
+        try {
+            $this->staff->restore($staff);
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Staff member restored successfully.'),
+            ]);
+
+            return redirect()->route('staff.index');
+        } catch (Throwable $exception) {
+            report($exception);
+
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to restore staff member.'),
+            ]);
+
+            return back();
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Force Delete
+    |--------------------------------------------------------------------------
+    */
+
+    public function forceDestroy(int $id): RedirectResponse
+    {
+        $staff = User::withTrashed()->findOrFail($id);
+
+        $this->authorize('forceDelete', $staff);
+
+        try {
+            $this->staff->forceDelete($staff);
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Staff member permanently deleted.'),
+            ]);
+
+            return redirect()->route('staff.index');
+        } catch (Throwable $exception) {
+            report($exception);
+
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to permanently delete staff member.'),
+            ]);
+
+            return back();
+        }
     }
 }

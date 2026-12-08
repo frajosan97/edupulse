@@ -1,221 +1,226 @@
-// resources/js/components/partials/student/tabs/profile-tab.tsx
 import {
     BookOpen,
     CalendarDays,
     CheckCircle2,
     CircleDot,
-    ClipboardList,
     Clock,
     Contact,
     GraduationCap,
     Hash,
     Layers,
     Mail,
+    MapPin,
     Phone,
     School,
     ShieldCheck,
-    Star,
-    TrendingUp,
     User as UserIcon,
-    Users,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
-import { formatDate, initialsOf } from "@/lib/formatters";
 import { ProfileSection } from "@/components/ui/profile-section";
 import { DetailRow } from "@/components/ui/detail-row";
-import { StudentWithRelations } from "@/types";
+
+import { cn, formatDate, initialsOf } from "@/lib/utils";
+
+import type { Student } from "@/types/student";
+import useAppData from "@/hooks/use-app-data";
 
 interface ProfileTabProps {
-    student: StudentWithRelations;
-    displayName: string;
-    isActive: boolean;
-    statusLabel: string;
-    genderLabel: string;
+    student: Student;
 }
 
-export function ProfileTab({
-    student,
-    displayName,
-    isActive,
-    statusLabel,
-    genderLabel,
-}: ProfileTabProps) {
-    const guardians = student.parents ?? [];
+function EmptyValue() {
+    return <span className="italic text-muted-foreground">N/A</span>;
+}
+
+function GenderLabel({ gender }: { gender?: string | null }) {
+    if (!gender) return <EmptyValue />;
+
+    const labels: Record<string, string> = {
+        male: "Male",
+        female: "Female",
+        other: "Other",
+    };
+
+    return labels[gender.toLowerCase()] ?? gender;
+}
+
+export function ProfileTab({ student }: ProfileTabProps) {
+    const { institutionType } = useAppData();
+
+    const displayName = student.name?.trim() || "Unnamed student";
+
+    const isActive = student.student_status === "active";
+
+    const isAccountActive = student.status === "active";
+
+    const classEnrolment = student.class_enrolment;
+    const programmeEnrolment = student.programme_enrolment;
+
+    const isSchoolLevel =
+        institutionType === "primary" || institutionType === "secondary";
+
+    const isTertiaryLevel =
+        institutionType === "college" || institutionType === "university";
 
     return (
         <div className="grid gap-5 md:grid-cols-2">
+            {/* Left column */}
             <div className="space-y-5">
                 <ProfileSection title="Personal Information">
                     <DetailRow icon={UserIcon} label="Full Name">
                         <span className="font-medium">{displayName}</span>
                     </DetailRow>
+
                     <DetailRow icon={Mail} label="Email">
-                        {student.user?.email ? (
+                        {student.email ? (
                             <a
-                                href={`mailto:${student.user.email}`}
-                                className="text-blue-600 hover:underline dark:text-blue-400"
+                                href={`mailto:${student.email}`}
+                                className="break-all text-blue-600 hover:underline dark:text-blue-400"
                             >
-                                {student.user.email}
+                                {student.email}
                             </a>
                         ) : (
-                            <span className="italic text-muted-foreground">
-                                N/A
-                            </span>
+                            <EmptyValue />
                         )}
                     </DetailRow>
+
                     <DetailRow icon={Phone} label="Phone">
-                        {student.user?.phone ? (
-                            <span className="text-emerald-600 dark:text-emerald-400">
-                                {student.user.phone}
-                            </span>
+                        {student.phone ? (
+                            <a
+                                href={`tel:${student.phone}`}
+                                className="text-emerald-600 hover:underline dark:text-emerald-400"
+                            >
+                                {student.phone}
+                            </a>
                         ) : (
-                            <span className="italic text-muted-foreground">
-                                N/A
-                            </span>
+                            <EmptyValue />
                         )}
                     </DetailRow>
+
                     <DetailRow icon={CircleDot} label="Gender">
-                        {genderLabel}
+                        <GenderLabel gender={student.gender} />
                     </DetailRow>
+
                     <DetailRow icon={Contact} label="Initials">
                         {initialsOf(displayName)}
                     </DetailRow>
+
                     <DetailRow icon={CalendarDays} label="Date of Birth">
                         {formatDate(student.date_of_birth)}
+                    </DetailRow>
+
+                    <DetailRow icon={MapPin} label="Residential Address">
+                        {student.residential_address || <EmptyValue />}
                     </DetailRow>
                 </ProfileSection>
 
                 <ProfileSection title="Admission Information">
-                    <DetailRow icon={Hash} label="Admission #">
-                        {student.admission_number}
+                    <DetailRow icon={Hash} label="Admission Number">
+                        <span className="font-medium">
+                            {student.admission_number || <EmptyValue />}
+                        </span>
                     </DetailRow>
-                    <DetailRow icon={ClipboardList} label="Assessment #">
-                        {student.assessment_number ?? (
-                            <span className="italic text-muted-foreground">
-                                N/A
-                            </span>
-                        )}
-                    </DetailRow>
+
                     <DetailRow icon={CalendarDays} label="Admission Date">
                         {formatDate(student.admission_date)}
                     </DetailRow>
-                    <DetailRow icon={CheckCircle2} label="Status">
+
+                    <DetailRow icon={CheckCircle2} label="Student Status">
                         <Badge
                             className={cn(
-                                "rounded-full border-none px-2 py-0.5 text-xs font-semibold",
+                                "rounded-full border-none px-2 py-0.5 text-xs font-semibold capitalize",
                                 isActive
                                     ? "bg-emerald-600 text-white hover:bg-emerald-600/90"
                                     : "bg-amber-500 text-white hover:bg-amber-500/90",
                             )}
                         >
-                            {statusLabel}
+                            {student.student_status || "Unknown"}
+                        </Badge>
+                    </DetailRow>
+
+                    <DetailRow icon={ShieldCheck} label="Account Status">
+                        <Badge
+                            className={cn(
+                                "rounded-full border-none px-2 py-0.5 text-xs font-semibold capitalize",
+                                isAccountActive
+                                    ? "bg-emerald-600 text-white hover:bg-emerald-600/90"
+                                    : "bg-amber-500 text-white hover:bg-amber-500/90",
+                            )}
+                        >
+                            {student.status || "Unknown"}
                         </Badge>
                     </DetailRow>
                 </ProfileSection>
-
-                <ProfileSection title="Guardians">
-                    {guardians.length === 0 ? (
-                        <div className="py-2 text-sm italic text-muted-foreground">
-                            No guardians linked.
-                        </div>
-                    ) : (
-                        guardians.map((g) => (
-                            <div
-                                key={g.id}
-                                className="flex items-center gap-2.5 py-2"
-                            >
-                                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                                    <Users className="h-3.5 w-3.5" />
-                                </div>
-                                <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                                    <div className="min-w-0">
-                                        <div className="truncate text-sm font-medium text-foreground">
-                                            {g.name}
-                                        </div>
-                                        {g.relationship_type && (
-                                            <div className="text-xs capitalize text-muted-foreground">
-                                                {g.relationship_type}
-                                            </div>
-                                        )}
-                                    </div>
-                                    {g.is_primary && (
-                                        <Badge className="h-5 rounded-full border-none bg-emerald-600 px-1.5 text-[10px] text-white hover:bg-emerald-600/90">
-                                            Primary
-                                        </Badge>
-                                    )}
-                                </div>
-                            </div>
-                        ))
-                    )}
-                </ProfileSection>
             </div>
 
+            {/* Right column */}
             <div className="space-y-5">
-                <ProfileSection title="Academic Placement">
-                    <DetailRow icon={School} label="Class">
-                        {student.class?.name ?? (
-                            <span className="italic text-muted-foreground">
-                                Not assigned
-                            </span>
-                        )}
-                    </DetailRow>
-                    <DetailRow icon={Layers} label="Stream">
-                        {student.class_stream?.stream ??
-                            student.class_stream?.name ?? (
-                                <span className="italic text-muted-foreground">
-                                    Not assigned
-                                </span>
+                {/* School-level placement */}
+                {isSchoolLevel && classEnrolment && (
+                    <ProfileSection title="Academic Placement">
+                        <DetailRow icon={School} label="Class">
+                            {classEnrolment.class_name || <EmptyValue />}
+                        </DetailRow>
+
+                        <DetailRow icon={Layers} label="Stream">
+                            {classEnrolment.stream_name || <EmptyValue />}
+                        </DetailRow>
+
+                        <DetailRow icon={CalendarDays} label="Academic Year">
+                            {classEnrolment.academic_year_code || (
+                                <EmptyValue />
                             )}
+                        </DetailRow>
+
+                        <DetailRow icon={CheckCircle2} label="Enrolment Status">
+                            {classEnrolment.status || <EmptyValue />}
+                        </DetailRow>
+                    </ProfileSection>
+                )}
+
+                {/* Tertiary-level placement */}
+                {isTertiaryLevel && programmeEnrolment && (
+                    <ProfileSection title="Programme Placement">
+                        <DetailRow icon={GraduationCap} label="Programme">
+                            {programmeEnrolment.programme_name || (
+                                <EmptyValue />
+                            )}
+                        </DetailRow>
+
+                        <DetailRow icon={BookOpen} label="Course">
+                            {programmeEnrolment.course_name || <EmptyValue />}
+                        </DetailRow>
+
+                        <DetailRow icon={CalendarDays} label="Academic Year">
+                            {programmeEnrolment.academic_year_code || (
+                                <EmptyValue />
+                            )}
+                        </DetailRow>
+
+                        <DetailRow icon={CheckCircle2} label="Enrolment Status">
+                            {programmeEnrolment.status || <EmptyValue />}
+                        </DetailRow>
+                    </ProfileSection>
+                )}
+
+                <ProfileSection title="Personal & Identification Details">
+                    <DetailRow icon={MapPin} label="Nationality">
+                        {student.nationality || <EmptyValue />}
                     </DetailRow>
-                    <DetailRow icon={BookOpen} label="Curriculum">
-                        {student.curriculum?.name ?? (
-                            <span className="italic text-muted-foreground">
-                                Not set
-                            </span>
-                        )}
-                        {student.curriculum?.code && (
-                            <span className="ml-1 text-xs text-muted-foreground">
-                                ({student.curriculum.code})
-                            </span>
-                        )}
-                    </DetailRow>
-                    <DetailRow icon={GraduationCap} label="Pathway">
-                        {student.pathway?.name ?? (
-                            <span className="italic text-muted-foreground">
-                                N/A
-                            </span>
-                        )}
+
+                    <DetailRow icon={Contact} label="Citizenship">
+                        {student.citizenship || <EmptyValue />}
                     </DetailRow>
                 </ProfileSection>
 
-                <ProfileSection title="Academic Performance">
-                    <DetailRow icon={Star} label="KCPE Marks">
-                        {student.kcpe_marks ?? (
-                            <span className="italic text-muted-foreground">
-                                N/A
-                            </span>
-                        )}
-                    </DetailRow>
-                    <DetailRow icon={TrendingUp} label="Points">
-                        {student.points ?? (
-                            <span className="italic text-muted-foreground">
-                                N/A
-                            </span>
-                        )}
-                    </DetailRow>
-                </ProfileSection>
-
-                <ProfileSection title="Account">
+                <ProfileSection title="Additional Information">
                     <DetailRow icon={CalendarDays} label="Created">
                         {formatDate(student.created_at)}
                     </DetailRow>
+
                     <DetailRow icon={Clock} label="Last Updated">
                         {formatDate(student.updated_at)}
-                    </DetailRow>
-                    <DetailRow icon={ShieldCheck} label="Account Status">
-                        {statusLabel}
                     </DetailRow>
                 </ProfileSection>
             </div>

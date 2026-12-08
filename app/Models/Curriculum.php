@@ -2,99 +2,79 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Curriculum extends Model
 {
-    use SoftDeletes;
+    use HasFactory;
 
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var array<int, string>
-     */
     protected $fillable = [
+        'grading_system_id',
         'name',
         'code',
         'description',
+        'is_default',
         'is_active',
     ];
 
-    /**
-     * The attributes that should be cast.
-     *
-     * @var array<string, string>
-     */
     protected $casts = [
+        'is_default' => 'boolean',
         'is_active' => 'boolean',
-        'created_at' => 'datetime',
-        'updated_at' => 'datetime',
-        'deleted_at' => 'datetime',
     ];
 
-    /**
-     * Get the pathways for this curriculum.
-     */
-    public function pathways(): HasMany
+    // ---------------------------------------------------------------------
+    // Relationships
+    // ---------------------------------------------------------------------
+
+    public function gradingSystem(): BelongsTo
     {
-        return $this->hasMany(Pathway::class);
+        return $this->belongsTo(GradingSystem::class);
     }
 
-    /**
-     * Get the students enrolled in this curriculum.
-     */
-    public function students(): HasMany
+    public function classes(): HasMany
     {
-        return $this->hasMany(Student::class);
+        return $this->hasMany(ClassModel::class, 'curriculum_id');
     }
 
-    /**
-     * Get the subjects for this curriculum.
-     */
-    public function subjects(): HasMany
-    {
-        return $this->hasMany(Subject::class);
-    }
+    // ---------------------------------------------------------------------
+    // Scopes
+    // ---------------------------------------------------------------------
 
-    /**
-     * Get the active pathways for this curriculum.
-     */
-    public function activePathways(): HasMany
-    {
-        return $this->pathways()->where('is_active', true);
-    }
-
-    /**
-     * Get the core subjects for this curriculum.
-     */
-    public function coreSubjects(): HasMany
-    {
-        return $this->subjects()->where('type', 'core');
-    }
-
-    /**
-     * Get the elective subjects for this curriculum.
-     */
-    public function electiveSubjects(): HasMany
-    {
-        return $this->subjects()->where('type', 'elective');
-    }
-
-    /**
-     * Scope a query to only include active curricula.
-     */
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
     }
 
-    /**
-     * Scope a query to only include a specific curriculum type.
-     */
-    public function scopeByCode($query, string $code)
+    public function scopeDefault($query)
     {
-        return $query->where('code', $code);
+        return $query->where('is_default', true);
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------
+
+    public static function getDefault(): ?self
+    {
+        return static::active()->default()->first()
+            ?? static::active()->first();
+    }
+
+    public function makeDefault(): bool
+    {
+        static::where('id', '!=', $this->id)->update(['is_default' => false]);
+
+        return $this->update(['is_default' => true]);
+    }
+
+    /**
+     * Resolve the grading system: curriculum-specific → global default.
+     */
+    public function resolveGradingSystem(): ?GradingSystem
+    {
+        return $this->gradingSystem ?? GradingSystem::getDefault();
     }
 }

@@ -25,8 +25,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ProfileSection } from "@/components/ui/profile-section";
 import { DetailRow } from "@/components/ui/detail-row";
-import { cn } from "@/lib/utils";
-import { formatDate, formatNumber, initialsOf } from "@/lib/formatters";
+
+import { cn, formatDate, formatNumber, initialsOf } from "@/lib/utils";
+
 import type { Staff, StaffTeacherProfile } from "@/types/staff";
 
 interface Props {
@@ -48,6 +49,26 @@ export function ProfileTab({
 }: Props) {
     const counts = staff.teaching?.counts;
 
+    /* Assigned roles: prefer `roles` (per-user), fall back to primary label. */
+    const roles = staff.roles ?? [];
+    const roleLabel =
+        roles.length > 0
+            ? roles.map((r) => r.label).join(", ")
+            : (staff.primary_role_label ?? null);
+
+    /* Picker options — safe if missing. */
+    const roleOptionLabels = (staff.roles_options ?? []).map((r) => r.label);
+
+    /* Teaching counts are only meaningful when the section is available. */
+    const hasTeachingCounts = counts !== undefined;
+
+    /* Finance counters are only meaningful when at least one is present. */
+    const hasFinanceCounts =
+        staff.invoices_count !== undefined ||
+        staff.payments_count !== undefined ||
+        staff.expenses_count !== undefined;
+
+    /* Qualifications can be array | string | null | unknown. */
     const qualificationsLabel = (() => {
         const q = teacher?.qualifications;
         if (q == null) return null;
@@ -106,9 +127,7 @@ export function ProfileTab({
                         )}
                     </DetailRow>
                     <DetailRow icon={ShieldCheck} label="Roles">
-                        {staff.roles_options.length > 0 ? (
-                            staff.roles_options.map((r) => r.label).join(", ")
-                        ) : (
+                        {roleLabel ?? (
                             <span className="italic text-muted-foreground">
                                 None
                             </span>
@@ -133,40 +152,46 @@ export function ProfileTab({
             </div>
 
             <div className="space-y-5">
-                {showTeaching && (
+                {showTeaching && hasTeachingCounts && (
                     <ProfileSection title="Teaching Information">
                         <DetailRow icon={BookOpen} label="Total Subjects">
-                            {formatNumber(counts?.subjects ?? 0)}
+                            {formatNumber(counts.subjects)}
                         </DetailRow>
                         <DetailRow icon={Users} label="Total Students">
-                            {formatNumber(counts?.students ?? 0)}
+                            {formatNumber(counts.students)}
                         </DetailRow>
                         <DetailRow
                             icon={ClipboardList}
                             label="Total Assignments"
                         >
-                            {formatNumber(counts?.assignments ?? 0)}
+                            {formatNumber(counts.assignments)}
                         </DetailRow>
                         <DetailRow icon={School} label="Total Classes">
-                            {formatNumber(counts?.classes ?? 0)}
+                            {formatNumber(counts.classes)}
                         </DetailRow>
                         <DetailRow icon={Users} label="Total Streams">
-                            {formatNumber(counts?.streams ?? 0)}
+                            {formatNumber(counts.streams)}
                         </DetailRow>
                     </ProfileSection>
                 )}
 
-                {showFinance && (
+                {showFinance && hasFinanceCounts && (
                     <ProfileSection title="Finance Information">
-                        <DetailRow icon={Receipt} label="Invoices">
-                            {formatNumber(staff.invoices_count ?? 0)}
-                        </DetailRow>
-                        <DetailRow icon={Wallet} label="Payments">
-                            {formatNumber(staff.payments_count ?? 0)}
-                        </DetailRow>
-                        <DetailRow icon={CreditCard} label="Expenses">
-                            {formatNumber(staff.expenses_count ?? 0)}
-                        </DetailRow>
+                        {staff.invoices_count !== undefined && (
+                            <DetailRow icon={Receipt} label="Invoices">
+                                {formatNumber(staff.invoices_count)}
+                            </DetailRow>
+                        )}
+                        {staff.payments_count !== undefined && (
+                            <DetailRow icon={Wallet} label="Payments">
+                                {formatNumber(staff.payments_count)}
+                            </DetailRow>
+                        )}
+                        {staff.expenses_count !== undefined && (
+                            <DetailRow icon={CreditCard} label="Expenses">
+                                {formatNumber(staff.expenses_count)}
+                            </DetailRow>
+                        )}
                     </ProfileSection>
                 )}
 
@@ -196,6 +221,13 @@ export function ProfileTab({
                     <DetailRow icon={Clock} label="Last Updated">
                         {formatDate(staff.updated_at)}
                     </DetailRow>
+                    {roleOptionLabels.length > 0 && (
+                        <DetailRow icon={ShieldCheck} label="Available Roles">
+                            <span className="text-muted-foreground">
+                                {roleOptionLabels.join(", ")}
+                            </span>
+                        </DetailRow>
+                    )}
                 </ProfileSection>
             </div>
         </div>

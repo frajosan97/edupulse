@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Requests\Tenant;
 
 use App\Models\User;
@@ -12,11 +14,8 @@ class UpdateStaffRequest extends FormRequest
     {
         $staff = $this->route('staff');
 
-        if (!$staff instanceof User) {
-            return false;
-        }
-
-        return $this->user()?->can('update', $staff) ?? false;
+        return $staff instanceof User
+            && ($this->user()?->can('update', $staff) ?? false);
     }
 
     /**
@@ -24,60 +23,38 @@ class UpdateStaffRequest extends FormRequest
      */
     public function rules(): array
     {
-        /** @var User $staff */
+        /** @var User|null $staff */
         $staff = $this->route('staff');
 
         return [
-            'first_name' => ['required', 'string', 'max:100'],
-            'other_name' => ['nullable', 'string', 'max:100'],
-            'last_name' => ['required', 'string', 'max:100'],
-
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($staff->getKey())],
-            'phone' => ['required', 'string', 'max:20', Rule::unique('users', 'phone')->ignore($staff->getKey())],
-
+            'first_name' => ['sometimes', 'string', 'max:100'],
+            'middle_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['sometimes', 'string', 'max:100'],
+            'email' => [
+                'sometimes',
+                'email',
+                'max:255',
+                Rule::unique('users', 'email')->ignore($staff?->id),
+            ],
+            'phone' => [
+                'nullable',
+                'string',
+                'max:30',
+                Rule::unique('users', 'phone')->ignore($staff?->id),
+            ],
             'gender' => ['nullable', Rule::in(User::GENDERS)],
-
+            'avatar' => ['nullable', 'string', 'max:255'],
+            'signature' => ['nullable', 'string', 'max:255'],
             'status' => [
-                'required',
+                'sometimes',
                 Rule::in([
-                    User::STATUS_ACTIVE,
                     User::STATUS_PENDING,
+                    User::STATUS_ACTIVE,
                     User::STATUS_INACTIVE,
                     User::STATUS_SUSPENDED,
-                ])
+                ]),
             ],
-
-            // Optional — absent means "keep the existing file".
-            'avatar' => [
-                'nullable',
-                'image',
-                'mimes:jpg,jpeg,png,gif,webp',
-                'max:2048',
-            ],
-            'signature' => [
-                'nullable',
-                'image',
-                'mimes:jpg,jpeg,png,gif,webp',
-                'max:1024',
-            ],
-
-            'role' => ['required', Rule::in(User::STAFF_ROLES)],
-        ];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function messages(): array
-    {
-        return [
-            'role.in' => 'The selected role is not a valid staff role.',
-            'gender.in' => 'The selected gender is not valid.',
-            'status.in' => 'The selected status is not valid.',
-            'avatar.image' => 'The avatar must be an image file.',
-            'avatar.max' => 'The avatar may not be larger than 2 MB.',
-            'signature.image' => 'The signature must be an image file.',
-            'signature.max' => 'The signature may not be larger than 1 MB.',
+            'role' => ['sometimes', Rule::in(User::STAFF_ROLES)],
         ];
     }
 }

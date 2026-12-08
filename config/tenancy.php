@@ -1,13 +1,13 @@
 <?php
 
 declare(strict_types=1);
-
-use App\Models\Domain;
-use App\Models\Tenant;
+use App\Models\Landlord\Domain;
+use App\Models\Landlord\Tenant;
+use App\Support\TenantIdGenerator;
 
 return [
     'tenant_model' => Tenant::class,
-    'id_generator' => App\Support\TenantIdGenerator::class,
+    'id_generator' => TenantIdGenerator::class,
 
     'domain_model' => Domain::class,
 

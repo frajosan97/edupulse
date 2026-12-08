@@ -10,11 +10,25 @@ class DashboardController extends Controller
 {
     public function index()
     {
-        // Determine dashboard from first role
-        $userFirstRole = auth()->user()->roles()->first();
+        $user = auth()->user();
+        $tenant = tenancy()->tenant;
 
-        return Inertia::render('dashboards/tenant-' . $userFirstRole->name, [
+        abort_unless($user && $tenant, 500, 'Tenant or user not resolved.');
 
-        ]);
+        $role = $user->roles()->orderBy('name')->first();
+        abort_unless($role, 403, 'User has no assigned role.');
+
+        $folderName = $tenant->institution_type;
+        if (in_array($tenant->institution_type, ['college', 'university'])) {
+            $folderName = 'college_university';
+        }
+
+        $page = sprintf(
+            '%s/dashboards/%s',
+            $folderName,
+            $role->name
+        );
+
+        return Inertia::render($page);
     }
 }

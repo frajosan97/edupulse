@@ -3,7 +3,15 @@
 if (!function_exists("allowed_subdomains")) {
     function allowed_subdomains()
     {
-        return array('admin', "analytics", "finance", "attendance", );
+        return array(
+            "admin",
+            "analytics",
+            "finance",
+            "attendance",
+            "staff",
+            "student",
+            "application"
+        );
     }
 }
 

@@ -1,8 +1,9 @@
 // resources/js/types/data-table.ts
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import type { PaginatedData } from "@/types/paginator";
+import type { Paginator } from "@/types/paginator";
 
+/** Base filter shape every DataTable expects. */
 export interface DataTableFilters {
     search: string;
     sort: string;
@@ -11,36 +12,43 @@ export interface DataTableFilters {
     [key: string]: string | number | boolean | undefined;
 }
 
-export interface Column<T> {
+/** Optional convenience shape for simple pages. */
+export interface SimpleFilters {
+    search?: string;
+    status?: string;
+}
+
+/** A single column definition. */
+export interface DataTableColumn<T> {
     key: string;
     label: string;
-    icon?: LucideIcon;
+    cell: (row: T) => ReactNode;
     sortable?: boolean;
+    icon?: LucideIcon;
     headerClassName?: string;
     className?: string;
-    cell: (row: T) => ReactNode;
 }
 
-export interface WayfinderRouteAction {
-    url: (params?: any, options?: any) => string;
+/** A Wayfinder-style route action: has a `.url(params)` builder. */
+export interface RouteAction {
+    url: (params?: Record<string, unknown>) => string;
 }
 
+/** Props for `<DataTable />`. */
 export interface DataTableProps<
     T,
     F extends DataTableFilters = DataTableFilters,
 > {
-    paginator: PaginatedData<T>;
+    paginator: Paginator<T>;
     filters: F;
-    columns: Column<T>[];
-
-    routeAction: WayfinderRouteAction;
-
-    routeParams?: Record<string, string | number>;
+    columns: DataTableColumn<T>[];
+    routeAction: RouteAction;
+    routeParams?: Record<string, unknown>;
     rowKey: (row: T) => string | number;
     searchPlaceholder?: string;
     toolbar?: ReactNode;
     actions?: (row: T) => ReactNode;
-    emptyIcon?: LucideIcon;
+    emptyIcon?: LucideIcon | ComponentType<{ className?: string }>;
     emptyTitle?: string;
     emptyDescription?: string;
     emptyAction?: ReactNode;
@@ -49,10 +57,6 @@ export interface DataTableProps<
     showFilters?: boolean;
     defaultSort?: string;
     defaultDir?: "asc" | "desc";
-
-    // Client-side mode
-    onChange?: (
-        patch: Partial<DataTableFilters> & Record<string, unknown>,
-    ) => void;
+    onChange?: (patch: Partial<F> & Record<string, unknown>) => void;
     onPageChange?: (page: number) => void;
 }

@@ -20,13 +20,13 @@ class TenantDatabaseSeeder extends Seeder
     {
         // Call other seeders if needed
         $this->call([
-            // KenyaAdministrativeUnitsSeeder::class,
+            KenyaAdministrativeUnitsSeeder::class,
             RolePermissionSeeder::class,
             UserSeeder::class,
-            CurriculumSeeder::class,
-            PathwaySeeder::class,
-            GradingSystemSeeder::class,
-            SubjectSeeder::class,
+            // CurriculumSeeder::class,
+            // PathwaySeeder::class,
+            // GradingSystemSeeder::class,
+            // SubjectSeeder::class,
         ]);
     }
 }

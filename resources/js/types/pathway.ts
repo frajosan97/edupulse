@@ -1,3 +1,4 @@
+// resources/js/types/pathway.ts
 export interface Pathway {
     id: number;
     name: string;

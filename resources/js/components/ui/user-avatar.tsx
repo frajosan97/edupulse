@@ -1,6 +1,6 @@
 // resources/js/components/ui/user-avatar.tsx
 import { cn } from "@/lib/utils";
-import { initialsOf } from "@/lib/formatters";
+import { initialsOf } from "@/lib/utils";
 
 function stringToHue(str: string): number {
     let hash = 0;

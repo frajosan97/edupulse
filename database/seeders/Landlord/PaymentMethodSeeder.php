@@ -4,14 +4,11 @@ declare(strict_types=1);
 
 namespace Database\Seeders\Landlord;
 
+use App\Models\Landlord\PaymentMethod;
 use Illuminate\Database\Seeder;
-use App\Models\PaymentMethod;
 
 class PaymentMethodSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     */
     public function run(): void
     {
         $methods = [
@@ -20,13 +17,14 @@ class PaymentMethodSeeder extends Seeder
                 'name' => 'M-Pesa',
                 'icon' => '📲',
                 'is_active' => true,
-                'display_order' => 1,
-                'settings' => [
-                    'paybill_number' => null,
-                    'mpesa_code' => null,
-                    'mpesa_phone' => null,
-                    'mpesa_amount' => null,
-                    'mpesa_account' => null,
+                'config' => [
+                    'fields' => [
+                        ['key' => 'mpesa_code', 'label' => 'M-Pesa Transaction Code', 'type' => 'string', 'required' => true],
+                        ['key' => 'mpesa_phone', 'label' => 'Payer Phone', 'type' => 'string', 'required' => true],
+                        ['key' => 'mpesa_account', 'label' => 'Account / Reference', 'type' => 'string', 'required' => false],
+                        ['key' => 'mpesa_amount', 'label' => 'Amount Received', 'type' => 'number', 'required' => false],
+                        ['key' => 'paybill_number', 'label' => 'Paybill Number', 'type' => 'string', 'required' => false],
+                    ],
                 ],
             ],
             [
@@ -34,16 +32,17 @@ class PaymentMethodSeeder extends Seeder
                 'name' => 'Bank Transfer',
                 'icon' => '🏦',
                 'is_active' => true,
-                'display_order' => 2,
-                'settings' => [
-                    'bank_name' => null,
-                    'account_name' => null,
-                    'account_number' => null,
-                    'branch' => null,
-                    'swift_code' => null,
-                    'bank_reference' => null,
-                    'transaction_date' => null,
-                    'amount_sent' => null,
+                'config' => [
+                    'fields' => [
+                        ['key' => 'bank_name', 'label' => 'Bank Name', 'type' => 'string', 'required' => true],
+                        ['key' => 'account_number', 'label' => 'Account Number', 'type' => 'string', 'required' => true],
+                        ['key' => 'account_name', 'label' => 'Account Name', 'type' => 'string', 'required' => true],
+                        ['key' => 'branch', 'label' => 'Branch', 'type' => 'string', 'required' => false],
+                        ['key' => 'swift_code', 'label' => 'SWIFT Code', 'type' => 'string', 'required' => false],
+                        ['key' => 'bank_reference', 'label' => 'Bank Reference', 'type' => 'string', 'required' => true],
+                        ['key' => 'transaction_date', 'label' => 'Transaction Date', 'type' => 'date', 'required' => true],
+                        ['key' => 'amount_sent', 'label' => 'Amount Sent', 'type' => 'number', 'required' => false],
+                    ],
                 ],
             ],
             [
@@ -51,15 +50,15 @@ class PaymentMethodSeeder extends Seeder
                 'name' => 'Cheque',
                 'icon' => '🧾',
                 'is_active' => true,
-                'display_order' => 3,
-                'settings' => [
-                    'cheque_number' => null,
-                    'cheque_bank' => null,
-                    'cheque_date' => null,
-                    'cheque_amount' => null,
-                    'payable_to' => null,
-                    'cheque_status' => 'pending',
-                    'clearance_date' => null,
+                'config' => [
+                    'fields' => [
+                        ['key' => 'cheque_number', 'label' => 'Cheque Number', 'type' => 'string', 'required' => true],
+                        ['key' => 'cheque_bank', 'label' => 'Bank', 'type' => 'string', 'required' => true],
+                        ['key' => 'cheque_date', 'label' => 'Cheque Date', 'type' => 'date', 'required' => true],
+                        ['key' => 'cheque_amount', 'label' => 'Cheque Amount', 'type' => 'number', 'required' => true],
+                        ['key' => 'payable_to', 'label' => 'Payable To', 'type' => 'string', 'required' => true],
+                        ['key' => 'clearance_date', 'label' => 'Clearance Date', 'type' => 'date', 'required' => false],
+                    ],
                 ],
             ],
             [
@@ -67,21 +66,24 @@ class PaymentMethodSeeder extends Seeder
                 'name' => 'Cash',
                 'icon' => '💵',
                 'is_active' => true,
-                'display_order' => 4,
-                'settings' => [
-                    'cash_receipt_no' => null,
-                    'received_by' => null,
-                    'currency' => 'KES',
-                    'amount_tendered' => null,
-                    'change_given' => null,
-                    'cashier_name' => null,
-                    'location' => null,
+                'config' => [
+                    'fields' => [
+                        ['key' => 'cash_receipt_no', 'label' => 'Receipt Number', 'type' => 'string', 'required' => true],
+                        ['key' => 'received_by', 'label' => 'Received By', 'type' => 'string', 'required' => true],
+                        ['key' => 'cashier_name', 'label' => 'Cashier Name', 'type' => 'string', 'required' => false],
+                        ['key' => 'location', 'label' => 'Location', 'type' => 'string', 'required' => false],
+                        ['key' => 'amount_tendered', 'label' => 'Amount Tendered', 'type' => 'number', 'required' => false],
+                        ['key' => 'change_given', 'label' => 'Change Given', 'type' => 'number', 'required' => false],
+                    ],
                 ],
             ],
         ];
 
         foreach ($methods as $method) {
-            PaymentMethod::create($method);
+            PaymentMethod::updateOrCreate(
+                ['code' => $method['code']],
+                $method,
+            );
         }
     }
 }

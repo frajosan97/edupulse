@@ -4,209 +4,260 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Landlord;
 
-use App\Concerns\SerializesPaginator;
+use App\Data\Landlord\TenantFilters;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\IndexTenantRequest;
-use App\Http\Requests\StoreTenantRequest;
-use App\Http\Requests\UpdateTenantRequest;
-use App\Http\Resources\TenantDetailResource;
-use App\Http\Resources\TenantResource;
-use App\Models\Tenant;
+use App\Http\Requests\Landlord\Tenant\StoreTenantRequest;
+use App\Http\Requests\Landlord\Tenant\UpdateTenantRequest;
+use App\Http\Resources\Landlord\Tenant\TenantResource;
+use App\Models\Landlord\Tenant;
+use App\Services\Landlord\TenantAgreementPdfService;
 use App\Services\Landlord\TenantCatalogueService;
 use App\Services\Landlord\TenantService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use Throwable;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class TenantController extends Controller
 {
-    use SerializesPaginator;
-
     public function __construct(
-        private readonly TenantService $tenantService,
+        private readonly TenantService $tenants,
         private readonly TenantCatalogueService $catalogue,
     ) {
+        $this->authorizeResource(Tenant::class, 'tenant');
     }
 
-    /**
-     * Display all tenants.
-     */
-    public function index(IndexTenantRequest $request): Response
-    {
-        $filters = $request->filters();
+    /*
+    |--------------------------------------------------------------------------
+    | Index
+    |--------------------------------------------------------------------------
+    */
 
-        $paginator = Tenant::query()
+    public function index(Request $request): Response
+    {
+        $filters = TenantFilters::fromRequest(
+            $request,
+            Tenant::SORTS
+        );
+
+        $tenants = Tenant::query()
             ->withResourceRelations()
-            ->filtered($filters)
-            ->paginate($filters['per_page'])
-            ->withQueryString();
+            ->filtered($filters->toArray())
+            ->paginate($filters->perPage);
 
         return Inertia::render('landlord/tenants/index', [
-            'tenants' => $this->paginateToArray($paginator, TenantResource::class),
-            'filters' => $filters,
+            'tenants' => $tenants->through(
+                fn($tenant) => (new TenantResource($tenant))->resolve()
+            ),
+            'filters' => $filters->toArray(),
         ]);
     }
 
-    /**
-     * Show the tenant creation form.
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | Create
+    |--------------------------------------------------------------------------
+    */
+
     public function create(): Response
     {
-        $this->authorize('create', Tenant::class);
-
-        return Inertia::render('landlord/tenants/create', $this->catalogue->all());
+        return Inertia::render(
+            'landlord/tenants/create',
+            $this->catalogue->forForm(),
+        );
     }
 
-    /**
-     * Store a new tenant.
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | Store
+    |--------------------------------------------------------------------------
+    */
+
     public function store(StoreTenantRequest $request): RedirectResponse
     {
-        $this->authorize('create', Tenant::class);
+        $tenant = $this->tenants->create(
+            $request->validated()
+        );
 
-        try {
-            $tenant = $this->tenantService->create($request->validated());
-
-            return redirect()
-                ->route('tenants.index')
-                ->with('success', "Tenant \"{$tenant->name}\" created with initial invoice.");
-        } catch (Throwable $e) {
-            Log::error('Tenant creation failed', [
-                'payload' => $request->all(),
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            return back()
-                ->withInput()
-                ->with('error', 'Failed to create tenant: ' . $e->getMessage());
-        }
+        return to_route('tenants.show', $tenant)
+            ->with('success', 'Tenant created successfully.');
     }
 
-    /**
-     * Display a tenant.
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | Show
+    |--------------------------------------------------------------------------
+    */
+
     public function show(Tenant $tenant): Response
     {
-        $this->authorize('view', $tenant);
-
-        $tenant->load([
-            // Modules with pivot data + pricing columns required by
-            // TenantResource / TenantBillingCalculator.
-            'modules' => fn($q) => $q
-                ->select(\App\Models\Module::PRICING_COLUMNS)
-                ->addSelect([
-                    'tenant_module.tenant_id',
-                    'tenant_module.module_id',
-                    'tenant_module.student_count',
-                    'tenant_module.status',
-                    'tenant_module.billing_cycle',
-                    'tenant_module.activated_at',
-                    'tenant_module.expires_at',
-                    'tenant_module.billing_start_date',
-                    'tenant_module.billing_end_date',
-                ]),
-            'domains',
-            'county:id,name',
-            'constituency:id,name',
-            'ward:id,name',
-
-            // Invoices + related data needed by InvoiceResource /
-            // InvoiceItemResource / PaymentResource.
-            'invoices' => fn($q) => $q->latest('invoice_date'),
-            'invoices.items.module',
-            'invoices.payments.paymentMethod',
-        ]);
+        $tenant->loadResourceRelations();
 
         return Inertia::render('landlord/tenants/show', [
-            'tenant' => new TenantDetailResource($tenant),
+            'tenant' => (new TenantResource($tenant))->resolve(),
         ]);
     }
 
-    /**
-     * Show the tenant editing form.
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | Edit
+    |--------------------------------------------------------------------------
+    */
+
     public function edit(Tenant $tenant): Response
     {
-        $this->authorize('update', $tenant);
-
-        $tenant->load([
-            // Same column selection as index() so the resource
-            // and billing calculator behave consistently.
-            'modules' => fn($q) => $q
-                ->select(\App\Models\Module::PRICING_COLUMNS)
-                ->addSelect([
-                    'tenant_module.tenant_id',
-                    'tenant_module.module_id',
-                    'tenant_module.student_count',
-                    'tenant_module.status',
-                    'tenant_module.billing_cycle',
-                    'tenant_module.activated_at',
-                    'tenant_module.expires_at',
-                    'tenant_module.billing_start_date',
-                    'tenant_module.billing_end_date',
-                ]),
-            'domains',
-        ]);
+        $tenant->loadResourceRelations();
 
         return Inertia::render('landlord/tenants/edit', [
-            'tenant' => new TenantResource($tenant),
-            ...$this->catalogue->all(),
+            ...$this->catalogue->forForm(),
+            'tenant' => (new TenantResource($tenant))->resolve(),
         ]);
     }
 
-    /**
-     * Update an existing tenant.
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | Update
+    |--------------------------------------------------------------------------
+    */
+
     public function update(
         UpdateTenantRequest $request,
         Tenant $tenant
     ): RedirectResponse {
-        $this->authorize('update', $tenant);
+        $this->tenants->update(
+            $tenant,
+            $request->validated()
+        );
 
-        try {
-            $this->tenantService->update($tenant, $request->validated());
-
-            return redirect()
-                ->route('tenants.index')
-                ->with('success', 'Tenant updated successfully.');
-        } catch (Throwable $e) {
-            Log::error('Tenant update failed', [
-                'tenant_id' => $tenant->id,
-                'payload' => $request->all(),
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            return back()
-                ->withInput()
-                ->with('error', 'Failed to update tenant: ' . $e->getMessage());
-        }
+        return to_route('tenants.show', $tenant)
+            ->with('success', 'Tenant updated successfully.');
     }
 
-    /**
-     * Delete a tenant.
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | Destroy
+    |--------------------------------------------------------------------------
+    */
+
     public function destroy(Tenant $tenant): RedirectResponse
     {
-        $this->authorize('delete', $tenant);
+        $this->tenants->delete($tenant);
 
-        try {
-            $this->tenantService->delete($tenant);
+        return to_route('tenants.index')
+            ->with('success', 'Tenant deleted successfully.');
+    }
 
-            return redirect()
-                ->route('tenants.index')
-                ->with('success', 'Tenant deleted successfully.');
-        } catch (Throwable $e) {
-            Log::error('Tenant deletion failed', [
-                'tenant_id' => $tenant->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
+    /*
+    |--------------------------------------------------------------------------
+    | JSON Data
+    |--------------------------------------------------------------------------
+    */
 
-            return back()->with('error', 'Failed to delete tenant.');
-        }
+    public function data(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Tenant::class);
+
+        $filters = TenantFilters::fromRequest(
+            $request,
+            Tenant::SORTS
+        );
+
+        $tenants = Tenant::query()
+            ->withResourceRelations()
+            ->filtered($filters->toArray())
+            ->paginate($filters->perPage);
+
+        return response()->json(
+            $tenants->through(
+                fn($tenant) => (new TenantResource($tenant))->resolve()
+            )
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Lifecycle
+    |--------------------------------------------------------------------------
+    */
+
+    public function activate(Tenant $tenant): RedirectResponse
+    {
+        $this->authorize('activate', $tenant);
+
+        $this->tenants->activate($tenant);
+
+        return back()->with('success', 'Tenant activated successfully.');
+    }
+
+    public function suspend(
+        Tenant $tenant,
+        Request $request
+    ): RedirectResponse {
+        $this->authorize('suspend', $tenant);
+
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $this->tenants->suspend(
+            $tenant,
+            $validated['reason'] ?? null
+        );
+
+        return back()->with('success', 'Tenant suspended successfully.');
+    }
+
+    public function resume(Tenant $tenant): RedirectResponse
+    {
+        $this->authorize('resume', $tenant);
+
+        $this->tenants->resume($tenant);
+
+        return back()->with('success', 'Tenant resumed successfully.');
+    }
+
+    public function cancel(Tenant $tenant): RedirectResponse
+    {
+        $this->authorize('cancel', $tenant);
+
+        $this->tenants->cancel($tenant);
+
+        return back()->with('success', 'Tenant cancelled successfully.');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Restore
+    |--------------------------------------------------------------------------
+    */
+
+    public function restore(string $tenant): RedirectResponse
+    {
+        $model = Tenant::withTrashed()->findOrFail($tenant);
+
+        $this->authorize('restore', $model);
+
+        $this->tenants->restore($tenant);
+
+        return back()->with('success', 'Tenant restored successfully.');
+    }
+
+    public function engagementAgreement(
+        Tenant $tenant,
+        TenantAgreementPdfService $pdfService
+    ): BinaryFileResponse {
+        $this->authorize('view', $tenant);
+
+        $pdfPath = $pdfService->generate($tenant);
+
+        abort_unless(is_file($pdfPath), 404, 'Document not found.');
+
+        return response()->file($pdfPath, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="software-subscription-agreement.pdf"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 }

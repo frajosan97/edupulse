@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Resources\Tenant;
 
 use Illuminate\Http\Request;
@@ -7,19 +9,33 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class AcademicYearResource extends JsonResource
 {
+    /**
+     * Transform the resource into an array.
+     *
+     * @return array<string, mixed>
+     */
     public function toArray(Request $request): array
     {
         return [
             'id' => $this->id,
             'name' => $this->name,
-            'start_date' => $this->start_date?->toIso8601String(),
-            'end_date' => $this->end_date?->toIso8601String(),
-            'is_active' => $this->is_active,
+            'code' => $this->code,
+
+            'start_date' => $this->start_date?->toDateString(),
+            'end_date' => $this->end_date?->toDateString(),
+
+            'is_current' => $this->is_current,
+            'is_ongoing' => $this->is_ongoing,
             'status' => $this->status,
-            'status_label' => $this->status_label,
-            'status_color' => $this->status_color,
-            'terms_count' => $this->whenCounted('terms'),
+            'description' => $this->description,
+
+            'duration_in_days' => $this->duration_in_days,
+            'display_name' => $this->display_name,
+
+            'periods_count' => $this->whenCounted('periods'),
+
             'created_at' => $this->created_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
             'deleted_at' => $this->deleted_at?->toIso8601String(),
         ];
     }

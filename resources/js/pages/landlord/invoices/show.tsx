@@ -1,10 +1,11 @@
-// resources/js/pages/invoices/show.tsx
+// resources/js/pages/landlord/invoices/show.tsx
+
 import { Head, Link, router, usePage } from "@inertiajs/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { motion } from "framer-motion";
 import {
     AlertCircle,
-    ArrowLeft,
     Calendar,
     CalendarDays,
     CheckCircle2,
@@ -15,7 +16,6 @@ import {
     Info,
     Layers,
     Loader2,
-    Mail,
     Pencil,
     Receipt,
     Trash2,
@@ -47,80 +47,95 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 
-// Wayfinder Imports
+import { cn, formatCurrency, todayISO } from "@/lib/utils";
+
 import {
     index as invoicesIndex,
     edit as invoicesEdit,
     destroy as invoicesDestroy,
 } from "@/routes/invoices";
 
-import type { Invoice, InvoiceItem, InvoiceStatus, Payment } from "@/types";
+import type { Invoice, InvoiceItem } from "@/types/invoice";
+import type { InvoiceStatus } from "@/types/enums";
+import type { Payment } from "@/types/payment";
 
-const currency = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "KES",
-    maximumFractionDigits: 2,
-});
-
-const easeOut = [0.16, 1, 0.3, 1] as const;
+/* -------------------------------------------------------------------------- */
+/*                                   Types                                    */
+/* -------------------------------------------------------------------------- */
 
 interface Props {
     invoice: Invoice;
 }
 
+type InvoiceDisplayStatus = InvoiceStatus | "overdue";
+type Tab = "overview" | "items" | "payments";
+
+interface StatusConfig {
+    label: string;
+    className: string;
+    icon: ComponentType<{ className?: string }>;
+}
+
+const easeOut = [0.16, 1, 0.3, 1] as const;
+
 /* -------------------------------------------------------------------------- */
-/*                                   Icons                                    */
+/*                            Status configuration                           */
 /* -------------------------------------------------------------------------- */
 
-const STATUS_MAP: Record<
-    InvoiceStatus,
-    {
-        label: string;
-        className: string;
-        icon: React.ComponentType<{ className?: string }>;
-    }
-> = {
+const STATUS_MAP: Record<InvoiceDisplayStatus, StatusConfig> = {
     draft: {
         label: "Draft",
-        className: "bg-slate-500 text-white hover:bg-slate-500/90",
+        className: "bg-slate-500 text-white",
         icon: FileText,
     },
     issued: {
         label: "Issued",
-        className: "bg-blue-600 text-white hover:bg-blue-600/90",
+        className: "bg-blue-600 text-white",
         icon: Clock,
     },
     partially_paid: {
-        label: "Partially Paid",
-        className: "bg-amber-500 text-white hover:bg-amber-500/90",
+        label: "Partially paid",
+        className: "bg-amber-500 text-white",
         icon: Wallet,
     },
     paid: {
         label: "Paid",
-        className: "bg-emerald-600 text-white hover:bg-emerald-600/90",
+        className: "bg-emerald-600 text-white",
         icon: CheckCircle2,
     },
     overdue: {
         label: "Overdue",
-        className: "bg-red-600 text-white hover:bg-red-600/90",
+        className: "bg-red-600 text-white",
         icon: AlertCircle,
     },
     cancelled: {
         label: "Cancelled",
-        className: "bg-slate-400 text-white line-through hover:bg-slate-400/90",
+        className: "bg-slate-400 text-white",
         icon: XCircle,
     },
 };
 
-function StatusBadge({ status }: { status: InvoiceStatus }) {
-    const config = STATUS_MAP[status] ?? STATUS_MAP.draft;
+function getInvoiceDisplayStatus(invoice: Invoice): InvoiceDisplayStatus {
+    const canBeOverdue =
+        invoice.status === "issued" || invoice.status === "partially_paid";
+
+    const isOverdue =
+        canBeOverdue &&
+        Boolean(invoice.due_date) &&
+        invoice.due_date!.slice(0, 10) < todayISO();
+
+    return isOverdue ? "overdue" : invoice.status;
+}
+
+function StatusBadge({ status }: { status: InvoiceDisplayStatus }) {
+    const config = STATUS_MAP[status];
     const Icon = config.icon;
+
     return (
         <Badge
             className={cn(
-                "rounded-full px-3 py-1 font-semibold border-none",
+                "rounded-full border-none px-3 py-1 font-semibold",
                 config.className,
             )}
         >
@@ -131,7 +146,49 @@ function StatusBadge({ status }: { status: InvoiceStatus }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                  DetailRow                                 */
+/*                                   Helpers                                  */
+/* -------------------------------------------------------------------------- */
+
+function amount(value: number | string | null | undefined): number {
+    const parsed = Number(value ?? 0);
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function money(
+    value: number | string | null | undefined,
+    currency: string,
+): string {
+    return formatCurrency(amount(value), currency);
+}
+
+function formatDate(date: string | null | undefined): string {
+    if (!date) {
+        return "—";
+    }
+
+    const datePart = date.slice(0, 10);
+    const parsed = new Date(`${datePart}T00:00:00`);
+
+    if (Number.isNaN(parsed.getTime())) {
+        return "—";
+    }
+
+    return new Intl.DateTimeFormat("en-KE", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+    }).format(parsed);
+}
+
+/** Sum of completed payments attached to the invoice. */
+function sumCompletedPayments(payments: Payment[] | undefined): number {
+    return (payments ?? [])
+        .filter((payment) => payment.status === "completed")
+        .reduce((sum, payment) => sum + amount(payment.amount), 0);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                  Detail row                                */
 /* -------------------------------------------------------------------------- */
 
 function DetailRow({
@@ -139,19 +196,21 @@ function DetailRow({
     label,
     children,
 }: {
-    icon: React.ComponentType<{ className?: string }>;
+    icon: ComponentType<{ className?: string }>;
     label: string;
-    children: React.ReactNode;
+    children: ReactNode;
 }) {
     return (
         <div className="flex items-start gap-3 py-3.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                 <Icon className="h-3.5 w-3.5" />
             </div>
+
             <div className="min-w-0 flex-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     {label}
                 </div>
+
                 <div className="mt-1 text-sm text-foreground">{children}</div>
             </div>
         </div>
@@ -159,7 +218,7 @@ function DetailRow({
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                  CopyChip                                  */
+/*                                  Copy chip                                 */
 /* -------------------------------------------------------------------------- */
 
 function CopyChip({ value }: { value: string }) {
@@ -179,12 +238,13 @@ function CopyChip({ value }: { value: string }) {
                     <button
                         type="button"
                         onClick={copy}
-                        className="group inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 font-mono text-[12px] text-foreground transition-colors hover:bg-muted/70"
+                        className="group inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 font-mono text-xs text-foreground transition-colors hover:bg-muted/70"
                     >
                         {value}
                         <Copy className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                     </button>
                 </TooltipTrigger>
+
                 <TooltipContent>Click to copy</TooltipContent>
             </Tooltip>
         </TooltipProvider>
@@ -192,14 +252,21 @@ function CopyChip({ value }: { value: string }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                 Line items                                 */
+/*                                  Line items                                */
 /* -------------------------------------------------------------------------- */
 
-function LineItemsTable({ items }: { items: InvoiceItem[] }) {
+function LineItemsTable({
+    items,
+    currency,
+}: {
+    items: InvoiceItem[];
+    currency: string;
+}) {
     if (items.length === 0) {
         return (
             <div className="rounded-lg border border-dashed py-10 text-center">
                 <Layers className="mx-auto h-7 w-7 text-muted-foreground" />
+
                 <p className="mt-2 text-sm text-muted-foreground">
                     No line items on this invoice.
                 </p>
@@ -208,28 +275,23 @@ function LineItemsTable({ items }: { items: InvoiceItem[] }) {
     }
 
     return (
-        <div className="overflow-hidden rounded-lg border">
+        <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-left text-[11px] uppercase tracking-wider text-muted-foreground">
                     <tr>
                         <th className="px-3 py-2 font-semibold">Description</th>
                         <th className="px-3 py-2 text-right font-semibold">
-                            Qty
+                            Quantity
                         </th>
                         <th className="px-3 py-2 text-right font-semibold">
                             Unit price
-                        </th>
-                        <th className="hidden px-3 py-2 text-right font-semibold sm:table-cell">
-                            Discount
-                        </th>
-                        <th className="hidden px-3 py-2 text-right font-semibold sm:table-cell">
-                            Tax
                         </th>
                         <th className="px-3 py-2 text-right font-semibold">
                             Total
                         </th>
                     </tr>
                 </thead>
+
                 <tbody className="divide-y divide-border">
                     {items.map((item) => (
                         <tr key={item.id} className="align-top">
@@ -237,32 +299,24 @@ function LineItemsTable({ items }: { items: InvoiceItem[] }) {
                                 <div className="font-medium text-foreground">
                                     {item.description}
                                 </div>
-                                {item.module && (
+
+                                {item.module?.name && (
                                     <div className="mt-0.5 text-xs text-muted-foreground">
-                                        Module:{" "}
-                                        <span className="font-mono">
-                                            {item.module.code}
-                                        </span>{" "}
-                                        — {item.module.name}
+                                        Module: {item.module.name}
                                     </div>
                                 )}
                             </td>
+
                             <td className="px-3 py-2.5 text-right text-foreground">
                                 {item.quantity}
                             </td>
+
                             <td className="px-3 py-2.5 text-right text-foreground">
-                                {currency.format(item.unit_price)}
+                                {money(item.unit_price, currency)}
                             </td>
-                            <td className="hidden px-3 py-2.5 text-right text-muted-foreground sm:table-cell">
-                                {item.discount_amount > 0
-                                    ? `- ${currency.format(item.discount_amount)}`
-                                    : "—"}
-                            </td>
-                            <td className="hidden px-3 py-2.5 text-right text-muted-foreground sm:table-cell">
-                                {item.tax_rate > 0 ? `${item.tax_rate}%` : "—"}
-                            </td>
+
                             <td className="px-3 py-2.5 text-right font-semibold text-foreground">
-                                {currency.format(item.total)}
+                                {money(item.total, currency)}
                             </td>
                         </tr>
                     ))}
@@ -273,42 +327,42 @@ function LineItemsTable({ items }: { items: InvoiceItem[] }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*                                Payments list                               */
+/*                                 Payment row                                */
 /* -------------------------------------------------------------------------- */
 
-function PaymentRow({ payment }: { payment: Payment }) {
-    const paid = payment.status === "completed" || payment.status === "paid";
+function PaymentRow({
+    payment,
+    currency,
+}: {
+    payment: Payment;
+    currency: string;
+}) {
+    const completed = payment.status === "completed";
+
     return (
         <div className="flex items-start justify-between gap-3 rounded-lg border bg-card px-3 py-2.5">
             <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-foreground">
-                        {currency.format(payment.amount)}
+                        {money(payment.amount, currency)}
                     </span>
+
                     <Badge
-                        variant={paid ? "default" : "secondary"}
+                        variant={completed ? "default" : "secondary"}
                         className="rounded-full text-[10px]"
                     >
-                        {payment.status}
+                        {payment.status?.replace(/_/g, " ") ?? "unknown"}
                     </Badge>
                 </div>
+
                 <div className="mt-0.5 text-xs text-muted-foreground">
-                    {payment.formatted_payment_date ??
-                        payment.payment_date ??
-                        "—"}
-                    {payment.reference && (
-                        <>
-                            <span className="mx-1.5">•</span>
-                            <span className="font-mono">
-                                {payment.reference}
-                            </span>
-                        </>
-                    )}
+                    {formatDate(payment.payment_date)}
                 </div>
             </div>
-            {payment.payment_method && (
-                <span className="shrink-0 text-xs text-muted-foreground">
-                    {payment.payment_method.name}
+
+            {payment.payment_method_id != null && (
+                <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                    #{payment.payment_method_id}
                 </span>
             )}
         </div>
@@ -319,11 +373,12 @@ function PaymentRow({ payment }: { payment: Payment }) {
 /*                                    Page                                    */
 /* -------------------------------------------------------------------------- */
 
-type Tab = "overview" | "items" | "payments";
-
 export default function InvoiceShow({ invoice }: Props) {
     const { flash } = usePage<{
-        flash: { success?: string; error?: string };
+        flash?: {
+            success?: string;
+            error?: string;
+        };
     }>().props;
 
     const [deleteOpen, setDeleteOpen] = useState(false);
@@ -331,50 +386,80 @@ export default function InvoiceShow({ invoice }: Props) {
     const [tab, setTab] = useState<Tab>("overview");
     const [isRefreshing, setIsRefreshing] = useState(false);
 
+    const items = invoice.items ?? [];
+    const payments = invoice.payments ?? [];
+
+    const itemCount = items.length;
+    const paymentCount = payments.length;
+
+    const displayStatus = getInvoiceDisplayStatus(invoice);
+    const canDelete = invoice.status === "draft";
+
+    // Prefer backend aggregates when present, otherwise derive from payments.
+    const paidAmount =
+        invoice.amount_paid != null
+            ? amount(invoice.amount_paid)
+            : sumCompletedPayments(payments);
+
+    const dueAmount =
+        invoice.amount_due != null
+            ? amount(invoice.amount_due)
+            : Math.max(0, amount(invoice.total) - paidAmount);
+
     useEffect(() => {
-        if (flash?.success) toast.success(flash.success);
-        if (flash?.error) toast.error(flash.error);
-    }, [flash]);
+        if (flash?.success) {
+            toast.success(flash.success);
+        }
+
+        if (flash?.error) {
+            toast.error(flash.error);
+        }
+    }, [flash?.success, flash?.error]);
 
     const confirmDelete = () => {
+        if (deleting || !canDelete) return;
+
         setDeleting(true);
-        // Wayfinder: use destroy.url() to get the URL for the DELETE route
-        router.delete(invoicesDestroy.url(invoice.id), {
-            onSuccess: () => toast.success(`Invoice deleted.`),
-            onError: () => toast.error("Failed to delete invoice."),
-            onFinish: () => setDeleting(false),
+
+        router.delete(invoicesDestroy(invoice.id).url, {
+            preserveScroll: true,
+            onSuccess: () => {
+                toast.success("Invoice deleted.");
+            },
+            onError: () => {
+                toast.error("Failed to delete invoice.");
+            },
+            onFinish: () => {
+                setDeleting(false);
+                setDeleteOpen(false);
+            },
         });
     };
 
     const handleRefresh = () => {
+        if (isRefreshing) return;
+
         setIsRefreshing(true);
-        router.reload({ onFinish: () => setIsRefreshing(false) });
+
+        router.reload({
+            onFinish: () => setIsRefreshing(false),
+        });
     };
-
-    const items = invoice.items ?? [];
-    const payments = invoice.payments ?? [];
-    const itemCount = items.length;
-    const paymentCount = payments.length;
-
-    const { isOverdue } = useMemo(() => {
-        const overdue =
-            (invoice.status === "issued" ||
-                invoice.status === "partially_paid") &&
-            !!invoice.due_date &&
-            new Date(invoice.due_date) < new Date();
-        return { isOverdue: overdue };
-    }, [invoice.status, invoice.due_date]);
 
     const tabs: {
         id: Tab;
         label: string;
-        icon: React.ComponentType<{ className?: string }>;
+        icon: ComponentType<{ className?: string }>;
         badge?: number;
     }[] = [
-        { id: "overview", label: "Overview", icon: Info },
+        {
+            id: "overview",
+            label: "Overview",
+            icon: Info,
+        },
         {
             id: "items",
-            label: "Line Items",
+            label: "Line items",
             icon: Layers,
             badge: itemCount,
         },
@@ -386,45 +471,37 @@ export default function InvoiceShow({ invoice }: Props) {
         },
     ];
 
-    /* ------------------------------------------------------------------ */
-    /*                             Stat Cards                             */
-    /* ------------------------------------------------------------------ */
-
     const statCards: StatCardData[] = [
         {
             id: "total",
             label: "Total",
-            value: currency.format(invoice.total),
+            value: money(invoice.total, invoice.currency),
             icon: CircleDollarSign,
             accent: true,
         },
         {
             id: "paid",
             label: "Paid",
-            value: currency.format(invoice.amount_paid),
+            value: money(paidAmount, invoice.currency),
             icon: Wallet,
             tone: "success",
         },
         {
             id: "outstanding",
             label: "Outstanding",
-            value: currency.format(invoice.amount_due),
+            value: money(dueAmount, invoice.currency),
             icon: TrendingUp,
-            tone: invoice.amount_due > 0 ? "warning" : "success",
+            tone: dueAmount > 0 ? "warning" : "success",
         },
         {
             id: "balance",
             label: "Balance",
             value:
-                invoice.amount_due > 0
-                    ? currency.format(invoice.amount_due)
-                    : "Settled",
+                dueAmount > 0 ? money(dueAmount, invoice.currency) : "Settled",
             hint:
-                invoice.amount_due > 0
-                    ? "Remaining to collect"
-                    : "No balance remaining",
-            icon: invoice.amount_due > 0 ? Clock : CheckCircle2,
-            tone: invoice.amount_due > 0 ? "warning" : "success",
+                dueAmount > 0 ? "Remaining to collect" : "No balance remaining",
+            icon: dueAmount > 0 ? Clock : CheckCircle2,
+            tone: dueAmount > 0 ? "warning" : "success",
         },
     ];
 
@@ -448,40 +525,39 @@ export default function InvoiceShow({ invoice }: Props) {
                                     {invoice.tenant?.name ?? "—"}
                                 </span>
                             </span>
+
                             <span className="mx-2">•</span>
                             <span>{itemCount} line items</span>
+
                             <span className="mx-2">•</span>
                             <span>{paymentCount} payments</span>
                         </>
                     }
                     statuses={
                         <>
-                            <StatusBadge
-                                status={isOverdue ? "overdue" : invoice.status}
-                            />
+                            <StatusBadge status={displayStatus} />
 
-                            {invoice.formatted_invoice_date && (
+                            {invoice.invoice_date && (
                                 <Badge
                                     variant="outline"
-                                    className="rounded-full bg-white px-3 py-1 font-semibold text-slate-700 shadow-sm border-slate-200"
+                                    className="rounded-full px-3 py-1 font-semibold"
                                 >
-                                    <Calendar className="mr-1.5 h-3.5 w-3.5 text-slate-500" />
-                                    Issued {invoice.formatted_invoice_date}
+                                    <Calendar className="mr-1.5 h-3.5 w-3.5" />
+                                    Invoiced {formatDate(invoice.invoice_date)}
                                 </Badge>
                             )}
 
-                            {invoice.formatted_due_date && (
+                            {invoice.due_date && (
                                 <Badge
                                     variant="outline"
                                     className={cn(
-                                        "rounded-full bg-white px-3 py-1 font-semibold shadow-sm border-slate-200",
-                                        isOverdue
-                                            ? "text-red-600"
-                                            : "text-slate-700",
+                                        "rounded-full px-3 py-1 font-semibold",
+                                        displayStatus === "overdue" &&
+                                            "border-red-200 text-red-600",
                                     )}
                                 >
                                     <Clock className="mr-1.5 h-3.5 w-3.5" />
-                                    Due {invoice.formatted_due_date}
+                                    Due {formatDate(invoice.due_date)}
                                 </Badge>
                             )}
                         </>
@@ -501,10 +577,17 @@ export default function InvoiceShow({ invoice }: Props) {
                                     <Pencil className="h-4 w-4" />
                                 </Link>
                             </Button>
+
                             <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                disabled={!canDelete}
+                                title={
+                                    canDelete
+                                        ? "Delete invoice"
+                                        : "Only draft invoices can be deleted"
+                                }
+                                className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                                 onClick={() => setDeleteOpen(true)}
                             >
                                 <Trash2 className="h-4 w-4" />
@@ -513,39 +596,47 @@ export default function InvoiceShow({ invoice }: Props) {
                     }
                 />
 
-                {/* Stats */}
                 <StatsCards data={statCards} />
 
-                {/* Tabbed content */}
+                {/* Tabs */}
                 <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.4, delay: 0.25, ease: easeOut }}
+                    transition={{
+                        duration: 0.4,
+                        delay: 0.2,
+                        ease: easeOut,
+                    }}
                     className="rounded-xl border bg-card shadow-sm"
                 >
-                    <div className="flex items-center gap-1 border-b px-3">
-                        {tabs.map((t) => {
-                            const Icon = t.icon;
-                            const active = tab === t.id;
+                    <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b px-3 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                        {tabs.map((item) => {
+                            const Icon = item.icon;
+                            const active = tab === item.id;
+
                             return (
                                 <button
-                                    key={t.id}
+                                    key={item.id}
                                     type="button"
-                                    onClick={() => setTab(t.id)}
+                                    onClick={() => setTab(item.id)}
+                                    aria-current={active ? "page" : undefined}
                                     className={cn(
-                                        "relative flex items-center gap-1.5 px-3 py-3 text-sm font-medium transition-colors",
+                                        "relative flex shrink-0 items-center gap-1.5 px-3 py-3 text-sm font-medium transition-colors",
                                         active
                                             ? "text-foreground"
                                             : "text-muted-foreground hover:text-foreground",
                                     )}
                                 >
                                     <Icon className="h-3.5 w-3.5" />
-                                    {t.label}
-                                    {t.badge !== undefined && t.badge > 0 && (
-                                        <span className="ml-0.5 rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
-                                            {t.badge}
-                                        </span>
-                                    )}
+                                    {item.label}
+
+                                    {item.badge !== undefined &&
+                                        item.badge > 0 && (
+                                            <span className="ml-0.5 rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
+                                                {item.badge}
+                                            </span>
+                                        )}
+
                                     {active && (
                                         <motion.div
                                             layoutId="invoice-tab-underline"
@@ -562,143 +653,122 @@ export default function InvoiceShow({ invoice }: Props) {
                         })}
                     </div>
 
-                    <div className="p-5">
+                    <div className="p-4 md:p-5">
+                        {/* Overview */}
                         {tab === "overview" && (
                             <div className="divide-y divide-border">
-                                <DetailRow icon={Receipt} label="Invoice #">
+                                <DetailRow
+                                    icon={Receipt}
+                                    label="Invoice number"
+                                >
                                     <CopyChip value={invoice.invoice_number} />
                                 </DetailRow>
+
                                 <DetailRow icon={User} label="Tenant">
-                                    {invoice.tenant ? (
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-medium">
-                                                {invoice.tenant.name}
-                                            </span>
-                                        </div>
-                                    ) : (
+                                    {invoice.tenant?.name ?? (
                                         <span className="text-muted-foreground">
                                             —
                                         </span>
                                     )}
                                 </DetailRow>
+
                                 <DetailRow
                                     icon={CalendarDays}
-                                    label="Billing period"
+                                    label="Invoice date"
                                 >
-                                    {invoice.formatted_period ?? (
+                                    {formatDate(invoice.invoice_date)}
+                                </DetailRow>
+
+                                <DetailRow icon={Calendar} label="Due date">
+                                    {formatDate(invoice.due_date)}
+                                </DetailRow>
+
+                                <DetailRow icon={FileText} label="Notes">
+                                    {invoice.notes || (
                                         <span className="text-muted-foreground">
-                                            —
+                                            No notes provided
                                         </span>
                                     )}
-                                </DetailRow>
-                                <DetailRow icon={FileText} label="Description">
-                                    {invoice.description || (
-                                        <span className="text-muted-foreground">
-                                            No description provided
-                                        </span>
-                                    )}
-                                </DetailRow>
-                                <DetailRow icon={Calendar} label="Timeline">
-                                    <div className="space-y-1.5 text-sm">
-                                        {invoice.issued_at && (
-                                            <div>
-                                                <span className="text-muted-foreground">
-                                                    Issued:
-                                                </span>{" "}
-                                                {new Date(
-                                                    invoice.issued_at,
-                                                ).toLocaleString()}
-                                            </div>
-                                        )}
-                                        {invoice.paid_at && (
-                                            <div>
-                                                <span className="text-muted-foreground">
-                                                    Paid:
-                                                </span>{" "}
-                                                {new Date(
-                                                    invoice.paid_at,
-                                                ).toLocaleString()}
-                                            </div>
-                                        )}
-                                        {invoice.cancelled_at && (
-                                            <div>
-                                                <span className="text-muted-foreground">
-                                                    Cancelled:
-                                                </span>{" "}
-                                                {new Date(
-                                                    invoice.cancelled_at,
-                                                ).toLocaleString()}
-                                            </div>
-                                        )}
-                                        {!invoice.issued_at &&
-                                            !invoice.paid_at &&
-                                            !invoice.cancelled_at && (
-                                                <span className="text-muted-foreground">
-                                                    No timeline events yet.
-                                                </span>
-                                            )}
-                                    </div>
                                 </DetailRow>
                             </div>
                         )}
 
+                        {/* Line items */}
                         {tab === "items" && (
                             <div className="space-y-4">
-                                <LineItemsTable items={items} />
+                                <LineItemsTable
+                                    items={items}
+                                    currency={invoice.currency}
+                                />
 
                                 <div className="space-y-2 rounded-lg border bg-muted/30 p-4 text-sm">
                                     <div className="flex items-center justify-between">
                                         <span className="text-muted-foreground">
                                             Subtotal
                                         </span>
-                                        <span className="font-medium text-foreground">
-                                            {currency.format(invoice.subtotal)}
+                                        <span className="font-medium">
+                                            {money(
+                                                invoice.subtotal,
+                                                invoice.currency,
+                                            )}
                                         </span>
                                     </div>
-                                    {invoice.discount_total > 0 && (
+
+                                    {amount(invoice.discount) > 0 && (
                                         <div className="flex items-center justify-between">
                                             <span className="text-muted-foreground">
-                                                Discounts
+                                                Discount
                                             </span>
-                                            <span className="font-medium text-foreground">
+                                            <span className="font-medium">
                                                 -{" "}
-                                                {currency.format(
-                                                    invoice.discount_total,
+                                                {money(
+                                                    invoice.discount,
+                                                    invoice.currency,
                                                 )}
                                             </span>
                                         </div>
                                     )}
-                                    {invoice.tax_total > 0 && (
+
+                                    {amount(invoice.tax) > 0 && (
                                         <div className="flex items-center justify-between">
                                             <span className="text-muted-foreground">
                                                 Tax
                                             </span>
-                                            <span className="font-medium text-foreground">
-                                                {currency.format(
-                                                    invoice.tax_total,
+                                            <span className="font-medium">
+                                                {money(
+                                                    invoice.tax,
+                                                    invoice.currency,
                                                 )}
                                             </span>
                                         </div>
                                     )}
+
                                     <Separator />
+
                                     <div className="flex items-center justify-between text-base">
                                         <span className="font-semibold">
                                             Total
                                         </span>
-                                        <span className="font-semibold text-foreground">
-                                            {currency.format(invoice.total)}
+                                        <span className="font-semibold">
+                                            {money(
+                                                invoice.total,
+                                                invoice.currency,
+                                            )}
                                         </span>
                                     </div>
+
                                     <div className="flex items-center justify-between">
                                         <span className="text-muted-foreground">
                                             Amount paid
                                         </span>
-                                        <span className="text-emerald-600 font-medium">
-                                            {currency.format(
-                                                invoice.amount_paid,
+                                        <span className="font-medium text-emerald-600">
+                                            {money(
+                                                paidAmount,
+                                                invoice.currency,
                                             )}
                                         </span>
                                     </div>
+
                                     <div className="flex items-center justify-between text-base">
                                         <span className="font-semibold">
                                             Amount due
@@ -706,20 +776,19 @@ export default function InvoiceShow({ invoice }: Props) {
                                         <span
                                             className={cn(
                                                 "font-semibold",
-                                                invoice.amount_due > 0
+                                                dueAmount > 0
                                                     ? "text-amber-600"
                                                     : "text-emerald-600",
                                             )}
                                         >
-                                            {currency.format(
-                                                invoice.amount_due,
-                                            )}
+                                            {money(dueAmount, invoice.currency)}
                                         </span>
                                     </div>
                                 </div>
                             </div>
                         )}
 
+                        {/* Payments */}
                         {tab === "payments" && (
                             <div>
                                 {paymentCount === 0 ? (
@@ -727,6 +796,7 @@ export default function InvoiceShow({ invoice }: Props) {
                                         <div className="rounded-2xl bg-muted p-4">
                                             <CircleDollarSign className="h-6 w-6 text-muted-foreground" />
                                         </div>
+
                                         <div>
                                             <p className="font-medium text-foreground">
                                                 No payments recorded
@@ -739,10 +809,11 @@ export default function InvoiceShow({ invoice }: Props) {
                                     </div>
                                 ) : (
                                     <div className="space-y-2">
-                                        {payments.map((p) => (
+                                        {payments.map((payment) => (
                                             <PaymentRow
-                                                key={p.id}
-                                                payment={p}
+                                                key={payment.id}
+                                                payment={payment}
+                                                currency={invoice.currency}
                                             />
                                         ))}
                                     </div>
@@ -754,27 +825,37 @@ export default function InvoiceShow({ invoice }: Props) {
             </div>
 
             {/* Delete confirmation */}
-            <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+            <AlertDialog
+                open={deleteOpen}
+                onOpenChange={(open) => {
+                    if (!deleting) {
+                        setDeleteOpen(open);
+                    }
+                }}
+            >
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>Delete invoice?</AlertDialogTitle>
+
                         <AlertDialogDescription>
-                            This will remove{" "}
+                            This will delete invoice{" "}
                             <strong>{invoice.invoice_number}</strong> and its
-                            line items. Recorded payments will remain in the
-                            ledger.
+                            line items. This action is only available for draft
+                            invoices.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
+
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleting}>
                             Cancel
                         </AlertDialogCancel>
+
                         <AlertDialogAction
-                            onClick={(e) => {
-                                e.preventDefault();
+                            onClick={(event) => {
+                                event.preventDefault();
                                 confirmDelete();
                             }}
-                            disabled={deleting}
+                            disabled={deleting || !canDelete}
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                         >
                             {deleting ? (
@@ -783,7 +864,7 @@ export default function InvoiceShow({ invoice }: Props) {
                                     Deleting…
                                 </>
                             ) : (
-                                "Delete"
+                                "Delete invoice"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>
@@ -793,12 +874,19 @@ export default function InvoiceShow({ invoice }: Props) {
     );
 }
 
+/* -------------------------------------------------------------------------- */
+/*                                   Layout                                   */
+/* -------------------------------------------------------------------------- */
+
 InvoiceShow.layout = (props: Props) => ({
     breadcrumbs: [
-        { title: "Invoices", href: "/invoices" },
+        {
+            title: "Invoices",
+            href: invoicesIndex.url(),
+        },
         {
             title: props.invoice?.invoice_number ?? "Invoice",
-            href: "/invoices/edit",
+            href: invoicesIndex.url(),
         },
     ],
 });

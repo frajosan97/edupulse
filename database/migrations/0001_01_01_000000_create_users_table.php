@@ -14,10 +14,10 @@ return new class extends Migration {
             $table->id();
 
             $table->string('first_name');
-            $table->string('other_name')->nullable();
+            $table->string('middle_name')->nullable();
             $table->string('last_name');
             $table->string('name')->storedAs(
-                "CONCAT_WS(' ', first_name, other_name, last_name)"
+                "CONCAT_WS(' ', first_name, middle_name, last_name)"
             );
             $table->string('email')->unique();
             $table->timestamp('email_verified_at')->nullable();

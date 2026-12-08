@@ -1,48 +1,24 @@
-// resources/js/pages/tenants/edit.tsx
-import { usePage } from "@inertiajs/react";
-import type { Module, Tenant } from "@/types";
 import { TenantForm } from "@/components/forms/tenants/tenant-form";
+import type { Tenant, TenantCatalogue } from "@/types/tenant";
 
-interface Option {
-    id: number;
-    name: string;
-    county_id?: number;
-    constituency_id?: number;
-}
-
-interface Props {
+interface Props extends TenantCatalogue {
     tenant: Tenant;
-    counties?: Option[];
-    constituencies?: Option[];
-    wards?: Option[];
-    modules?: Module[];
 }
 
-export default function TenantEdit({
-    tenant,
-    counties = [],
-    constituencies = [],
-    wards = [],
-    modules = [],
-}: Props) {
-    const { flash } = usePage().props as any;
-
-    return (
-        <TenantForm
-            mode="edit"
-            tenant={tenant}
-            counties={counties}
-            constituencies={constituencies}
-            wards={wards}
-            modules={modules}
-            flash={flash}
-        />
-    );
+export default function TenantEdit({ tenant, ...catalogue }: Props) {
+    return <TenantForm mode="edit" tenant={tenant} {...catalogue} />;
 }
 
 TenantEdit.layout = (props: Props) => ({
     breadcrumbs: [
         { title: "Tenants", href: "/tenants" },
-        { title: props.tenant?.name ?? "Module", href: "/tenants/edit" },
+        {
+            title: props.tenant.name,
+            href: `/tenants/${props.tenant.id}`,
+        },
+        {
+            title: "Edit",
+            href: `/tenants/${props.tenant.id}/edit`,
+        },
     ],
 });

@@ -8,18 +8,31 @@
 @custom-variant dark (&:is(.dark *));
 
 /* =========================================================
-   TAILWIND THEME
-========================================================= */
+   TAILWIND THEME MAPPING
+   ========================================================= */
 
 @theme {
-    --font-sans:
-        "Instrument Sans", ui-sans-serif, system-ui, sans-serif,
-        "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
-        "Noto Color Emoji";
+    /* Typography */
+
+    --font-sans: var(
+        --tenant-font-family,
+        "Instrument Sans",
+        ui-sans-serif,
+        system-ui,
+        sans-serif,
+        "Apple Color Emoji",
+        "Segoe UI Emoji",
+        "Segoe UI Symbol",
+        "Noto Color Emoji"
+    );
+
+    /* Radius */
 
     --radius-lg: var(--radius);
     --radius-md: calc(var(--radius) - 2px);
     --radius-sm: calc(var(--radius) - 4px);
+
+    /* Application surfaces */
 
     --color-background: var(--background);
     --color-foreground: var(--foreground);
@@ -30,17 +43,21 @@
     --color-popover: var(--popover);
     --color-popover-foreground: var(--popover-foreground);
 
+    /* Tenant branding */
+
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
 
     --color-secondary: var(--secondary);
     --color-secondary-foreground: var(--secondary-foreground);
 
-    --color-muted: var(--muted);
-    --color-muted-foreground: var(--muted-foreground);
-
     --color-accent: var(--accent);
     --color-accent-foreground: var(--accent-foreground);
+
+    /* System colors */
+
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
 
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
@@ -49,28 +66,48 @@
     --color-input: var(--input);
     --color-ring: var(--ring);
 
+    /* Charts */
+
     --color-chart-1: var(--chart-1);
     --color-chart-2: var(--chart-2);
     --color-chart-3: var(--chart-3);
     --color-chart-4: var(--chart-4);
     --color-chart-5: var(--chart-5);
 
+    /* Sidebar */
+
     --color-sidebar: var(--sidebar);
     --color-sidebar-foreground: var(--sidebar-foreground);
+
     --color-sidebar-primary: var(--sidebar-primary);
     --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+
     --color-sidebar-accent: var(--sidebar-accent);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-ring: var(--sidebar-ring);
 }
 
 /* =========================================================
-   LIGHT MODE - PROFESSIONAL NAVY BLUE
-========================================================= */
+   LIGHT MODE + BRAND DEFAULTS
+   ========================================================= */
 
 :root {
     color-scheme: light;
+
+    /* Tenant brand fallbacks */
+
+    --primary: #0071bc;
+    --primary-foreground: #ffffff;
+
+    --secondary: #16a34a;
+    --secondary-foreground: #ffffff;
+
+    --accent: #f59e0b;
+    --accent-foreground: #172033;
+
+    /* Application surfaces */
 
     --background: oklch(0.985 0.003 250);
     --foreground: oklch(0.22 0.035 255);
@@ -81,57 +118,51 @@
     --popover: oklch(1 0 0);
     --popover-foreground: oklch(0.22 0.035 255);
 
-    /* Brand primary - navy blue */
-    --primary: oklch(0.36 0.095 255);
-    --primary-foreground: oklch(0.99 0 0);
-
-    /* Secondary - soft blue-grey */
-    --secondary: oklch(0.95 0.015 250);
-    --secondary-foreground: oklch(0.3 0.06 255);
-
-    /* Muted */
     --muted: oklch(0.96 0.008 250);
     --muted-foreground: oklch(0.52 0.025 255);
 
-    /* Accent */
-    --accent: oklch(0.94 0.025 250);
-    --accent-foreground: oklch(0.3 0.07 255);
-
-    /* Destructive */
     --destructive: oklch(0.58 0.22 27);
     --destructive-foreground: oklch(0.99 0 0);
 
-    /* Borders */
     --border: oklch(0.9 0.012 250);
     --input: oklch(0.9 0.012 250);
     --ring: oklch(0.6 0.1 255);
 
     /* Charts */
+
     --chart-1: oklch(0.48 0.12 255);
     --chart-2: oklch(0.62 0.11 220);
     --chart-3: oklch(0.65 0.12 175);
     --chart-4: oklch(0.72 0.13 85);
     --chart-5: oklch(0.58 0.15 300);
 
+    /* Radius */
+
     --radius: 0.625rem;
 
     /* Sidebar */
+
     --sidebar: oklch(0.98 0.005 250);
     --sidebar-foreground: oklch(0.25 0.04 255);
-
-    --sidebar-primary: oklch(0.36 0.095 255);
-    --sidebar-primary-foreground: oklch(0.99 0 0);
 
     --sidebar-accent: oklch(0.94 0.025 250);
     --sidebar-accent-foreground: oklch(0.3 0.07 255);
 
     --sidebar-border: oklch(0.91 0.012 250);
     --sidebar-ring: oklch(0.6 0.1 255);
+
+    /* Scrollbar */
+
+    --scrollbar-size: 7px;
+    --scrollbar-thumb: oklch(0.78 0.015 255 / 65%);
+    --scrollbar-thumb-hover: var(--primary);
+    --scrollbar-thumb-active: var(--primary);
+    --scrollbar-track: transparent;
 }
 
 /* =========================================================
    DARK MODE
-========================================================= */
+   ========================================================= */
 
 .dark {
     color-scheme: dark;
@@ -145,17 +176,8 @@
     --popover: oklch(0.2 0.03 255);
     --popover-foreground: oklch(0.96 0.01 250);
 
-    --primary: oklch(0.7 0.1 245);
-    --primary-foreground: oklch(0.16 0.025 255);
-
-    --secondary: oklch(0.25 0.035 255);
-    --secondary-foreground: oklch(0.94 0.01 250);
-
     --muted: oklch(0.25 0.035 255);
     --muted-foreground: oklch(0.7 0.025 250);
-
-    --accent: oklch(0.27 0.045 255);
-    --accent-foreground: oklch(0.96 0.01 250);
 
     --destructive: oklch(0.45 0.16 27);
     --destructive-foreground: oklch(0.96 0.01 250);
@@ -164,6 +186,8 @@
     --input: oklch(0.31 0.03 255);
     --ring: oklch(0.55 0.08 245);
 
+    /* Charts */
+
     --chart-1: oklch(0.65 0.14 255);
     --chart-2: oklch(0.72 0.12 185);
     --chart-3: oklch(0.78 0.13 85);
@@ -171,30 +195,49 @@
     --chart-5: oklch(0.68 0.17 25);
 
     /* Sidebar */
+
     --sidebar: oklch(0.18 0.03 255);
     --sidebar-foreground: oklch(0.96 0.01 250);
-
-    --sidebar-primary: oklch(0.7 0.1 245);
-    --sidebar-primary-foreground: oklch(0.16 0.025 255);
 
     --sidebar-accent: oklch(0.25 0.035 255);
     --sidebar-accent-foreground: oklch(0.96 0.01 250);
 
     --sidebar-border: oklch(0.31 0.03 255);
     --sidebar-ring: oklch(0.55 0.08 245);
+
+    /* Scrollbar */
+
+    --scrollbar-thumb: oklch(0.42 0.025 255 / 75%);
+    --scrollbar-thumb-hover: var(--primary);
+    --scrollbar-thumb-active: var(--primary);
+    --scrollbar-track: transparent;
+}
+
+/* =========================================================
+   SIDEBAR BRAND ALIASES
+   ========================================================= */
+
+:root,
+.dark {
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
 }
 
 /* =========================================================
    BASE STYLES
-========================================================= */
+   ========================================================= */
 
 @layer base {
-    * {
+    *,
+    *::before,
+    *::after {
         @apply border-border outline-ring/50;
     }
 
     html {
         color-scheme: light;
+        background-color: var(--background);
+        scroll-behavior: smooth;
     }
 
     html.dark {
@@ -203,6 +246,7 @@
 
     body {
         @apply bg-background text-foreground;
+
         font-family: var(--font-sans);
     }
 
@@ -212,14 +256,78 @@
     select {
         font: inherit;
     }
+
+    /* =====================================================
+       GLOBAL SCROLLBAR
+       ===================================================== */
+
+    /* Firefox */
+
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    /* Chrome, Edge, Safari */
+
+    *::-webkit-scrollbar {
+        width: var(--scrollbar-size);
+        height: var(--scrollbar-size);
+    }
+
+    *::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+        border-radius: 999px;
+    }
+
+    *::-webkit-scrollbar-thumb {
+        background-color: var(--scrollbar-thumb);
+        background-clip: padding-box;
+        border: 2px solid transparent;
+        border-radius: 999px;
+        min-height: 32px;
+
+        transition: background-color 180ms ease;
+    }
+
+    *::-webkit-scrollbar-thumb:hover {
+        background-color: var(--scrollbar-thumb-hover);
+    }
+
+    *::-webkit-scrollbar-thumb:active {
+        background-color: var(--scrollbar-thumb-active);
+    }
+
+    *::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+
+    *::-webkit-scrollbar-button {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+
+    /* Avoid scrollbar styling on hidden elements */
+
+    *::-webkit-scrollbar:horizontal {
+        height: var(--scrollbar-size);
+    }
+
+    /* Native form controls follow the active theme */
+
+    input,
+    textarea,
+    select {
+        color-scheme: inherit;
+    }
 }
 
 /* =========================================================
-   SMOOTH THEME TRANSITIONS
-========================================================= */
+   THEME TRANSITIONS
+   ========================================================= */
 
-@layer base {
-    body,
+@media (prefers-reduced-motion: no-preference) {
     [data-slot="card"],
     [data-slot="popover"],
     [data-slot="sidebar"] {
@@ -227,5 +335,28 @@
             background-color 200ms ease,
             color 200ms ease,
             border-color 200ms ease;
+    }
+
+    *::-webkit-scrollbar-thumb {
+        transition: background-color 180ms ease;
+    }
+}
+
+/* =========================================================
+   ACCESSIBILITY
+   ========================================================= */
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
     }
 }

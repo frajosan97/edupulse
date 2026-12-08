@@ -1,3 +1,4 @@
+// resources/js/types/subject.ts
 export interface Subject {
     id: number;
     name: string;

@@ -4,7 +4,7 @@ import { Receipt } from "lucide-react";
 import { ProfileSection } from "@/components/ui/profile-section";
 import { DetailRow } from "@/components/ui/detail-row";
 import { EmptyState } from "@/components/ui/empty-state";
-import { formatNumber } from "@/lib/formatters";
+import { formatNumber } from "@/lib/utils";
 
 interface Props {
     count: number;

@@ -1,40 +1,10 @@
-// resources/js/pages/tenants/create.tsx
-import { usePage } from "@inertiajs/react";
-import type { Module } from "@/types";
 import { TenantForm } from "@/components/forms/tenants/tenant-form";
+import type { TenantCatalogue } from "@/types/tenant";
 
-interface Option {
-    id: number;
-    name: string;
-    county_id?: number;
-    constituency_id?: number;
-}
+interface Props extends TenantCatalogue {}
 
-interface Props {
-    counties?: Option[];
-    constituencies?: Option[];
-    wards?: Option[];
-    modules?: Module[];
-}
-
-export default function TenantCreate({
-    counties = [],
-    constituencies = [],
-    wards = [],
-    modules = [],
-}: Props) {
-    const { flash } = usePage().props as any;
-
-    return (
-        <TenantForm
-            mode="create"
-            counties={counties}
-            constituencies={constituencies}
-            wards={wards}
-            modules={modules}
-            flash={flash}
-        />
-    );
+export default function TenantCreate(props: Props) {
+    return <TenantForm mode="create" {...props} />;
 }
 
 TenantCreate.layout = {

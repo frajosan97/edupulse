@@ -1,19 +1,22 @@
-
 import { useEffect } from "react";
 import { usePage } from "@inertiajs/react";
+import type { EducationLevel } from "@/lib/nav-items";
+import type { DivisionLevel } from "@/types/school-profile";
 
-/* ------------------------------------------------------------------ */
-/* Core context shapes                                                 */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Application context                                                        */
+/* -------------------------------------------------------------------------- */
 
 export interface AppContact {
     name: string;
+    abbreviation: string;
     phone: string;
     email: string;
     address: string;
     motto: string;
     mission: string;
-    vission: string;
+    vision: string;
+    core_values: string[];
     description: string;
 }
 
@@ -36,9 +39,18 @@ export interface AppImages {
     others: AppOtherImages;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Application theme                                                          */
+/* -------------------------------------------------------------------------- */
+
 export interface AppTheme {
     primary_color: string;
     secondary_color: string;
+    accent_color: string;
+    text_color: string;
+    background_color: string;
+    font_family: string;
+    css_variables: string;
 }
 
 export interface SystemPortal {
@@ -47,48 +59,43 @@ export interface SystemPortal {
     icon: string;
 }
 
-/* ------------------------------------------------------------------ */
-/* Tenant                                                               */
-/* ------------------------------------------------------------------ */
-
 export interface Tenant {
-    id: string;
+    id: string | number;
     name: string;
+    institution_type?: EducationLevel | null;
     [key: string]: unknown;
 }
 
-/* ------------------------------------------------------------------ */
-/* Tenant subscribed modules                                            */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Tenant modules                                                             */
+/* -------------------------------------------------------------------------- */
 
-export type ModuleSubscriptionStatus =
+export type ModuleStatus =
     | "active"
     | "inactive"
     | "suspended"
     | "cancelled"
     | string;
 
-export interface TenantModuleSubscription {
-    status: ModuleSubscriptionStatus;
+export interface TenantModule {
+    id: number | string;
+    name: string;
+    slug: string;
+    description?: string | null;
+
+    status: ModuleStatus;
     student_count: number | null;
     billing_cycle: string | null;
+
     activated_at: string | null;
     expires_at: string | null;
     billing_start_date: string | null;
     billing_end_date: string | null;
 }
 
-export interface TenantModule {
-    id: number | string;
-    name: string;
-    slug: string;
-    description?: string | null;
-    subscription: TenantModuleSubscription;
-}
-
-/* ------------------------------------------------------------------ */
-/* Statistics and slides                                                */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Dashboard statistics and slides                                            */
+/* -------------------------------------------------------------------------- */
 
 export interface AppStat {
     title: string;
@@ -104,32 +111,32 @@ export interface AppSlideStat {
 }
 
 export interface AppSlide {
-    id?: string;
+    id?: number | string;
     title: string;
     text: string;
     cta: string;
     href: string;
     image: string;
+    open_in_new_tab?: boolean;
+    background_overlay?: string | null;
     stat?: AppSlideStat;
 }
 
-/* ------------------------------------------------------------------ */
-/* Application context                                                  */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Application data                                                           */
+/* -------------------------------------------------------------------------- */
 
 export interface AppContextData {
     platform_name?: string;
-    platoform_name?: string;
+
+    highest_division_level: DivisionLevel;
+    institution_type?: string | null;
 
     contacts: AppContact;
     images: AppImages;
     themes: AppTheme;
-
     system_portals: SystemPortal[];
-
-    // Active tenant subscribed modules.
     modules: TenantModule[];
-
     stats_data?: AppStat[];
     slides?: AppSlide[];
 }
@@ -137,12 +144,14 @@ export interface AppContextData {
 export interface AppContext {
     is_landlord: boolean;
     tenant: Tenant | null;
+    current_module: string | null;
+    primary_domain: string | null;
     data: AppContextData;
 }
 
-/* ------------------------------------------------------------------ */
-/* Authentication                                                       */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Authentication and Inertia props                                           */
+/* -------------------------------------------------------------------------- */
 
 export interface AuthUser {
     id: number;
@@ -158,128 +167,147 @@ export interface FlashMessages {
 
 export interface PageProps {
     name: string;
-
     auth: {
         user: AuthUser | null;
     };
-
     sidebarOpen: boolean;
     context: AppContext;
     flash: FlashMessages;
-
     [key: string]: unknown;
 }
 
-/* ------------------------------------------------------------------ */
-/* Theme helpers                                                        */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Computed theme snapshot                                                    */
+/* -------------------------------------------------------------------------- */
 
-function getForegroundColor(color: string): string {
-    const hex = color.replace("#", "").trim();
+interface ThemeSnapshot {
+    primary: string;
+    primaryForeground: string;
+    secondary: string;
+    secondaryForeground: string;
+    accent: string;
+    accentForeground: string;
+    fontFamily: string;
+}
 
-    if (!/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(hex)) {
-        return "#ffffff";
+declare global {
+    interface Window {
+        __THEME__?: ThemeSnapshot;
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Apply tenant theme                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Apply CSS variables generated by SchoolTheme.
+ *
+ * The server-rendered style element is reused so the theme is not
+ * duplicated and its position in the stylesheet cascade is preserved.
+ */
+function applyTheme(cssVariables: string): void {
+    let style = document.getElementById(
+        "tenant-theme-variables",
+    ) as HTMLStyleElement | null;
+
+    if (cssVariables) {
+        if (!style) {
+            style = document.createElement("style");
+            style.id = "tenant-theme-variables";
+            document.head.appendChild(style);
+        }
+
+        if (style.textContent !== cssVariables) {
+            style.textContent = cssVariables;
+        }
+    } else {
+        style?.remove();
     }
 
-    const normalized =
-        hex.length === 3
-            ? hex.split("").map((value) => value + value).join("")
-            : hex;
-
-    const red = parseInt(normalized.substring(0, 2), 16) / 255;
-    const green = parseInt(normalized.substring(2, 4), 16) / 255;
-    const blue = parseInt(normalized.substring(4, 6), 16) / 255;
-
-    const linearize = (value: number) =>
-        value <= 0.04045
-            ? value / 12.92
-            : Math.pow((value + 0.055) / 1.055, 2.4);
-
-    const luminance =
-        0.2126 * linearize(red) +
-        0.7152 * linearize(green) +
-        0.0722 * linearize(blue);
-
-    return luminance > 0.42 ? "#172033" : "#ffffff";
-}
-
-function applyTheme(primary: string, secondary: string) {
-    const root = document.documentElement;
-
-    root.style.setProperty("--primary", primary);
-    root.style.setProperty(
-        "--primary-foreground",
-        getForegroundColor(primary),
+    const computed = window.getComputedStyle(
+        document.documentElement,
     );
 
-    root.style.setProperty("--secondary", secondary);
-    root.style.setProperty(
-        "--secondary-foreground",
-        getForegroundColor(secondary),
-    );
+    window.__THEME__ = {
+        primary: computed.getPropertyValue("--primary").trim(),
+        primaryForeground: computed
+            .getPropertyValue("--primary-foreground")
+            .trim(),
+
+        secondary: computed.getPropertyValue("--secondary").trim(),
+        secondaryForeground: computed
+            .getPropertyValue("--secondary-foreground")
+            .trim(),
+
+        accent: computed.getPropertyValue("--accent").trim(),
+        accentForeground: computed
+            .getPropertyValue("--accent-foreground")
+            .trim(),
+
+        fontFamily: computed
+            .getPropertyValue("--tenant-font-family")
+            .trim(),
+    };
 }
 
-/* ------------------------------------------------------------------ */
-/* Hook                                                                 */
-/* ------------------------------------------------------------------ */
+/* -------------------------------------------------------------------------- */
+/* Application hook                                                           */
+/* -------------------------------------------------------------------------- */
 
 export function useAppData() {
     const { props } = usePage<PageProps>();
 
-    const context = props.context;
-    const data = context.data;
+    const { context } = props;
+    const { data } = context;
 
-    const platformName =
-        data.platform_name ??
-        data.platoform_name ??
-        props.name ??
-        "";
+    const platformName = data.platform_name ?? props.name ?? "";
 
-    const primaryColor = data.themes?.primary_color ?? "#0071BC";
-    const secondaryColor = data.themes?.secondary_color ?? "#16a34a";
+    const highestDivisionLevel: DivisionLevel =
+        data.highest_division_level ?? "faculty";
 
-    // Apply shared landlord or tenant colors globally.
+    const themes = data.themes;
+    const cssVariables = themes?.css_variables ?? "";
+
+    /* Apply tenant branding */
+
     useEffect(() => {
-        applyTheme(primaryColor, secondaryColor);
-    }, [primaryColor, secondaryColor]);
+        applyTheme(cssVariables);
+    }, [cssVariables]);
 
-    /* -------------------------------------------------------------- */
-    /* Tenant modules                                                  */
-    /* -------------------------------------------------------------- */
+    /* Modules */
 
-    const modules: TenantModule[] = data.modules ?? [];
+    const modules = data.modules ?? [];
 
-    // Check whether tenant subscribes to a particular module.
-    const hasModule = (slug: string): boolean => {
-        return modules.some((module) => module.slug === slug);
-    };
-
-    // Get a subscribed module by slug.
-    const getModule = (slug: string): TenantModule | undefined => {
-        return modules.find((module) => module.slug === slug);
-    };
-
-    // Get all subscribed module slugs.
     const moduleSlugs = modules.map((module) => module.slug);
+
+    const hasModule = (slug: string): boolean =>
+        moduleSlugs.includes(slug);
+
+    const getModule = (slug: string): TenantModule | undefined =>
+        modules.find((module) => module.slug === slug);
 
     return {
         context,
 
         isLandlord: context.is_landlord,
         tenant: context.tenant,
+        currentModule: context.current_module,
+        primaryDomain: context.primary_domain ?? null,
 
         platformName,
 
+        highestDivisionLevel,
+        institutionType: data.institution_type ?? null,
+
         contacts: data.contacts,
         images: data.images,
-        themes: data.themes,
+        themes,
 
         systemPortals: data.system_portals ?? [],
         statsData: data.stats_data ?? [],
-
         slides: data.slides ?? [],
 
-        /* Tenant modules */
         modules,
         moduleSlugs,
         hasModule,

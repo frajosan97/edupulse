@@ -1,54 +1,59 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Tenant;
 
-use App\Concerns\SerializesPaginator;
+use App\Data\Tenant\AcademicYearFilters;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Tenant\IndexAcademicYearRequest;
 use App\Http\Requests\Tenant\StoreAcademicYearRequest;
 use App\Http\Requests\Tenant\UpdateAcademicYearRequest;
 use App\Http\Resources\Tenant\AcademicYearResource;
 use App\Models\AcademicYear;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
 
 class AcademicYearController extends Controller
 {
-    use SerializesPaginator;
+    /*
+    |--------------------------------------------------------------------------
+    | Index
+    |--------------------------------------------------------------------------
+    */
 
-    public function index(IndexAcademicYearRequest $request): Response
+    public function index(Request $request): Response
     {
-        $filters = $request->filters();
+        $filters = AcademicYearFilters::fromRequest(
+            $request,
+            AcademicYear::SORTS
+        );
 
-        $paginator = AcademicYear::query()
-            ->withCount('terms')
-            ->when($filters['search'] !== '', function ($q) use ($filters) {
-                $q->where('name', 'like', "%{$filters['search']}%");
-            })
-            ->when($filters['status'] !== '', function ($q) use ($filters) {
-                if ($filters['status'] === '1') {
-                    $q->where('start_date', '<=', now())
-                        ->where('end_date', '>=', now());
-                } else {
-                    $q->where(function ($q) {
-                        $q->where('end_date', '<', now())
-                            ->orWhere('start_date', '>', now());
-                    });
-                }
-            })
-            ->when($filters['trashed'] === 'only', fn($q) => $q->onlyTrashed())
-            ->when($filters['trashed'] === 'with', fn($q) => $q->withTrashed())
-            ->orderBy($filters['sort'], $filters['direction'])
-            ->paginate($filters['per_page'])
+        $query = AcademicYear::query()
+            ->withCount('periods')
+            ->filtered($filters->toArray())
+            ->when(
+                $filters->trashed === 'only',
+                fn($query) => $query->onlyTrashed()
+            )
+            ->when(
+                $filters->trashed === 'with',
+                fn($query) => $query->withTrashed()
+            );
+
+        $academicYears = $query
+            ->paginate($filters->perPage)
             ->withQueryString();
 
-        return Inertia::render('tenant/academic-years/index', [
-            'academicYears' => $this->paginateToArray($paginator, AcademicYearResource::class),
-            'filters' => $filters,
+        return Inertia::render('common/academic-years', [
+            'academicYears' => $academicYears->through(
+                fn($academicYear) =>
+                    (new AcademicYearResource($academicYear))->resolve()
+            ),
+            'filters' => $filters->toArray(),
             'can' => [
                 'create' => $request->user()->can('create', AcademicYear::class),
                 'update' => $request->user()->can('update', new AcademicYear()),
@@ -59,103 +64,162 @@ class AcademicYearController extends Controller
         ]);
     }
 
-    public function store(StoreAcademicYearRequest $request): RedirectResponse
-    {
-        try {
-            $academicYear = AcademicYear::create($request->validated());
+    /*
+    |--------------------------------------------------------------------------
+    | Store
+    |--------------------------------------------------------------------------
+    */
 
-            return redirect()
-                ->route('academic-years.index')
-                ->with('success', "Academic year \"{$academicYear->name}\" created successfully.");
-        } catch (Throwable $e) {
-            Log::error('Academic year creation failed', [
-                'payload' => $request->validated(),
-                'error' => $e->getMessage(),
+    public function store(
+        StoreAcademicYearRequest $request
+    ): RedirectResponse {
+        $data = $request->validated();
+
+        try {
+            $data['code'] = 'AY-' . $data['name'];
+
+            $academicYear = AcademicYear::query()->create($data);
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Academic year created successfully.'),
             ]);
 
-            return back()->withInput()
-                ->with('error', 'Failed to create academic year: ' . $e->getMessage());
+            return redirect()->route('academic-years.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to create academic year: ' . $exception->getMessage()),
+            ]);
+
+            return back()->withInput();
         }
     }
 
-    public function update(UpdateAcademicYearRequest $request, AcademicYear $academicYear): RedirectResponse
-    {
+    /*
+    |--------------------------------------------------------------------------
+    | Update
+    |--------------------------------------------------------------------------
+    */
+
+    public function update(
+        UpdateAcademicYearRequest $request,
+        AcademicYear $academicYear,
+    ): RedirectResponse {
         $this->authorize('update', $academicYear);
 
-        try {
-            $academicYear->update($request->validated());
+        $data = $request->validated();
 
-            return redirect()
-                ->route('academic-years.index')
-                ->with('success', "Academic year \"{$academicYear->name}\" updated successfully.");
-        } catch (Throwable $e) {
-            Log::error('Academic year update failed', [
-                'academic_year_id' => $academicYear->id,
-                'payload' => $request->validated(),
-                'error' => $e->getMessage(),
+        try {
+            $academicYear->update($data);
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Academic year updated successfully.'),
             ]);
 
-            return back()->withInput()
-                ->with('error', 'Failed to update academic year: ' . $e->getMessage());
+            return redirect()->route('academic-years.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to update academic year.'),
+            ]);
+
+            return back()->withInput();
         }
     }
 
-    public function destroy(AcademicYear $academicYear): RedirectResponse
-    {
+    /*
+    |--------------------------------------------------------------------------
+    | Destroy
+    |--------------------------------------------------------------------------
+    */
+
+    public function destroy(
+        AcademicYear $academicYear
+    ): RedirectResponse {
         $this->authorize('delete', $academicYear);
 
         try {
             $academicYear->delete();
 
-            return redirect()->route('academic-years.index')
-                ->with('success', 'Academic year removed successfully.');
-        } catch (Throwable $e) {
-            Log::error('Academic year deletion failed', [
-                'academic_year_id' => $academicYear->id,
-                'error' => $e->getMessage(),
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Academic year deleted successfully.'),
             ]);
 
-            return back()->with('error', 'Failed to delete academic year.');
+            return redirect()->route('academic-years.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to delete academic year.'),
+            ]);
+
+            return back();
         }
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Restore
+    |--------------------------------------------------------------------------
+    */
 
     public function restore(int $id): RedirectResponse
     {
         $academicYear = AcademicYear::withTrashed()->findOrFail($id);
+
         $this->authorize('restore', $academicYear);
 
         try {
             $academicYear->restore();
 
-            return redirect()->route('academic-years.index')
-                ->with('success', 'Academic year restored successfully.');
-        } catch (Throwable $e) {
-            Log::error('Academic year restore failed', [
-                'academic_year_id' => $id,
-                'error' => $e->getMessage(),
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Academic year restored successfully.'),
             ]);
 
-            return back()->with('error', 'Failed to restore academic year.');
+            return redirect()->route('academic-years.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to restore academic year.'),
+            ]);
+
+            return back();
         }
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Force Delete
+    |--------------------------------------------------------------------------
+    */
 
     public function forceDestroy(int $id): RedirectResponse
     {
         $academicYear = AcademicYear::withTrashed()->findOrFail($id);
+
         $this->authorize('forceDelete', $academicYear);
 
         try {
-            DB::transaction(fn() => $academicYear->forceDelete());
+            DB::transaction(
+                fn() => $academicYear->forceDelete()
+            );
 
-            return redirect()->route('academic-years.index')
-                ->with('success', 'Academic year permanently deleted.');
-        } catch (Throwable $e) {
-            Log::error('Academic year force-delete failed', [
-                'academic_year_id' => $id,
-                'error' => $e->getMessage(),
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Academic year permanently deleted.'),
             ]);
 
-            return back()->with('error', 'Failed to permanently delete academic year.');
+            return redirect()->route('academic-years.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to permanently delete academic year.'),
+            ]);
+
+            return back();
         }
     }
 }

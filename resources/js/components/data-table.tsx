@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { router } from "@inertiajs/react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -39,40 +39,63 @@ const easeOut = [0.16, 1, 0.3, 1] as const;
 
 // ---------- helpers ----------
 
+const ENTITIES: Record<string, string> = {
+    "&laquo;": "«",
+    "&raquo;": "»",
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&#039;": "'",
+};
+
 function decodeLabel(label: string): string {
-    return label
-        .replace(/&laquo;/g, "«")
-        .replace(/&raquo;/g, "»")
-        .replace(/&amp;/g, "&")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&quot;/g, '"')
-        .replace(/&#039;/g, "'");
+    return label.replace(
+        /&(laquo|raquo|amp|lt|gt|quot|#039);/g,
+        (m) => ENTITIES[m] ?? m,
+    );
 }
 
 function compactParams(
     obj: Record<string, unknown>,
 ): Record<string, string | number | boolean> {
     const out: Record<string, string | number | boolean> = {};
-    for (const [key, value] of Object.entries(obj)) {
-        if (value === undefined || value === null || value === "") continue;
-        out[key] = value as string | number | boolean;
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
     }
     return out;
 }
 
+/** Build a clamped page range: 1 … c-1, c, c+1 … last */
 function buildPageRange(current: number, last: number): (number | "…")[] {
     if (last <= 1) return [1];
+    if (last <= 7) {
+        return Array.from({ length: last }, (_, i) => i + 1);
+    }
     const delta = 1;
     const start = Math.max(2, current - delta);
     const end = Math.min(last - 1, current + delta);
     const range: (number | "…")[] = [1];
-
     if (start > 2) range.push("…");
     for (let i = start; i <= end; i++) range.push(i);
     if (end < last - 1) range.push("…");
     range.push(last);
     return range;
+}
+
+/** Shallow-compare filter objects, ignoring keys in `ignore`. */
+function filtersEqual(
+    a: Record<string, unknown>,
+    b: Record<string, unknown>,
+    ignore: Set<string>,
+): boolean {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const k of keys) {
+        if (ignore.has(k)) continue;
+        if (a[k] !== b[k]) return false;
+    }
+    return true;
 }
 
 // ---------- component ----------
@@ -96,33 +119,36 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
     showFilters = true,
     defaultSort = "order_number",
     defaultDir = "asc",
-    // ---------- Client-side mode ----------
     onChange,
     onPageChange,
 }: DataTableProps<T, F>) {
     const [search, setSearch] = useState<string>(filters.search);
     const [processing, setProcessing] = useState(false);
+    const isTyping = useRef(false);
 
-    // Sync local search box with parent state
+    // Sync local search box with parent state — only when the user isn't
+    // actively editing (avoids clobbering in-flight input during a request).
     useEffect(() => {
+        if (isTyping.current) return;
         setSearch(filters.search);
     }, [filters.search]);
 
-    const stableRouteParams = useMemo(() => routeParams, [routeParams]);
-    const stableExtraParams = useMemo(() => extraParams, [extraParams]);
-
-    // Wayfinder-generated URL for the current route + params
+    // NOTE: routeParams / extraParams are assumed referentially stable by the
+    // caller (useMemo'd literals). Memoizing them here would be a no-op when
+    // callers pass fresh literals every render, so we don't pretend otherwise.
     const baseUrl = useMemo(
-        () => routeAction.url(stableRouteParams),
-        [routeAction, stableRouteParams],
+        () => routeAction.url(routeParams),
+        [routeAction, routeParams],
     );
 
+    const perPage = Number(filters.per_page) || pageSizeOptions[0];
+
     // ---------- Filter changes ----------
+    // `overrides` is typed against `F`, not the base interface — a patch of F
+    // is always assignable to `Partial<F>`, which is what `onChange` expects.
     const applyFilters = useCallback(
-        (
-            overrides: Partial<DataTableFilters> & Record<string, unknown> = {},
-        ) => {
-            // Client-side mode: forward the patch, no network request.
+        (overrides: Partial<F> & Record<string, unknown> = {}) => {
+            // Client-side mode: forward the patch, let the parent reset the page.
             if (onChange) {
                 onChange(overrides);
                 return;
@@ -130,7 +156,7 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
 
             const payload = compactParams({
                 ...filters,
-                ...stableExtraParams,
+                ...extraParams,
                 ...overrides,
                 search,
             });
@@ -143,56 +169,57 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                 onFinish: () => setProcessing(false),
             });
         },
-        [filters, search, baseUrl, stableExtraParams, onChange],
+        [filters, search, baseUrl, extraParams, onChange],
     );
 
-    // Debounced search
+    // Debounced search — reset to page 1 on submit.
     useEffect(() => {
         if (search === filters.search) return;
-        const t = setTimeout(() => applyFilters({ search }), 300);
+        const t = setTimeout(() => {
+            applyFilters({ search } as Partial<F> & Record<string, unknown>);
+            onPageChange?.(1);
+        }, 300);
         return () => clearTimeout(t);
-    }, [search, filters.search, applyFilters]);
+    }, [search, filters.search, applyFilters, onPageChange]);
 
     const toggleSort = useCallback(
         (column: string) => {
-            if (filters.sort === column) {
-                applyFilters({
-                    dir: filters.dir === "asc" ? "desc" : "asc",
-                });
-            } else {
-                applyFilters({ sort: column, dir: "asc" });
-            }
+            const next =
+                filters.sort === column
+                    ? { dir: filters.dir === "asc" ? "desc" : "asc" }
+                    : { sort: column, dir: "asc" as const };
+            applyFilters(next as Partial<F> & Record<string, unknown>);
+            onPageChange?.(1);
         },
-        [filters.sort, filters.dir, applyFilters],
+        [filters.sort, filters.dir, applyFilters, onPageChange],
     );
 
-    const hasFilters = useMemo(
-        () =>
-            filters.search !== "" ||
-            filters.sort !== defaultSort ||
-            filters.dir !== defaultDir,
-        [filters.search, filters.sort, filters.dir, defaultSort, defaultDir],
-    );
+    // ---------- hasFilters: catches custom filter keys ----------
+    const hasFilters = useMemo(() => {
+        const defaults: Record<string, unknown> = {
+            search: "",
+            sort: defaultSort,
+            dir: defaultDir,
+        };
+        return !filtersEqual(filters, defaults, new Set(["per_page"]));
+    }, [filters, defaultSort, defaultDir]);
 
     const isEmpty = !processing && paginator.data.length === 0;
-    const perPage = Number(filters.per_page) || pageSizeOptions[0];
 
     const pageLinks = useMemo(
         () => buildPageRange(paginator.current_page, paginator.last_page),
         [paginator.current_page, paginator.last_page],
     );
 
+    // Positional access — paginator.links shape is stable:
+    // [first, prev, ...pages, next, last]
     const paginationLinks = useMemo(() => {
         const links = paginator.links;
-        const find = (needle: string) =>
-            links.find((l) =>
-                decodeLabel(l.label).toLowerCase().includes(needle),
-            );
         return {
             first: links[0]?.url ?? null,
+            prev: links[1]?.url ?? null,
+            next: links[links.length - 2]?.url ?? null,
             last: links[links.length - 1]?.url ?? null,
-            prev: find("previous")?.url ?? null,
-            next: find("next")?.url ?? null,
         };
     }, [paginator.links]);
 
@@ -205,13 +232,7 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
     const goToPage = useCallback(
         (page: number | "…") => {
             if (page === "…") return;
-
-            // Client-side mode: forward the page number.
-            if (onPageChange) {
-                onPageChange(page);
-                return;
-            }
-
+            if (onPageChange) return onPageChange(page);
             if (page === paginator.current_page) return;
             const link = paginator.links.find(
                 (l) => decodeLabel(l.label) === String(page),
@@ -224,38 +245,27 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
     // ---------- Clear filters ----------
     const clearFilters = useCallback(() => {
         setSearch("");
-
-        // Client-side mode: reset via parent.
         if (onChange) {
             onChange({
                 search: "",
                 sort: defaultSort,
                 dir: defaultDir,
-                per_page: perPage,
-            });
-            if (onPageChange) onPageChange(1);
+            } as Partial<F> & Record<string, unknown>);
+            onPageChange?.(1);
             return;
         }
-
-        router.get(baseUrl, compactParams({ ...stableExtraParams }), {
+        router.get(baseUrl, compactParams({ ...extraParams }), {
             preserveScroll: true,
             replace: true,
         });
-    }, [
-        onChange,
-        onPageChange,
-        defaultSort,
-        defaultDir,
-        perPage,
-        baseUrl,
-        stableExtraParams,
-    ]);
+    }, [onChange, onPageChange, defaultSort, defaultDir, baseUrl, extraParams]);
 
     // ---------- Per-page change ----------
     const handlePerPageChange = useCallback(
         (v: string) => {
-            applyFilters({ per_page: Number(v) });
-            if (onPageChange) onPageChange(1);
+            applyFilters({ per_page: Number(v) } as Partial<F> &
+                Record<string, unknown>);
+            onPageChange?.(1);
         },
         [applyFilters, onPageChange],
     );
@@ -271,7 +281,13 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                             type="search"
                             placeholder={searchPlaceholder}
                             value={search}
-                            onChange={(e) => setSearch(e.target.value)}
+                            onChange={(e) => {
+                                isTyping.current = true;
+                                setSearch(e.target.value);
+                            }}
+                            onBlur={() => {
+                                isTyping.current = false;
+                            }}
                             className="h-9 border-border bg-muted/50 pl-9 focus-visible:bg-background"
                         />
                         {search && (
@@ -326,7 +342,8 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                     </div>
                 )}
 
-                <Table className="table-fixed">
+                {/* CHANGED: table-fixed to table-auto */}
+                <Table className="w-full table-auto">
                     <TableHeader>
                         <TableRow className="border-b bg-muted/50 hover:bg-muted/50">
                             {columns.map((col) => {
@@ -341,7 +358,10 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                 return (
                                     <TableHead
                                         key={col.key}
-                                        className={col.headerClassName}
+                                        className={cn(
+                                            "whitespace-normal", // CHANGED: allow header wrapping
+                                            col.headerClassName,
+                                        )}
                                         aria-sort={
                                             col.sortable ? ariaSort : undefined
                                         }
@@ -451,13 +471,18 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                         {columns.map((col) => (
                                             <TableCell
                                                 key={col.key}
-                                                className={col.className}
+                                                // CHANGED: Added wrapping classes
+                                                className={cn(
+                                                    "whitespace-normal break-words align-top py-4",
+                                                    col.className,
+                                                )}
                                             >
                                                 {col.cell(row)}
                                             </TableCell>
                                         ))}
                                         {actions && (
-                                            <TableCell className="text-right">
+                                            // CHANGED: Added wrapping classes
+                                            <TableCell className="whitespace-normal break-words align-top py-4 text-right">
                                                 <div className="flex justify-end gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
                                                     {actions(row)}
                                                 </div>
@@ -575,6 +600,7 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                             ? "page"
                                             : undefined
                                     }
+                                    aria-label={`Page ${page}`}
                                 >
                                     {page}
                                 </motion.button>

@@ -1,32 +1,19 @@
 export interface Department {
     id: number;
+    faculty_id: number | null;
+    school_id: number | null;
     name: string;
     code: string;
     description: string | null;
-    head_id: number | null;
+    email: string | null;
+    phone: string | null;
     is_active: boolean;
-    subjects_count?: number;
-    teachers_count?: number;
-    head?: { id: number; name: string; email: string } | null;
-    created_at: string;
-    updated_at: string;
+    display_name: string;
+    full_label: string;
+    faculty?: { id: number; name: string; code: string };
+    school?: { id: number; name: string; code: string };
+    programmes_count?: number;
+    created_at: string | null;
+    updated_at: string | null;
     deleted_at: string | null;
-}
-
-export interface User {
-    id: number;
-    name: string;
-    email: string;
-}
-
-export interface PaginatedData<T> {
-    data: T[];
-    links: { url: string | null; label: string; active: boolean }[];
-    current_page: number;
-    last_page: number;
-}
-
-export interface Filters {
-    search?: string;
-    status?: string;
 }

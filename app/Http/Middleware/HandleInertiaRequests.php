@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\SchoolImage;
 use App\Services\ActiveContextService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -57,6 +58,27 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn() => $request->session()->get('success'),
                 'error' => fn() => $request->session()->get('error'),
             ],
+
+            'schoolImageOptions' => fn() => [
+                'typeOptions' => $this->optionList(SchoolImage::typeOptions()),
+                'diskOptions' => $this->optionList(SchoolImage::diskOptions()),
+                'providerOptions' => $this->optionList(SchoolImage::providerOptions()),
+            ],
         ];
+    }
+
+    /**
+     * @param array<string, string> $options
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function optionList(array $options): array
+    {
+        return collect($options)
+            ->map(fn(string $label, string $value) => [
+                'value' => $value,
+                'label' => $label,
+            ])
+            ->values()
+            ->all();
     }
 }

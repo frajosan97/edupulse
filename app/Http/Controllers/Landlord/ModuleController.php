@@ -4,97 +4,122 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Landlord;
 
-use App\Concerns\SerializesPaginator;
+use App\Data\Landlord\ModuleFilters;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\IndexModuleRequest;
-use App\Http\Requests\StoreModuleRequest;
-use App\Http\Requests\UpdateModuleRequest;
-use App\Http\Resources\ModuleResource;
-use App\Models\Module;
-use App\Services\Landlord\ModulePricingService;
+use App\Http\Requests\Landlord\Module\StoreModuleRequest;
+use App\Http\Requests\Landlord\Module\UpdateModuleRequest;
+use App\Http\Resources\Landlord\Module\ModuleResource;
+use App\Models\Landlord\Module;
+use App\Services\Landlord\ModuleService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class ModuleController extends Controller
 {
-    use SerializesPaginator;
-
     public function __construct(
-        private readonly ModulePricingService $pricingService
+        private readonly ModuleService $modules,
     ) {
+        $this->authorizeResource(Module::class, 'module');
     }
 
-    public function index(IndexModuleRequest $request): Response
+    public function index(Request $request): Response
     {
-        $filters = $request->filters();
+        $filters = ModuleFilters::fromRequest($request, Module::SORTS);
 
-        $paginator = Module::query()
-            ->filtered($filters)
-            ->paginate($filters['per_page'])
-            ->withQueryString();
+        $modules = $this->modules->paginate($filters);
 
         return Inertia::render('landlord/modules/index', [
-            'modules' => $this->paginateToArray($paginator, ModuleResource::class),
-            'filters' => $filters,
+            'modules' => $modules->through(
+                fn(Module $module) => (new ModuleResource($module))->resolve()
+            ),
+            'filters' => $filters->toArray(),
         ]);
     }
 
     public function create(): Response
     {
-        $this->authorize('create', Module::class);
-
         return Inertia::render('landlord/modules/create');
     }
 
     public function store(StoreModuleRequest $request): RedirectResponse
     {
-        $this->authorize('create', Module::class);
+        $module = $this->modules->create($request->validated());
 
-        Module::create($request->validated());
-
-        return redirect()
-            ->route('modules.index')
+        return to_route('modules.show', $module)
             ->with('success', 'Module created successfully.');
     }
 
     public function show(Module $module): Response
     {
-        $this->authorize('view', $module);
-
         return Inertia::render('landlord/modules/show', [
-            'module' => new ModuleResource($module),
+            'module' => (new ModuleResource($module))->resolve(),
         ]);
     }
 
     public function edit(Module $module): Response
     {
-        $this->authorize('update', $module);
-
         return Inertia::render('landlord/modules/edit', [
-            'module' => new ModuleResource($module),
+            'module' => (new ModuleResource($module))->resolve(),
         ]);
     }
 
-    public function update(UpdateModuleRequest $request, Module $module): RedirectResponse
-    {
-        $this->authorize('update', $module);
+    public function update(
+        UpdateModuleRequest $request,
+        Module $module,
+    ): RedirectResponse {
+        $module = $this->modules->update($module, $request->validated());
 
-        $module->update($request->validated());
-
-        return redirect()
-            ->route('modules.index')
+        return to_route('modules.show', $module)
             ->with('success', 'Module updated successfully.');
     }
 
     public function destroy(Module $module): RedirectResponse
     {
-        $this->authorize('delete', $module);
+        $this->modules->delete($module);
 
-        $module->delete();
-
-        return redirect()
-            ->route('modules.index')
+        return to_route('modules.index')
             ->with('success', 'Module deleted successfully.');
+    }
+
+    public function data(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Module::class);
+
+        $filters = ModuleFilters::fromRequest($request, Module::SORTS);
+
+        $modules = $this->modules->paginate($filters);
+
+        return response()->json(
+            $modules->through(
+                fn(Module $module) => (new ModuleResource($module))->resolve()
+            )
+        );
+    }
+
+    public function toggleStatus(Module $module): JsonResponse
+    {
+        $this->authorize('toggleStatus', $module);
+
+        $module = $this->modules->toggleStatus($module);
+
+        return response()->json(
+            (new ModuleResource($module))->resolve()
+        );
+    }
+
+    public function restore(string $module): JsonResponse
+    {
+        $model = Module::withTrashed()->findOrFail($module);
+
+        $this->authorize('restore', $model);
+
+        $restored = $this->modules->restore($module);
+
+        return response()->json(
+            (new ModuleResource($restored))->resolve()
+        );
     }
 }

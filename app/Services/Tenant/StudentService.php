@@ -4,33 +4,176 @@ declare(strict_types=1);
 
 namespace App\Services\Tenant;
 
+use App\Data\Tenant\StudentData;
+use App\Data\Tenant\StudentFilters;
+use App\Models\AcademicYear;
+use App\Models\ClassModel;
+use App\Models\ClassStream;
+use App\Models\Course;
+use App\Models\Programme;
+use App\Models\SchoolProfile;
 use App\Models\Student;
+use App\Models\StudentClassEnrolment;
+use App\Models\StudentProgrammeEnrolment;
+use App\Models\StudentSubject;
+use App\Models\StudentUnit;
+use App\Models\Subject;
+use App\Models\Unit;
 use App\Models\User;
-use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Throwable;
+use InvalidArgumentException;
 
 class StudentService
 {
-    public const AVATAR_DIR = 'avatars';
-    public const SIGNATURE_DIR = 'signatures';
-    public const DISK = 'public';
+    /*
+    |--------------------------------------------------------------------------
+    | Institution level
+    |--------------------------------------------------------------------------
+    */
 
-    private const USER_KEYS = [
-        'first_name',
-        'other_name',
-        'last_name',
-        'email',
-        'phone',
-        'gender',
-        'avatar',
-        'signature',
-        'status',
-        'password',
-    ];
+    /**
+     * Get institution type from the school profile.
+     */
+    public function institutionLevel(): string
+    {
+        $level = SchoolProfile::query()->value('institution_type');
+
+        $validLevels = [
+            User::INSTITUTION_PRIMARY,
+            User::INSTITUTION_SECONDARY,
+            User::INSTITUTION_COLLEGE,
+            User::INSTITUTION_UNIVERSITY,
+        ];
+
+        if (!$level || !in_array($level, $validLevels, true)) {
+            throw new InvalidArgumentException(
+                'A valid institution type must be configured in the school profile.'
+            );
+        }
+
+        return $level;
+    }
+
+    /**
+     * Determine whether the institution is a school.
+     */
+    private function isSchoolLevel(?string $level = null): bool
+    {
+        $level ??= $this->institutionLevel();
+
+        return in_array($level, [
+            User::INSTITUTION_PRIMARY,
+            User::INSTITUTION_SECONDARY,
+        ], true);
+    }
+
+    /**
+     * Determine whether the institution is tertiary.
+     */
+    private function isTertiaryLevel(?string $level = null): bool
+    {
+        $level ??= $this->institutionLevel();
+
+        return in_array($level, [
+            User::INSTITUTION_COLLEGE,
+            User::INSTITUTION_UNIVERSITY,
+        ], true);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Student relationships
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Get relationships applicable to the current institution.
+     *
+     * Primary / Secondary:
+     * - User
+     * - Class enrolments
+     * - Class
+     * - Class stream
+     * - Academic year
+     *
+     * College / University:
+     * - User
+     * - Programme enrolments
+     * - Programme
+     * - Course
+     * - Academic year
+     *
+     * @return array<int, string>
+     */
+    private function studentRelationships(): array
+    {
+        $relations = ['user'];
+
+        if ($this->isSchoolLevel()) {
+            return array_merge($relations, [
+                'classEnrolments.class',
+                'classEnrolments.classStream',
+                'classEnrolments.academicYear',
+            ]);
+        }
+
+        if ($this->isTertiaryLevel()) {
+            return array_merge($relations, [
+                'programmeEnrolments.programme',
+                'programmeEnrolments.course',
+                'programmeEnrolments.academicYear',
+            ]);
+        }
+
+        return $relations;
+    }
+
+    /**
+     * Load institution-specific student relationships.
+     */
+    public function loadStudentRelationships(Student $student): Student
+    {
+        return $student->load($this->studentRelationships());
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Index
+    |--------------------------------------------------------------------------
+    */
+
+    public function paginate(StudentFilters $filters): LengthAwarePaginator
+    {
+        return Student::query()
+            // Prevent unnecessary default enrolment eager loading.
+            ->without([
+                'classEnrolments',
+                'programmeEnrolments',
+            ])
+            // Load only relationships relevant to the institution.
+            ->with($this->studentRelationships())
+            ->when(
+                $filters->search !== '',
+                fn($q) => $q->search($filters->search)
+            )
+            ->when(
+                $filters->status !== '',
+                fn($q) => $q->where('student_status', $filters->status)
+            )
+            ->when(
+                $filters->trashed === 'only',
+                fn($q) => $q->onlyTrashed()
+            )
+            ->when(
+                $filters->trashed === 'with',
+                fn($q) => $q->withTrashed()
+            )
+            ->orderBy($filters->sort, $filters->dir)
+            ->paginate($filters->perPage)
+            ->withQueryString();
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -39,43 +182,57 @@ class StudentService
     */
 
     /**
-     * @param  array<string, mixed>  $data  Validated payload
+     * @return array{student: Student, plain_password: string}
      */
-    public function create(array $data, Request $request): Student
+    public function create(StudentData $data): array
     {
-        $guardians = $data['guardians'] ?? [];
-        unset($data['guardians']);
+        $level = $this->institutionLevel();
 
-        [$userData, $studentData] = $this->split($data);
+        $this->assertValidLevelInputs($level, $data);
 
-        $userData['email'] = $this->deriveEmail((string) $studentData['admission_number']);
+        $plainPassword = Str::password(12);
 
-        $userData = $this->storeUploads($userData, $request);
+        return DB::transaction(function () use ($data, $level, $plainPassword): array {
+            // 1. User identity
+            /** @var User $user */
+            $user = User::query()->create([
+                'first_name' => $data->first_name,
+                'middle_name' => $data->middle_name,
+                'last_name' => $data->last_name,
+                'email' => $data->email,
+                'phone' => $data->phone,
+                'gender' => $data->gender,
+                'status' => User::STATUS_PENDING,
+                'password' => $plainPassword,
+                'password_changed' => false,
+            ]);
 
-        $userData['status'] = $userData['status'] ?? User::STATUS_ACTIVE;
-        $userData['password'] = $userData['password'] ?? Str::password(12);
-        $userData['password_changed'] = false;
+            $user->assignRole(User::ROLE_STUDENT);
 
-        $createdFiles = array_filter([
-            $userData['avatar'] ?? null,
-            $userData['signature'] ?? null,
-        ]);
+            // 2. Student profile
+            /** @var Student $student */
+            $student = $user->student()->create([
+                'admission_number' => $data->admission_number,
+                'admission_date' => $data->admission_date,
+                'date_of_birth' => $data->date_of_birth,
+                'nationality' => $data->nationality,
+                'citizenship' => $data->citizenship,
+                'residential_address' => $data->residential_address,
+                'student_status' => $data->student_status,
+            ]);
 
-        try {
-            return DB::transaction(function () use ($userData, $studentData, $guardians) {
-                $user = User::create($userData);
-                $user->syncRoles([User::ROLE_STUDENT]);
+            // 3. Institution-specific enrolment
+            if ($this->isSchoolLevel($level)) {
+                $this->createClassEnrolment($student, $data);
+            } elseif ($this->isTertiaryLevel($level)) {
+                $this->createProgrammeEnrolment($student, $data);
+            }
 
-                $student = Student::create($studentData + ['user_id' => $user->id]);
-
-                $this->resolveGuardians($student, $guardians);
-
-                return $student;
-            });
-        } catch (Throwable $e) {
-            $this->deleteFiles($createdFiles);
-            throw $e;
-        }
+            return [
+                'student' => $student->load('user', 'identifiers'),
+                'plain_password' => $plainPassword,
+            ];
+        });
     }
 
     /*
@@ -85,233 +242,596 @@ class StudentService
     */
 
     /**
-     * @param  array<string, mixed>  $data  Validated payload
+     * @param array<string, mixed> $data
      */
-    public function update(Student $student, array $data, Request $request): Student
+    public function update(Student $student, array $data): Student
     {
-        $guardians = $data['guardians'] ?? null;
-        unset($data['guardians']);
+        $level = $this->institutionLevel();
 
-        [$userData, $studentData] = $this->split($data);
+        $this->assertValidUpdateInputs($level, $data);
 
-        unset($userData['password']);
+        return DB::transaction(function () use ($student, $data, $level): Student {
+            // 1. Update user identity
+            $student->user?->update(collect($data)->only([
+                'first_name',
+                'middle_name',
+                'last_name',
+                'email',
+                'phone',
+                'gender',
+            ])->all());
 
-        if (array_key_exists('admission_number', $studentData)) {
-            $userData['email'] = $this->deriveEmail((string) $studentData['admission_number']);
-        }
+            // 2. Update student profile
+            $student->update(collect($data)->only([
+                'admission_number',
+                'admission_date',
+                'date_of_birth',
+                'nationality',
+                'citizenship',
+                'residential_address',
+                'student_status',
+            ])->all());
 
-        $emailChanged = array_key_exists('email', $userData)
-            && $student->user?->email !== $userData['email'];
+            // 3. Update institution-specific enrolment
+            if ($this->isSchoolLevel($level)) {
+                $this->updateClassEnrolment($student, $data);
+            } elseif ($this->isTertiaryLevel($level)) {
+                $this->updateProgrammeEnrolment($student, $data);
+            }
 
-        $previousFiles = array_filter([
-            $student->user?->avatar,
-            $student->user?->signature,
-        ]);
-
-        $userData = $this->storeUploads($userData, $request, $student->user);
-
-        $newFiles = array_values(array_diff(
-            array_filter([$userData['avatar'] ?? null, $userData['signature'] ?? null]),
-            $previousFiles
-        ));
-
-        try {
-            DB::transaction(function () use ($student, $userData, $studentData, $emailChanged, $guardians) {
-                if ($userData !== []) {
-                    $student->user->update($userData);
-
-                    if ($emailChanged) {
-                        $student->user->forceFill(['email_verified_at' => null])->save();
-                    }
-                }
-
-                if ($studentData !== []) {
-                    $student->update($studentData);
-                }
-
-                if (is_array($guardians)) {
-                    $this->resolveGuardians($student, $guardians, replace: true);
-                }
-            });
-
-            DB::afterCommit(fn() => $this->deleteFiles(
-                array_diff($previousFiles, $newFiles)
-            ));
-
-            return $student->refresh();
-        } catch (Throwable $e) {
-            $this->deleteFiles($newFiles);
-            throw $e;
-        }
+            // 4. Reload only applicable relationships
+            return $student->fresh($this->studentRelationships());
+        });
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Delete
+    | Delete / Restore / Force Delete
     |--------------------------------------------------------------------------
     */
 
-    public function delete(Student $student): void
+    public function delete(Student $student, ?User $actor = null): void
     {
-        $files = array_filter([
-            $student->user?->avatar,
-            $student->user?->signature,
-        ]);
+        if (
+            $actor !== null
+            && $student->user_id !== null
+            && $actor->is($student->user)
+        ) {
+            throw new \DomainException(
+                'A student cannot delete their own account.'
+            );
+        }
 
-        DB::transaction(function () use ($student) {
-            $student->parents()->detach();
+        DB::transaction(function () use ($student): void {
             $student->delete();
-            $student->user?->syncRoles([]);
+
             $student->user?->delete();
         });
+    }
 
-        DB::afterCommit(fn() => $this->deleteFiles($files));
+    /**
+     * Restore a student and their user account.
+     */
+    public function restore(Student $student): Student
+    {
+        DB::transaction(function () use ($student): void {
+            $student->restore();
+
+            $student->user?->restore();
+        });
+
+        return $student->fresh($this->studentRelationships());
+    }
+
+    /**
+     * Permanently delete a student and their user account.
+     */
+    public function forceDelete(Student $student): void
+    {
+        DB::transaction(function () use ($student): void {
+            $student->forceDelete();
+
+            $student->user?->forceDelete();
+        });
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Guardians
+    | Form Options
     |--------------------------------------------------------------------------
     */
 
     /**
-     * @param  array<int, array<string, mixed>>  $guardians
+     * Get options required by student create and edit pages.
+     *
+     * @return array<string, mixed>
      */
-    private function resolveGuardians(Student $student, array $guardians, bool $replace = false): void
+    public function formOptions(): array
     {
-        $sync = [];
+        $level = $this->institutionLevel();
 
-        foreach ($guardians as $g) {
-            $mode = $g['mode'] ?? 'existing';
+        $isSchool = $this->isSchoolLevel($level);
 
-            $userId = $mode === 'new'
-                ? $this->createParent($g)->id
-                : (int) $g['user_id'];
+        $isTertiary = $this->isTertiaryLevel($level);
 
-            $sync[$userId] = [
-                'relationship_type' => $g['relationship_type'],
-                'is_primary' => (bool) ($g['is_primary'] ?? false),
-            ];
-        }
+        return [
+            'institution_level' => $level,
 
-        if ($replace) {
-            $student->parents()->sync($sync);
-        } else {
-            $student->parents()->syncWithoutDetaching($sync);
-        }
+            'is_school_level' => $isSchool,
+
+            'is_tertiary_level' => $isTertiary,
+
+            'genders' => $this->genderOptions(),
+
+            'statuses' => $this->statusOptions(),
+
+            // School-specific options
+            'classes' => $isSchool ? $this->classes() : [],
+
+            'streams' => $isSchool ? $this->streams() : [],
+
+            'subjects' => $isSchool ? $this->subjects() : [],
+
+            // Tertiary-specific options
+            'programmes' => $isTertiary ? $this->programmes() : [],
+
+            'courses' => $isTertiary ? $this->courses() : [],
+
+            'units' => $isTertiary ? $this->units() : [],
+
+            // Shared options
+            'academic_years' => $this->academicYears(),
+        ];
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Status Options
+    |--------------------------------------------------------------------------
+    */
+
     /**
-     * @param  array<string, mixed>  $data
+     * @return array<int, array{value: string, label: string}>
      */
-    private function createParent(array $data): User
+    public function statusOptions(): array
     {
-        $parent = User::create([
-            'first_name' => $data['first_name'],
-            'other_name' => $data['other_name'] ?? null,
-            'last_name' => $data['last_name'],
-            'email' => $data['email'],
-            'phone' => $data['phone'],
-            'status' => User::STATUS_PENDING,
-            'password' => Str::password(16),
+        return collect([
+            'active',
+            'inactive',
+            'graduated',
+            'transferred',
+            'withdrawn',
+        ])->map(fn(string $status): array => [
+                'value' => $status,
+                'label' => Str::headline($status),
+            ])->values()->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Gender Options
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function genderOptions(): array
+    {
+        return collect(User::GENDERS)
+            ->map(fn(string $gender): array => [
+                'value' => $gender,
+                'label' => Str::headline($gender),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | School Form Options
+    |--------------------------------------------------------------------------
+    */
+
+    private function classes(): array
+    {
+        return ClassModel::query()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn($class): array => [
+                'value' => $class->id,
+                'label' => $class->name,
+            ])
+            ->all();
+    }
+
+    private function streams(): array
+    {
+        return ClassStream::query()
+            ->active()
+            ->with(['class:id,name', 'stream:id,name'])
+            ->orderBy('class_id')
+            ->get()
+            ->map(fn($item): array => [
+                'value' => $item->id,
+                'label' => "{$item->class->name} - {$item->stream->name}",
+            ])
+            ->all();
+    }
+
+    private function subjects(): array
+    {
+        return Subject::query()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn($subject): array => [
+                'value' => $subject->id,
+                'label' => $subject->name,
+            ])
+            ->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tertiary Form Options
+    |--------------------------------------------------------------------------
+    */
+
+    private function programmes(): array
+    {
+        return Programme::query()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn($programme): array => [
+                'value' => $programme->id,
+                'label' => $programme->name,
+            ])
+            ->all();
+    }
+
+    private function courses(): array
+    {
+        return Course::query()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn($course): array => [
+                'value' => $course->id,
+                'label' => $course->name,
+            ])
+            ->all();
+    }
+
+    private function units(): array
+    {
+        return Unit::query()
+            ->orderBy('code')
+            ->get(['id', 'code', 'name'])
+            ->map(fn($unit): array => [
+                'value' => $unit->id,
+                'label' => trim(
+                    ($unit->code ?? '') . ' — ' . $unit->name,
+                    ' —'
+                ),
+            ])
+            ->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Shared Academic Options
+    |--------------------------------------------------------------------------
+    */
+
+    private function academicYears(): array
+    {
+        return AcademicYear::query()
+            ->orderByDesc('id')
+            ->get(['id', 'code'])
+            ->map(fn($year): array => [
+                'value' => $year->id,
+                'label' => $year->code,
+            ])
+            ->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | School Branch: Create Enrolment
+    |--------------------------------------------------------------------------
+    */
+
+    private function createClassEnrolment(
+        Student $student,
+        StudentData $data
+    ): void {
+        /** @var StudentClassEnrolment $enrolment */
+        $enrolment = $student->classEnrolments()->create([
+            'academic_year_id' => $data->academic_year_id,
+            'class_id' => $data->class_id,
+            'class_stream_id' => $data->class_stream_id,
+            'enrolment_date' => now()->toDateString(),
+            'status' => 'enrolled',
         ]);
 
-        $parent->forceFill(['password_changed' => false])->save();
-        $parent->syncRoles([User::ROLE_PARENT]);
-
-        return $parent;
+        foreach ($data->subject_ids as $subjectId) {
+            StudentSubject::create([
+                'student_class_enrolment_id' => $enrolment->id,
+                'subject_id' => $subjectId,
+                'status' => 'active',
+                'selected_at' => now()->toDateString(),
+            ]);
+        }
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Payload Helpers
+    | School Branch: Update Enrolment
     |--------------------------------------------------------------------------
     */
 
     /**
-     * @param  array<string, mixed>  $data
-     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     * @param array<string, mixed> $data
      */
-    private function split(array $data): array
-    {
-        $userData = array_intersect_key($data, array_flip(self::USER_KEYS));
-        $studentData = array_diff_key($data, array_flip(self::USER_KEYS));
+    private function updateClassEnrolment(
+        Student $student,
+        array $data
+    ): void {
+        /** @var StudentClassEnrolment|null $enrolment */
+        $enrolment = $student->classEnrolments()
+            ->whereIn('status', ['enrolled', 'repeated'])
+            ->latest('id')
+            ->first();
 
-        unset($studentData['password']);
-
-        return [$userData, $studentData];
-    }
-
-    public function deriveEmail(string $admissionNumber): string
-    {
-        $local = Str::of($admissionNumber)
-            ->lower()
-            ->replaceMatches('/[^a-z0-9._-]/', '')
-            ->toString();
-
-        return $local . '@' . $this->primaryDomain();
-    }
-
-    private function primaryDomain(): string
-    {
-        $tenant = function_exists('tenant') ? tenant() : null;
-
-        $domain = $tenant?->domain
-            ?? config('app.primary_domain')
-            ?? 'school.ac.ke';
-
-        return strtolower(ltrim((string) $domain, '@'));
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | File Handling
-    |--------------------------------------------------------------------------
-    */
-
-    /**
-     * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
-     */
-    private function storeUploads(array $data, Request $request, ?User $existing = null): array
-    {
-        $data = $this->storeOne($data, $request, 'avatar', self::AVATAR_DIR, $existing?->avatar);
-        $data = $this->storeOne($data, $request, 'signature', self::SIGNATURE_DIR, $existing?->signature);
-
-        return $data;
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
-     */
-    private function storeOne(
-        array $data,
-        Request $request,
-        string $key,
-        string $dir,
-        ?string $existingPath,
-    ): array {
-        $file = $request->file($key);
-
-        if ($file instanceof UploadedFile) {
-            $data[$key] = $file->store($dir, self::DISK);
+        if (!$enrolment) {
+            $enrolment = $student->classEnrolments()->create([
+                'academic_year_id' => $data['academic_year_id'] ?? null,
+                'class_id' => $data['class_id'] ?? null,
+                'class_stream_id' => $data['class_stream_id'] ?? null,
+                'enrolment_date' => now()->toDateString(),
+                'status' => 'enrolled',
+            ]);
         } else {
-            unset($data[$key]);
+            $enrolment->update(collect($data)->only([
+                'academic_year_id',
+                'class_id',
+                'class_stream_id',
+            ])->all());
         }
 
-        return $data;
-    }
+        if (
+            array_key_exists('subject_ids', $data)
+            && is_array($data['subject_ids'])
+        ) {
+            $enrolment->studentSubjects()->delete();
 
-    /**
-     * @param  array<int, string|null>  $paths
-     */
-    private function deleteFiles(array $paths): void
-    {
-        foreach ($paths as $path) {
-            if ($path && Storage::disk(self::DISK)->exists($path)) {
-                Storage::disk(self::DISK)->delete($path);
+            foreach ($data['subject_ids'] as $subjectId) {
+                StudentSubject::create([
+                    'student_class_enrolment_id' => $enrolment->id,
+                    'subject_id' => (int) $subjectId,
+                    'status' => 'active',
+                    'selected_at' => now()->toDateString(),
+                ]);
             }
         }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tertiary Branch: Create Enrolment
+    |--------------------------------------------------------------------------
+    */
+
+    private function createProgrammeEnrolment(
+        Student $student,
+        StudentData $data
+    ): void {
+        /** @var StudentProgrammeEnrolment $enrolment */
+        $enrolment = $student->programmeEnrolments()->create([
+            'programme_id' => $data->programme_id,
+            'course_id' => $data->course_id,
+            'academic_year_id' => $data->academic_year_id,
+            'enrolment_date' => now()->toDateString(),
+            'expected_completion_date' => null,
+            'status' => 'enrolled',
+        ]);
+
+        foreach ($data->unit_ids as $unitId) {
+            StudentUnit::create([
+                'student_programme_enrolment_id' => $enrolment->id,
+                'unit_id' => $unitId,
+                'academic_period_id' => $data->academic_year_id,
+                'attempt_number' => 1,
+                'status' => 'registered',
+                'registered_at' => now()->toDateString(),
+            ]);
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tertiary Branch: Update Enrolment
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function updateProgrammeEnrolment(
+        Student $student,
+        array $data
+    ): void {
+        /** @var StudentProgrammeEnrolment|null $enrolment */
+        $enrolment = $student->programmeEnrolments()
+            ->whereIn('status', ['enrolled', 'deferred'])
+            ->latest('id')
+            ->first();
+
+        if (!$enrolment) {
+            $enrolment = $student->programmeEnrolments()->create([
+                'programme_id' => $data['programme_id'] ?? null,
+                'course_id' => $data['course_id'] ?? null,
+                'academic_year_id' => $data['academic_year_id'] ?? null,
+                'enrolment_date' => now()->toDateString(),
+                'status' => 'enrolled',
+            ]);
+        } else {
+            $enrolment->update(collect($data)->only([
+                'programme_id',
+                'course_id',
+                'academic_year_id',
+            ])->all());
+        }
+
+        if (
+            array_key_exists('unit_ids', $data)
+            && is_array($data['unit_ids'])
+        ) {
+            $enrolment->studentUnits()->delete();
+
+            foreach ($data['unit_ids'] as $unitId) {
+                StudentUnit::create([
+                    'student_programme_enrolment_id' => $enrolment->id,
+                    'unit_id' => (int) $unitId,
+                    'academic_period_id' => $data['academic_year_id'] ?? null,
+                    'attempt_number' => 1,
+                    'status' => 'registered',
+                    'registered_at' => now()->toDateString(),
+                ]);
+            }
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Create Validation
+    |--------------------------------------------------------------------------
+    */
+
+    private function assertValidLevelInputs(
+        string $level,
+        StudentData $data
+    ): void {
+        if ($this->isSchoolLevel($level)) {
+            if (
+                $data->class_id === null
+                || $data->academic_year_id === null
+            ) {
+                throw new InvalidArgumentException(
+                    'Class and academic year are required for '
+                    . User::institutionLevelLabel($level)
+                    . ' students.'
+                );
+            }
+
+            if (
+                $data->programme_id !== null
+                || $data->course_id !== null
+            ) {
+                throw new InvalidArgumentException(
+                    'Programme / course are not valid for '
+                    . User::institutionLevelLabel($level)
+                    . ' students.'
+                );
+            }
+
+            return;
+        }
+
+        if ($this->isTertiaryLevel($level)) {
+            if ($data->programme_id === null) {
+                throw new InvalidArgumentException(
+                    'A programme is required for '
+                    . User::institutionLevelLabel($level)
+                    . ' students.'
+                );
+            }
+
+            if (
+                $data->class_id !== null
+                || $data->class_stream_id !== null
+            ) {
+                throw new InvalidArgumentException(
+                    'Class / stream are not valid for '
+                    . User::institutionLevelLabel($level)
+                    . ' students.'
+                );
+            }
+
+            return;
+        }
+
+        throw new InvalidArgumentException(
+            "Unknown institution level `{$level}`."
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Update Validation
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function assertValidUpdateInputs(
+        string $level,
+        array $data
+    ): void {
+        if ($this->isSchoolLevel($level)) {
+            if (
+                array_key_exists('programme_id', $data)
+                && $data['programme_id'] !== null
+            ) {
+                throw new InvalidArgumentException(
+                    'Programme is not valid for '
+                    . User::institutionLevelLabel($level)
+                    . ' students.'
+                );
+            }
+
+            if (
+                array_key_exists('course_id', $data)
+                && $data['course_id'] !== null
+            ) {
+                throw new InvalidArgumentException(
+                    'Course is not valid for '
+                    . User::institutionLevelLabel($level)
+                    . ' students.'
+                );
+            }
+
+            return;
+        }
+
+        if ($this->isTertiaryLevel($level)) {
+            if (
+                array_key_exists('class_id', $data)
+                && $data['class_id'] !== null
+            ) {
+                throw new InvalidArgumentException(
+                    'Class is not valid for '
+                    . User::institutionLevelLabel($level)
+                    . ' students.'
+                );
+            }
+
+            if (
+                array_key_exists('class_stream_id', $data)
+                && $data['class_stream_id'] !== null
+            ) {
+                throw new InvalidArgumentException(
+                    'Stream is not valid for '
+                    . User::institutionLevelLabel($level)
+                    . ' students.'
+                );
+            }
+
+            return;
+        }
+
+        throw new InvalidArgumentException(
+            "Unknown institution level `{$level}`."
+        );
     }
 }

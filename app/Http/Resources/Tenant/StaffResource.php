@@ -1,67 +1,113 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Resources\Tenant;
 
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Str;
 
-/** @mixin \App\Models\User */
+/** @mixin User */
 class StaffResource extends JsonResource
 {
+    /**
+     * Institution level for the current tenant. Resolved once per response.
+     */
+    private static ?string $institutionLevel = null;
+
+    /**
+     * Override the institution level (e.g. when resolving from a controller
+     * that already knows the tenant). Returns $this for fluent chaining.
+     */
+    public function withInstitutionLevel(string $level): static
+    {
+        self::$institutionLevel = $level;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
     public function toArray(Request $request): array
     {
+        $roleNames = $this->relationLoaded('roles')
+            ? $this->roles->pluck('name')->values()->all()
+            : [];
+
+        $primaryRole = $this->primaryRole();
+        $level = $this->resolveInstitutionLevel();
+
+        // Roles a user may actually hold, scoped to the tenant's level.
+        $allowedStaffRoles = array_values(array_intersect(
+            User::STAFF_ROLES,
+            User::rolesForInstitutionLevel($level),
+        ));
+
         return [
             'id' => $this->id,
-            'name' => $this->name,
+            'name' => $this->full_name,
             'first_name' => $this->first_name,
-            'other_name' => $this->other_name,
+            'middle_name' => $this->middle_name,
             'last_name' => $this->last_name,
+            'full_name' => $this->full_name,
+            'initials' => $this->initials,
             'email' => $this->email,
             'phone' => $this->phone,
+            'email_verified_at' => $this->email_verified_at?->toIso8601String(),
             'gender' => $this->gender,
             'gender_label' => $this->gender_label,
-
+            'avatar_url' => $this->avatar_url,
+            'signature_url' => $this->signature_url,
             'status' => $this->status,
             'status_label' => $this->status_label,
             'can_login' => $this->can_login,
+            'password_changed' => $this->password_changed,
 
-            'avatar_url' => $this->avatar_url,
-            'signature_url' => $this->signature_url,
-            'password_changed' => (bool) $this->password_changed,
+            // Assigned roles (what this user actually has).
+            'roles' => $this->whenLoaded('roles', fn() => $this->roles
+                ->map(fn($r): array => [
+                    'name' => $r->name,
+                    'label' => User::roleLabel($r->name),
+                ])
+                ->values()),
 
-            'primary_role' => $this->whenLoaded('roles', function () {
-                $role = $this->primaryRole();
-                return is_object($role) ? $role->name : $role;
-            }),
-            'primary_role_slug' => $this->whenLoaded('roles', function () {
-                $role = $this->primaryRole();
-                $name = is_object($role) ? $role->name : $role;
-                return $name ? Str::lower($name) : null;
-            }),
-            'primary_role_label' => $this->whenLoaded('roles', function () {
-                $label = $this->primaryRoleLabel();
-                return is_object($label) ? $label->label : $label;
-            }),
-            'role_slugs' => $this->whenLoaded(
-                'roles',
-                fn() =>
-                    $this->roles->pluck('name')->map(fn($n) => Str::lower($n))->values()
-            ),
-            'roles_options' => $this->whenLoaded(
-                'roles',
-                fn() =>
-                    collect($this->roleOptions())->values()->all()
-            ),
+            // Role picker options, scoped to this tenant's institution level.
+            'roles_options' => collect($allowedStaffRoles)
+                ->map(fn(string $r): array => [
+                    'value' => $r,
+                    'label' => User::roleLabel($r),
+                ])
+                ->values(),
 
-            'invoices_count' => $this->whenCounted('invoices'),
-            'payments_count' => $this->whenCounted('payments'),
-            'expenses_count' => $this->whenCounted('expenses'),
-            'attendance_logs_count' => $this->whenCounted('attendanceLogs'),
+            'role_slugs' => $this->whenLoaded('roles', fn() => $roleNames),
+            'primary_role' => $primaryRole,
+            'primary_role_slug' => $primaryRole,
+            'primary_role_label' => $this->primaryRoleLabel(),
 
-            'email_verified_at' => $this->email_verified_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
+            'deleted_at' => $this->deleted_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Resolve the institution level once, from the request's tenant context.
+     * Falls back to the model's own tenant if available, then to a safe default.
+     */
+    private function resolveInstitutionLevel(): string
+    {
+        if (self::$institutionLevel !== null) {
+            return self::$institutionLevel;
+        }
+
+        // Adapt to your tenancy package (stancl/tenancy, spatie/multitenancy, etc.)
+        $tenant = function_exists('tenant') ? tenant() : null;
+
+        self::$institutionLevel = $tenant?->institution_type
+            ?? User::INSTITUTION_SECONDARY; // safe fallback; adjust as needed
+
+        return self::$institutionLevel;
     }
 }

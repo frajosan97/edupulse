@@ -1,4 +1,4 @@
-import { ModuleForm } from "@/components/forms/module-form";
+import { ModuleForm } from "@/components/forms/module/module-form";
 
 export default function ModuleCreate() {
     return <ModuleForm mode="create" />;
@@ -6,7 +6,7 @@ export default function ModuleCreate() {
 
 ModuleCreate.layout = {
     breadcrumbs: [
-        { title: "Modules", href: "/modules" },
-        { title: "Create", href: "/modules/create" },
+        { title: "Modules", href: "/landlord/modules" },
+        { title: "Create", href: "/landlord/modules/create" },
     ],
 };

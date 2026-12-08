@@ -1,7 +1,9 @@
 // resources/js/types/exam.ts
-import type { DataTableFilters } from "@/types/data-table";
+import type { StatusColor } from "./common";
+import type { ExamStatus } from "./enums";
 
-// ─── Term ───────────────────────────────────────────────────────
+export type ExamStatusColor = StatusColor;
+import type { DataTableFilters } from "@/types/data-table";
 
 export interface ExamTerm {
     id: number;
@@ -9,8 +11,6 @@ export interface ExamTerm {
     academic_year_id: number;
     academic_year?: { id: number; name: string } | null;
 }
-
-// ─── Exam class (row shape from ExamClassResource) ──────────────
 
 export interface ExamClass {
     id: number;
@@ -27,17 +27,6 @@ export interface ExamClass {
     stream?: { id: number; name: string } | null;
     assigned_by?: { id: number; name: string } | null;
 }
-
-// ─── Exam ───────────────────────────────────────────────────────
-
-export type ExamStatus =
-    | "draft"
-    | "scheduled"
-    | "in_progress"
-    | "published"
-    | "archived";
-
-export type ExamStatusColor = "green" | "blue" | "gray" | "red" | "yellow";
 
 export interface Exam {
     id: number;
@@ -62,28 +51,12 @@ export interface Exam {
     deleted_at: string | null;
 }
 
-// ─── Filters ────────────────────────────────────────────────────
-
-/**
- * Filters accepted by `IndexExamClassRequest::filters()`.
- * Extends `DataTableFilters` so `search`, `sort`, `dir`, `per_page`
- * come from the base.
- */
 export interface ExamClassFilters extends DataTableFilters {
     status: "" | "0" | "1";
     level: string;
     trashed: "" | "with" | "only";
 }
 
-// ─── Permissions ────────────────────────────────────────────────
-
-/**
- * Permissions bag for a single exam.
- *
- * `restore` and `forceDelete` were removed when the restore / force-delete
- * flows were dropped from the UI. Soft-deleted rows are now invisible to
- * the frontend and cannot be restored from any screen.
- */
 export interface ExamPermissions {
     update: boolean;
     delete: boolean;

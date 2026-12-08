@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Services\SmsService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -29,10 +28,6 @@ class UserSeeder extends Seeder
             ->first();
 
         if (!$primaryDomain) {
-            Log::warning('UserSeeder: no domain for tenant, skipping admin seeding', [
-                'tenant_id' => $tenant->id,
-            ]);
-
             return;
         }
 
@@ -63,8 +58,6 @@ class UserSeeder extends Seeder
 
     protected function createAdminUser(string $email, ?string $phone, array $attributes): User
     {
-        // Run inside the tenant connection — seeder already runs there,
-        // but be explicit so this stays correct if reused elsewhere.
         return DB::connection('tenant')->transaction(function () use ($email, $phone, $attributes) {
             $adminRole = Role::firstOrCreate(
                 ['name' => 'admin', 'guard_name' => 'web'],
@@ -108,12 +101,6 @@ class UserSeeder extends Seeder
                 ),
             );
         } catch (\Throwable $e) {
-            Log::error('Failed to send SMS to tenant admin', [
-                'user_id' => $adminUser->id,
-                'tenant_id' => tenant()?->id,
-                'error' => $e->getMessage(),
-            ]);
-
             throw $e;
         }
     }

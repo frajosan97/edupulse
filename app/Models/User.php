@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Models\Tenant\Invoice;
-use App\Models\Tenant\Payment;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -28,12 +26,12 @@ use Spatie\Permission\Traits\HasRoles;
 /**
  * @property int $id
  * @property string $first_name
- * @property string|null $other_name
+ * @property string|null $middle_name
  * @property string $last_name
  * @property string $name
  * @property string $email
  * @property Carbon|null $email_verified_at
- * @property string $phone
+ * @property string|null $phone
  * @property Carbon|null $phone_verified_at
  * @property 'male'|'female'|'other'|null $gender
  * @property string|null $avatar
@@ -41,28 +39,29 @@ use Spatie\Permission\Traits\HasRoles;
  * @property 'pending'|'active'|'inactive'|'suspended' $status
  * @property string $password
  * @property bool $password_changed
- * @property string|null $two_factor_secret
- * @property string|null $two_factor_recovery_codes
- * @property Carbon|null $two_factor_confirmed_at
  * @property string|null $remember_token
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  * @property-read string|null $avatar_url
  * @property-read string|null $signature_url
+ * @property-read string $full_name
+ * @property-read string $initials
  * @property-read string $gender_label
  * @property-read string $status_label
  * @property-read bool $can_login
- * @property-read bool $isAdmin
- * @property-read bool $isSales
- * @property-read bool $isTeacher
- * @property-read bool $isStudent
- * @property-read bool $isParent
- * @property-read bool $isFinance
+ * @property-read bool $is_admin
+ * @property-read bool $is_sales
+ * @property-read bool $is_teacher
+ * @property-read bool $is_lecturer
+ * @property-read bool $is_professor
+ * @property-read bool $is_student
+ * @property-read bool $is_parent
+ * @property-read bool $is_finance
  */
 #[Fillable([
     'first_name',
-    'other_name',
+    'middle_name',
     'last_name',
     'email',
     'phone',
@@ -85,21 +84,227 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     use HasFactory, HasRoles, Notifiable, PasskeyAuthenticatable, SoftDeletes, TwoFactorAuthenticatable;
 
     /* -----------------------------------------------------------------
-     | Role constants
+     | Role constants — tenant roles
      |-----------------------------------------------------------------*/
 
     public const ROLE_ADMIN = 'admin';
-    public const ROLE_SALES = 'sales';
-    public const ROLE_TEACHER = 'teacher';
     public const ROLE_STUDENT = 'student';
     public const ROLE_PARENT = 'parent';
+
+    /**
+     * Single finance owner per tenant. The former `accountant` role was
+     * removed because it overlapped with `finance`.
+     */
     public const ROLE_FINANCE = 'finance';
 
+    // Teaching roles — name varies by institution level.
+    public const ROLE_TEACHER = 'teacher';     // primary / secondary only
+    public const ROLE_LECTURER = 'lecturer';   // college / university
+    public const ROLE_PROFESSOR = 'professor'; // university only
+
+    // Institution-specific tenant staff roles
+    public const ROLE_REGISTRAR = 'registrar';
+    public const ROLE_ADMISSIONS_OFFICER = 'admissions_officer';
+    public const ROLE_LIBRARIAN = 'librarian';
+    public const ROLE_HR_MANAGER = 'hr_manager';
+    public const ROLE_HOD = 'hod';
+    public const ROLE_TRANSPORT_MANAGER = 'transport_manager';
+    public const ROLE_HOSTEL_MANAGER = 'hostel_manager'; // college / university
+    public const ROLE_BOARDING_MASTER = 'boarding_master'; // college / university
+
+    /**
+     * All teaching roles, grouped by the name they take.
+     * Useful for `hasAnyRole()` checks regardless of institution level.
+     *
+     * @var list<string>
+     */
+    public const TEACHING_ROLES = [
+        self::ROLE_TEACHER,
+        self::ROLE_LECTURER,
+        self::ROLE_PROFESSOR,
+    ];
+
+    /* -----------------------------------------------------------------
+     | Role constants — landlord (central / platform) roles
+     |-----------------------------------------------------------------*/
+
+    /**
+     * Landlord-only roles. These live on the central connection and must
+     * never be assignable to a tenant user or shown in tenant UI.
+     */
+    public const ROLE_SALES = 'sales';
+
+    /**
+     * @var list<string>
+     */
+    public const LANDLORD_ROLES = [
+        self::ROLE_SALES,
+    ];
+
+    /* -----------------------------------------------------------------
+     | Role groupings
+     |-----------------------------------------------------------------*/
+
+    /**
+     * Roles that count as "staff" inside a tenant.
+     * NOTE: deliberately excludes ROLE_SALES — sales is landlord-only.
+     *
+     * @var list<string>
+     */
     public const STAFF_ROLES = [
         self::ROLE_ADMIN,
-        self::ROLE_SALES,
-        self::ROLE_TEACHER,
         self::ROLE_FINANCE,
+        self::ROLE_REGISTRAR,
+        self::ROLE_ADMISSIONS_OFFICER,
+        self::ROLE_LIBRARIAN,
+        self::ROLE_HR_MANAGER,
+        self::ROLE_HOD,
+        self::ROLE_TRANSPORT_MANAGER,
+        self::ROLE_HOSTEL_MANAGER,
+        self::ROLE_BOARDING_MASTER,
+        ...self::TEACHING_ROLES,
+    ];
+
+    /**
+     * Every role that can exist in the system (tenant + landlord).
+     * Landlord-side code may use this; tenant code should prefer
+     * STAFF_ROLES or rolesForInstitutionLevel().
+     *
+     * @var list<string>
+     */
+    public const ALL_ROLES = [
+        ...self::STAFF_ROLES,
+        self::ROLE_STUDENT,
+        self::ROLE_PARENT,
+        ...self::LANDLORD_ROLES,
+    ];
+
+    /* -----------------------------------------------------------------
+     | Institution level constants
+     |-----------------------------------------------------------------*/
+
+    public const INSTITUTION_PRIMARY = 'primary';
+    public const INSTITUTION_SECONDARY = 'secondary';
+    public const INSTITUTION_COLLEGE = 'college';
+    public const INSTITUTION_UNIVERSITY = 'university';
+
+    /**
+     * @var list<string>
+     */
+    public const INSTITUTION_LEVELS = [
+        self::INSTITUTION_PRIMARY,
+        self::INSTITUTION_SECONDARY,
+        self::INSTITUTION_COLLEGE,
+        self::INSTITUTION_UNIVERSITY,
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    public const INSTITUTION_LEVEL_LABELS = [
+        self::INSTITUTION_PRIMARY => 'Primary School',
+        self::INSTITUTION_SECONDARY => 'Secondary School',
+        self::INSTITUTION_COLLEGE => 'College',
+        self::INSTITUTION_UNIVERSITY => 'University',
+    ];
+
+    /* -----------------------------------------------------------------
+     | Role grouping by institution level (TENANT roles only)
+     |-----------------------------------------------------------------*/
+
+    /**
+     * Roles that apply to every tenant level.
+     * Excludes landlord roles — sales is never a tenant role.
+     *
+     * The teaching role is excluded from BASE because its *name* changes
+     * by institution level (teacher / lecturer / professor).
+     *
+     * @var list<string>
+     */
+    public const BASE_TENANT_ROLES = [
+        self::ROLE_ADMIN,
+        self::ROLE_STUDENT,
+        self::ROLE_PARENT,
+        self::ROLE_FINANCE,
+    ];
+
+    /**
+     * Roles available at each tenant institution level.
+     * Landlord roles (e.g. sales) are intentionally absent.
+     *
+     * NOTE: `teacher` is primary/secondary-only; `lecturer` is
+     * college/university; `professor` is university-only.
+     *
+     * @var array<string, list<string>>
+     */
+    public const ROLES_BY_INSTITUTION_LEVEL = [
+        self::INSTITUTION_PRIMARY => [
+            ...self::BASE_TENANT_ROLES,
+            self::ROLE_TEACHER,
+            self::ROLE_TRANSPORT_MANAGER,
+        ],
+
+        self::INSTITUTION_SECONDARY => [
+            ...self::BASE_TENANT_ROLES,
+            self::ROLE_TEACHER,
+            self::ROLE_REGISTRAR,
+            self::ROLE_ADMISSIONS_OFFICER,
+            self::ROLE_LIBRARIAN,
+            self::ROLE_HOD,
+            self::ROLE_TRANSPORT_MANAGER,
+            self::ROLE_BOARDING_MASTER,
+        ],
+
+        self::INSTITUTION_COLLEGE => [
+            ...self::BASE_TENANT_ROLES,
+            self::ROLE_LECTURER,
+            self::ROLE_REGISTRAR,
+            self::ROLE_ADMISSIONS_OFFICER,
+            self::ROLE_LIBRARIAN,
+            self::ROLE_HR_MANAGER,
+            self::ROLE_HOD,
+            self::ROLE_TRANSPORT_MANAGER,
+            self::ROLE_HOSTEL_MANAGER,
+        ],
+
+        self::INSTITUTION_UNIVERSITY => [
+            ...self::BASE_TENANT_ROLES,
+            self::ROLE_LECTURER,
+            self::ROLE_PROFESSOR,
+            self::ROLE_REGISTRAR,
+            self::ROLE_ADMISSIONS_OFFICER,
+            self::ROLE_LIBRARIAN,
+            self::ROLE_HR_MANAGER,
+            self::ROLE_HOD,
+            self::ROLE_TRANSPORT_MANAGER,
+            self::ROLE_HOSTEL_MANAGER,
+        ],
+    ];
+
+    /* -----------------------------------------------------------------
+     | Contextual role labels
+     |-----------------------------------------------------------------*/
+
+    /**
+     * Labels used per institution level. Roles not listed here fall back
+     * to the default label from `roleLabel()`.
+     *
+     * @var array<string, array<string, string>>
+     */
+    public const ROLE_LABELS_BY_INSTITUTION_LEVEL = [
+        self::INSTITUTION_PRIMARY => [
+            self::ROLE_TEACHER => 'Teacher',
+        ],
+        self::INSTITUTION_SECONDARY => [
+            self::ROLE_TEACHER => 'Teacher',
+        ],
+        self::INSTITUTION_COLLEGE => [
+            self::ROLE_LECTURER => 'Lecturer',
+        ],
+        self::INSTITUTION_UNIVERSITY => [
+            self::ROLE_LECTURER => 'Lecturer',
+            self::ROLE_PROFESSOR => 'Professor',
+        ],
     ];
 
     /* -----------------------------------------------------------------
@@ -111,29 +316,22 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public const STATUS_INACTIVE = 'inactive';
     public const STATUS_SUSPENDED = 'suspended';
 
-    public const LOGIN_STATUSES = [
-        self::STATUS_ACTIVE,
-    ];
-
+    public const LOGIN_STATUSES = [self::STATUS_ACTIVE];
     public const GENDERS = ['male', 'female', 'other'];
 
-    /**
-     * The `name` column is a MySQL generated column.
-     * Never allow it to be mass-assigned — MySQL rejects inserts/updates to it.
-     */
-    protected $guarded = ['name'];
+    /* -----------------------------------------------------------------
+     | Attributes
+     |-----------------------------------------------------------------*/
 
     /**
-     * Virtual attributes appended to array/JSON output.
-     *
-     * Only append URLs — never append expensive relations like `roles`
-     * (that would lazy-load on every serialization and cause N+1).
-     *
-     * @var list<string>
+     * The generated `name` column is excluded via #[Fillable].
+     * No `$guarded` needed — the attribute was removed.
      */
     protected $appends = [
         'avatar_url',
         'signature_url',
+        'full_name',
+        'initials',
     ];
 
     /* -----------------------------------------------------------------
@@ -155,18 +353,36 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /* -----------------------------------------------------------------
+     | Name accessors
+     |-----------------------------------------------------------------*/
+
+    protected function fullName(): Attribute
+    {
+        // Reads from the DB-generated `name` column.
+        return Attribute::get(fn(): string => (string) ($this->attributes['name'] ?? ''));
+    }
+
+    protected function initials(): Attribute
+    {
+        return Attribute::get(function (): string {
+            return collect([$this->first_name, $this->last_name])
+                ->filter()
+                ->map(fn(string $part): string => mb_strtoupper(mb_substr($part, 0, 1)))
+                ->implode('');
+        });
+    }
+
+    /* -----------------------------------------------------------------
      | Gender accessor
      |-----------------------------------------------------------------*/
 
     protected function genderLabel(): Attribute
     {
-        return Attribute::get(function (): string {
-            return match ($this->attributes['gender'] ?? null) {
-                'male' => 'Male',
-                'female' => 'Female',
-                'other' => 'Other',
-                default => 'Not specified',
-            };
+        return Attribute::get(fn(): string => match ($this->attributes['gender'] ?? null) {
+            'male' => 'Male',
+            'female' => 'Female',
+            'other' => 'Other',
+            default => 'Not specified',
         });
     }
 
@@ -176,14 +392,12 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     protected function statusLabel(): Attribute
     {
-        return Attribute::get(function (): string {
-            return match ($this->attributes['status'] ?? null) {
-                self::STATUS_PENDING => 'Pending',
-                self::STATUS_ACTIVE => 'Active',
-                self::STATUS_INACTIVE => 'Inactive',
-                self::STATUS_SUSPENDED => 'Suspended',
-                default => 'Unknown',
-            };
+        return Attribute::get(fn(): string => match ($this->attributes['status'] ?? null) {
+            self::STATUS_PENDING => 'Pending',
+            self::STATUS_ACTIVE => 'Active',
+            self::STATUS_INACTIVE => 'Inactive',
+            self::STATUS_SUSPENDED => 'Suspended',
+            default => 'Unknown',
         });
     }
 
@@ -198,7 +412,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /* -----------------------------------------------------------------
-     | Media URL accessors (nullable)
+     | Media URL accessors
      |-----------------------------------------------------------------*/
 
     protected function avatarUrl(): Attribute
@@ -206,11 +420,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return Attribute::get(function (): ?string {
             $path = $this->attributes['avatar'] ?? null;
 
-            if (!$path) {
-                return null;
-            }
-
-            return asset(Storage::url($path));
+            return $path ? Storage::url($path) : null;
         });
     }
 
@@ -219,71 +429,92 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return Attribute::get(function (): ?string {
             $path = $this->attributes['signature'] ?? null;
 
-            if (!$path) {
-                return null;
-            }
-
-            return Storage::url($path);
+            return $path ? Storage::url($path) : null;
         });
     }
 
     /* -----------------------------------------------------------------
-     | Relationships
+     | Profile relationships
      |-----------------------------------------------------------------*/
 
+    /**
+     * Teacher profile (staff member who teaches).
+     * Name kept generic — used by both teacher and lecturer roles.
+     */
     public function teacher(): HasOne
     {
         return $this->hasOne(Teacher::class, 'user_id');
     }
 
+    /**
+     * Student profile.
+     */
     public function student(): HasOne
     {
-        return $this->hasOne(Student::class);
+        return $this->hasOne(Student::class, 'user_id');
     }
 
-    public function parent(): HasMany
+    /**
+     * Guardian profile (parent / legal guardian).
+     */
+    public function guardian(): HasOne
     {
-        return $this->hasMany(User::class, 'parent_id');
+        return $this->hasOne(Guardian::class, 'user_id');
     }
 
-    public function departmentHead(): HasOne
-    {
-        return $this->hasOne(Department::class, 'head_id');
-    }
+    /* -----------------------------------------------------------------
+     | Guardian ↔ Student relationships
+     |-----------------------------------------------------------------*/
 
-    public function children(): BelongsToMany
+    /**
+     * Students this user is a guardian of.
+     * Uses the student_guardian pivot from the Guardians migration.
+     */
+    public function wards(): BelongsToMany
     {
         return $this->belongsToMany(
             Student::class,
-            'parent_student',
-            'parent_id',
+            'student_guardian',
+            'guardian_id',
             'student_id'
-        )->withPivot('relationship_type', 'is_primary')->withTimestamps();
+        )
+            ->using(StudentGuardian::class)
+            ->withPivot([
+                'relationship',
+                'is_primary',
+                'is_emergency_contact',
+                'can_pickup_student',
+                'receives_academic_notifications',
+                'receives_financial_notifications',
+            ])
+            ->withTimestamps();
     }
 
-    public function invoices(): HasMany
+    /**
+     * Students for whom this user is the primary guardian.
+     */
+    public function primaryWards(): BelongsToMany
     {
-        return $this->hasMany(Invoice::class, 'created_by');
+        return $this->wards()->wherePivot('is_primary', true);
     }
 
-    public function payments(): HasMany
+    /* -----------------------------------------------------------------
+     | Assessment / academic-record actor relationships
+     |-----------------------------------------------------------------*/
+
+    public function enteredAssessmentResults(): HasMany
     {
-        return $this->hasMany(Payment::class, 'received_by');
+        return $this->hasMany(AssessmentResult::class, 'entered_by');
     }
 
-    public function expenses(): HasMany
+    public function verifiedAssessmentResults(): HasMany
     {
-        return $this->hasMany(Expense::class, 'requested_by');
+        return $this->hasMany(AssessmentResult::class, 'verified_by');
     }
 
-    public function biometricFingers(): HasMany
+    public function publishedAcademicRecords(): HasMany
     {
-        return $this->hasMany(BiometricFinger::class);
-    }
-
-    public function attendanceLogs(): HasMany
-    {
-        return $this->hasMany(AttendanceLog::class);
+        return $this->hasMany(AcademicRecord::class, 'published_by');
     }
 
     /* -----------------------------------------------------------------
@@ -300,9 +531,24 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return Attribute::get(fn(): bool => $this->hasRole(self::ROLE_SALES));
     }
 
+    /**
+     * True for the `teacher` role specifically (primary/secondary).
+     * For "any teaching role" use `hasAnyRole(User::TEACHING_ROLES)`
+     * or the `isTeaching()` helper below.
+     */
     protected function isTeacher(): Attribute
     {
         return Attribute::get(fn(): bool => $this->hasRole(self::ROLE_TEACHER));
+    }
+
+    protected function isLecturer(): Attribute
+    {
+        return Attribute::get(fn(): bool => $this->hasRole(self::ROLE_LECTURER));
+    }
+
+    protected function isProfessor(): Attribute
+    {
+        return Attribute::get(fn(): bool => $this->hasRole(self::ROLE_PROFESSOR));
     }
 
     protected function isStudent(): Attribute
@@ -329,6 +575,22 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->hasAnyRole(self::STAFF_ROLES);
     }
 
+    /**
+     * True for any teaching role regardless of institution level.
+     */
+    public function isTeaching(): bool
+    {
+        return $this->hasAnyRole(self::TEACHING_ROLES);
+    }
+
+    /**
+     * True when the user belongs to the landlord (central) side.
+     */
+    public function isLandlord(): bool
+    {
+        return $this->hasAnyRole(self::LANDLORD_ROLES);
+    }
+
     public function primaryRole(): ?string
     {
         return $this->roles->first()?->name;
@@ -349,41 +611,152 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->status === self::STATUS_SUSPENDED;
     }
 
-    /**
-     * Human-readable label for a role name.
-     *
-     * `head_of_department` → `Head of department`
-     *
-     * Non-static — callers must use an instance: `(new User)->roleLabel($name)`.
-     */
-    public function roleLabel(string $name): string
+    public static function roleLabel(string $name): string
     {
         return ucfirst(str_replace('_', ' ', $name));
     }
 
-    /**
-     * Label for the user's primary role.
-     */
     public function primaryRoleLabel(): ?string
     {
         $role = $this->primaryRole();
 
-        return $role ? $this->roleLabel($role) : null;
+        return $role ? self::roleLabel($role) : null;
     }
 
     /**
-     * Roles as [{ value, label }] for selects / display.
-     *
      * @return array<int, array{value: string, label: string}>
      */
     public function roleOptions(): array
     {
         return $this->roles
-            ->map(fn($r) => [
+            ->map(fn($r): array => [
                 'value' => $r->name,
-                'label' => $this->roleLabel($r->name),
+                'label' => self::roleLabel($r->name),
             ])
             ->values()
             ->all();
+    }
+
+    /* -----------------------------------------------------------------
+     | Institution-level role helpers
+     |-----------------------------------------------------------------*/
+
+    /**
+     * Human-readable label for an institution level.
+     */
+    public static function institutionLevelLabel(string $level): string
+    {
+        return self::INSTITUTION_LEVEL_LABELS[$level]
+            ?? ucfirst(str_replace('_', ' ', $level));
+    }
+
+    /**
+     * Return every role valid for a given tenant institution level.
+     * Landlord roles (e.g. sales) are never included.
+     *
+     * @return list<string>
+     */
+    public static function rolesForInstitutionLevel(string $level): array
+    {
+        return self::ROLES_BY_INSTITUTION_LEVEL[$level] ?? self::BASE_TENANT_ROLES;
+    }
+
+    /**
+     * Return roles formatted for a `<select>` dropdown, filtered by level
+     * and using level-aware labels (e.g. "Lecturer" at college, not "Teacher").
+     *
+     * @return array<int, array{value: string, label: string}>
+     */
+    public static function roleOptionsForInstitutionLevel(string $level): array
+    {
+        return array_map(
+            fn(string $role): array => [
+                'value' => $role,
+                'label' => self::roleLabelForInstitutionLevel($role, $level),
+            ],
+            self::rolesForInstitutionLevel($level),
+        );
+    }
+
+    /**
+     * Level-aware role label. Falls back to the default label if the
+     * role has no override for the given institution level.
+     */
+    public static function roleLabelForInstitutionLevel(string $role, string $level): string
+    {
+        return self::ROLE_LABELS_BY_INSTITUTION_LEVEL[$level][$role]
+            ?? self::roleLabel($role);
+    }
+
+    /**
+     * Determine whether a role is valid for a given institution level.
+     */
+    public static function roleIsValidForInstitutionLevel(string $role, string $level): bool
+    {
+        return in_array($role, self::rolesForInstitutionLevel($level), true);
+    }
+
+    /**
+     * Filter a user's assigned roles to those valid for the given level.
+     *
+     * @return list<string>
+     */
+    public function rolesForLevel(string $level): array
+    {
+        $valid = self::rolesForInstitutionLevel($level);
+
+        return $this->roles
+            ->pluck('name')
+            ->filter(fn(string $name): bool => in_array($name, $valid, true))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Level-aware primary role label, e.g. a `lecturer` at a college
+     * renders as "Lecturer"; at a university it also renders as "Lecturer".
+     */
+    public function primaryRoleLabelForInstitutionLevel(string $level): ?string
+    {
+        $role = $this->primaryRole();
+
+        return $role ? self::roleLabelForInstitutionLevel($role, $level) : null;
+    }
+
+    /* -----------------------------------------------------------------
+     | Scopes
+     |-----------------------------------------------------------------*/
+
+    public function scopeActive($query)
+    {
+        return $query->where('status', self::STATUS_ACTIVE);
+    }
+
+    public function scopeWithRole($query, string $role)
+    {
+        return $query->whereHas('roles', fn($q) => $q->where('name', $role));
+    }
+
+    /**
+     * Scope to users holding any teaching role (teacher / lecturer / professor).
+     */
+    public function scopeTeaching($query)
+    {
+        return $query->whereHas(
+            'roles',
+            fn($q) => $q->whereIn('name', self::TEACHING_ROLES),
+        );
+    }
+
+    public function scopeSearch($query, string $term)
+    {
+        return $query->where(function ($q) use ($term) {
+            $q->where('first_name', 'like', "%{$term}%")
+                ->orWhere('middle_name', 'like', "%{$term}%")
+                ->orWhere('last_name', 'like', "%{$term}%")
+                ->orWhere('name', 'like', "%{$term}%")
+                ->orWhere('email', 'like', "%{$term}%")
+                ->orWhere('phone', 'like', "%{$term}%");
+        });
     }
 }
