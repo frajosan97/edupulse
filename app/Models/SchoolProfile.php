@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\DivisionLevel;
+use App\Enums\InstitutionType;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -58,6 +59,7 @@ class SchoolProfile extends Model
             'core_values' => 'array',
             'extra' => 'array',
             'highest_division_level' => DivisionLevel::class,
+            'institution_type' => InstitutionType::class,
         ];
     }
 
@@ -109,5 +111,24 @@ class SchoolProfile extends Model
     {
         return static::current()?->highest_division_level
             ?? DivisionLevel::Faculty;
+    }
+
+    /**
+     * Resolve the institution type, falling back to Secondary when
+     * no profile exists or the column is null/unknown.
+     */
+    public static function institutionType(): InstitutionType
+    {
+        return static::current()?->institution_type
+            ?? InstitutionType::Secondary;
+    }
+
+    /**
+     * Whether the tenant's institution awards university-style
+     * honours (First Class Honours, etc.).
+     */
+    public static function awardsHonours(): bool
+    {
+        return static::institutionType()->awardsHonours();
     }
 }

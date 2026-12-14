@@ -354,6 +354,15 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     }
 
     /**
+     * Migration paths for every module assigned to this tenant.
+     *
+     * For each module we return up to three paths, so the runner can
+     * pick whichever folder exists on disk:
+     *
+     *   - module:{name}                     — mandatory, no / in the label
+     *   - module:{name}/{group}             — optional, has a /
+     *   - module:{name}/{institution_type}  — optional, has a /
+     *
      * @return array<string, string>
      */
     public function moduleMigrationPaths(): array
@@ -361,6 +370,8 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         $this->loadMissing('moduleAssignments.module');
 
         $group = $this->institutionGroup();
+        $type = $this->institution_type;
+
         $paths = [];
 
         foreach ($this->moduleAssignments as $assignment) {
@@ -377,35 +388,77 @@ class Tenant extends BaseTenant implements TenantWithDatabase
                 mb_strtolower($name),
             );
 
+            // Base — mandatory (no slash in the label).
             $paths["module:{$name}"] = $base;
+
+            // Grouped — optional (label contains a slash).
+            // e.g. module:analytics/primary_secondary
             $paths["module:{$name}/{$group}"] = "{$base}/{$group}";
+
+            // Per-type — optional.
+            // e.g. module:analytics/secondary
+            if (is_string($type) && $type !== '') {
+                $paths["module:{$name}/{$type}"] = "{$base}/{$type}";
+            }
         }
 
         return $paths;
     }
 
     /**
+     * Every migration step for this tenant.
+     *
+     * Order:
+     *   1. tenant                            — mandatory
+     *   2. common ({group})                  — mandatory
+     *   3. common/{type}                     — optional
+     *   4. module:{name} (base)              — mandatory
+     *   5. module:{name}/{group}             — optional
+     *   6. module:{name}/{type}              — optional
+     *
      * @return array<string, string>
      */
     public function migrationStepPaths(): array
     {
-        return array_merge(
-            [
-                'tenant' => self::TENANT_MIGRATION_PATH,
-                'common' => sprintf(
-                    '%s/%s',
-                    self::TENANT_COMMON_MIGRATION_PATH,
-                    $this->institutionGroup(),
-                ),
-            ],
-            $this->moduleMigrationPaths(),
-        );
+        $group = $this->institutionGroup();
+        $type = $this->institution_type;
+
+        $paths = [
+            'tenant' => self::TENANT_MIGRATION_PATH,
+            'common' => sprintf(
+                '%s/%s',
+                self::TENANT_COMMON_MIGRATION_PATH,
+                $group,
+            ),
+        ];
+
+        // Optional per-type common step.
+        // e.g. common/secondary (label contains a slash → optional).
+        if (is_string($type) && $type !== '') {
+            $paths["common/{$type}"] = sprintf(
+                '%s/%s',
+                self::TENANT_COMMON_MIGRATION_PATH,
+                $type,
+            );
+        }
+
+        return array_merge($paths, $this->moduleMigrationPaths());
     }
 
+    /**
+     * A step is mandatory when its label has no slash.
+     *
+     *   tenant                            → true
+     *   common                            → true
+     *   common/secondary                  → false (optional)
+     *   module:analytics                  → true
+     *   module:analytics/primary_secondary → false (optional)
+     *   module:analytics/secondary        → false (optional)
+     */
     public function isMandatoryMigrationStep(string $label): bool
     {
         if (!str_starts_with($label, 'module:')) {
-            return true;
+            return substr_count($label, '/') === 0;
         }
 
         return substr_count($label, '/') === 0;

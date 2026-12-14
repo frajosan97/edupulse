@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -36,6 +37,10 @@ use Spatie\Permission\Traits\HasRoles;
  * @property 'male'|'female'|'other'|null $gender
  * @property string|null $avatar
  * @property string|null $signature
+ * @property int|null $county_id
+ * @property int|null $constituency_id
+ * @property int|null $ward_id
+ * @property int|null $location_id
  * @property 'pending'|'active'|'inactive'|'suspended' $status
  * @property string $password
  * @property bool $password_changed
@@ -43,6 +48,10 @@ use Spatie\Permission\Traits\HasRoles;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
+ * @property-read County|null $county
+ * @property-read Constituency|null $constituency
+ * @property-read Ward|null $ward
+ * @property-read Location|null $location
  * @property-read string|null $avatar_url
  * @property-read string|null $signature_url
  * @property-read string $full_name
@@ -68,6 +77,13 @@ use Spatie\Permission\Traits\HasRoles;
     'gender',
     'avatar',
     'signature',
+
+    // ── GEO
+    'county_id',
+    'constituency_id',
+    'ward_id',
+    'location_id',
+
     'status',
     'password',
     'password_changed',
@@ -91,31 +107,22 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public const ROLE_STUDENT = 'student';
     public const ROLE_PARENT = 'parent';
 
-    /**
-     * Single finance owner per tenant. The former `accountant` role was
-     * removed because it overlapped with `finance`.
-     */
     public const ROLE_FINANCE = 'finance';
 
-    // Teaching roles — name varies by institution level.
-    public const ROLE_TEACHER = 'teacher';     // primary / secondary only
-    public const ROLE_LECTURER = 'lecturer';   // college / university
-    public const ROLE_PROFESSOR = 'professor'; // university only
+    public const ROLE_TEACHER = 'teacher';
+    public const ROLE_LECTURER = 'lecturer';
+    public const ROLE_PROFESSOR = 'professor';
 
-    // Institution-specific tenant staff roles
     public const ROLE_REGISTRAR = 'registrar';
     public const ROLE_ADMISSIONS_OFFICER = 'admissions_officer';
     public const ROLE_LIBRARIAN = 'librarian';
     public const ROLE_HR_MANAGER = 'hr_manager';
     public const ROLE_HOD = 'hod';
     public const ROLE_TRANSPORT_MANAGER = 'transport_manager';
-    public const ROLE_HOSTEL_MANAGER = 'hostel_manager'; // college / university
-    public const ROLE_BOARDING_MASTER = 'boarding_master'; // college / university
+    public const ROLE_HOSTEL_MANAGER = 'hostel_manager';
+    public const ROLE_BOARDING_MASTER = 'boarding_master';
 
     /**
-     * All teaching roles, grouped by the name they take.
-     * Useful for `hasAnyRole()` checks regardless of institution level.
-     *
      * @var list<string>
      */
     public const TEACHING_ROLES = [
@@ -128,10 +135,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      | Role constants — landlord (central / platform) roles
      |-----------------------------------------------------------------*/
 
-    /**
-     * Landlord-only roles. These live on the central connection and must
-     * never be assignable to a tenant user or shown in tenant UI.
-     */
     public const ROLE_SALES = 'sales';
 
     /**
@@ -146,9 +149,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      |-----------------------------------------------------------------*/
 
     /**
-     * Roles that count as "staff" inside a tenant.
-     * NOTE: deliberately excludes ROLE_SALES — sales is landlord-only.
-     *
      * @var list<string>
      */
     public const STAFF_ROLES = [
@@ -166,10 +166,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     ];
 
     /**
-     * Every role that can exist in the system (tenant + landlord).
-     * Landlord-side code may use this; tenant code should prefer
-     * STAFF_ROLES or rolesForInstitutionLevel().
-     *
      * @var list<string>
      */
     public const ALL_ROLES = [
@@ -213,12 +209,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      |-----------------------------------------------------------------*/
 
     /**
-     * Roles that apply to every tenant level.
-     * Excludes landlord roles — sales is never a tenant role.
-     *
-     * The teaching role is excluded from BASE because its *name* changes
-     * by institution level (teacher / lecturer / professor).
-     *
      * @var list<string>
      */
     public const BASE_TENANT_ROLES = [
@@ -229,12 +219,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     ];
 
     /**
-     * Roles available at each tenant institution level.
-     * Landlord roles (e.g. sales) are intentionally absent.
-     *
-     * NOTE: `teacher` is primary/secondary-only; `lecturer` is
-     * college/university; `professor` is university-only.
-     *
      * @var array<string, list<string>>
      */
     public const ROLES_BY_INSTITUTION_LEVEL = [
@@ -286,9 +270,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      |-----------------------------------------------------------------*/
 
     /**
-     * Labels used per institution level. Roles not listed here fall back
-     * to the default label from `roleLabel()`.
-     *
      * @var array<string, array<string, string>>
      */
     public const ROLE_LABELS_BY_INSTITUTION_LEVEL = [
@@ -323,10 +304,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      | Attributes
      |-----------------------------------------------------------------*/
 
-    /**
-     * The generated `name` column is excluded via #[Fillable].
-     * No `$guarded` needed — the attribute was removed.
-     */
     protected $appends = [
         'avatar_url',
         'signature_url',
@@ -358,7 +335,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     protected function fullName(): Attribute
     {
-        // Reads from the DB-generated `name` column.
         return Attribute::get(fn(): string => (string) ($this->attributes['name'] ?? ''));
     }
 
@@ -434,29 +410,43 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /* -----------------------------------------------------------------
+     | Geography relationships (optional, person-level)
+     |-----------------------------------------------------------------*/
+
+    public function county(): BelongsTo
+    {
+        return $this->belongsTo(County::class);
+    }
+
+    public function constituency(): BelongsTo
+    {
+        return $this->belongsTo(Constituency::class);
+    }
+
+    public function ward(): BelongsTo
+    {
+        return $this->belongsTo(Ward::class);
+    }
+
+    public function location(): BelongsTo
+    {
+        return $this->belongsTo(Location::class);
+    }
+
+    /* -----------------------------------------------------------------
      | Profile relationships
      |-----------------------------------------------------------------*/
 
-    /**
-     * Teacher profile (staff member who teaches).
-     * Name kept generic — used by both teacher and lecturer roles.
-     */
     public function teacher(): HasOne
     {
         return $this->hasOne(Teacher::class, 'user_id');
     }
 
-    /**
-     * Student profile.
-     */
     public function student(): HasOne
     {
         return $this->hasOne(Student::class, 'user_id');
     }
 
-    /**
-     * Guardian profile (parent / legal guardian).
-     */
     public function guardian(): HasOne
     {
         return $this->hasOne(Guardian::class, 'user_id');
@@ -466,10 +456,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      | Guardian ↔ Student relationships
      |-----------------------------------------------------------------*/
 
-    /**
-     * Students this user is a guardian of.
-     * Uses the student_guardian pivot from the Guardians migration.
-     */
     public function wards(): BelongsToMany
     {
         return $this->belongsToMany(
@@ -490,9 +476,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             ->withTimestamps();
     }
 
-    /**
-     * Students for whom this user is the primary guardian.
-     */
     public function primaryWards(): BelongsToMany
     {
         return $this->wards()->wherePivot('is_primary', true);
@@ -531,11 +514,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return Attribute::get(fn(): bool => $this->hasRole(self::ROLE_SALES));
     }
 
-    /**
-     * True for the `teacher` role specifically (primary/secondary).
-     * For "any teaching role" use `hasAnyRole(User::TEACHING_ROLES)`
-     * or the `isTeaching()` helper below.
-     */
     protected function isTeacher(): Attribute
     {
         return Attribute::get(fn(): bool => $this->hasRole(self::ROLE_TEACHER));
@@ -575,17 +553,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->hasAnyRole(self::STAFF_ROLES);
     }
 
-    /**
-     * True for any teaching role regardless of institution level.
-     */
     public function isTeaching(): bool
     {
         return $this->hasAnyRole(self::TEACHING_ROLES);
     }
 
-    /**
-     * True when the user belongs to the landlord (central) side.
-     */
     public function isLandlord(): bool
     {
         return $this->hasAnyRole(self::LANDLORD_ROLES);
@@ -641,9 +613,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      | Institution-level role helpers
      |-----------------------------------------------------------------*/
 
-    /**
-     * Human-readable label for an institution level.
-     */
     public static function institutionLevelLabel(string $level): string
     {
         return self::INSTITUTION_LEVEL_LABELS[$level]
@@ -651,9 +620,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
-     * Return every role valid for a given tenant institution level.
-     * Landlord roles (e.g. sales) are never included.
-     *
      * @return list<string>
      */
     public static function rolesForInstitutionLevel(string $level): array
@@ -662,9 +628,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
-     * Return roles formatted for a `<select>` dropdown, filtered by level
-     * and using level-aware labels (e.g. "Lecturer" at college, not "Teacher").
-     *
      * @return array<int, array{value: string, label: string}>
      */
     public static function roleOptionsForInstitutionLevel(string $level): array
@@ -678,27 +641,18 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         );
     }
 
-    /**
-     * Level-aware role label. Falls back to the default label if the
-     * role has no override for the given institution level.
-     */
     public static function roleLabelForInstitutionLevel(string $role, string $level): string
     {
         return self::ROLE_LABELS_BY_INSTITUTION_LEVEL[$level][$role]
             ?? self::roleLabel($role);
     }
 
-    /**
-     * Determine whether a role is valid for a given institution level.
-     */
     public static function roleIsValidForInstitutionLevel(string $role, string $level): bool
     {
         return in_array($role, self::rolesForInstitutionLevel($level), true);
     }
 
     /**
-     * Filter a user's assigned roles to those valid for the given level.
-     *
      * @return list<string>
      */
     public function rolesForLevel(string $level): array
@@ -712,10 +666,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             ->all();
     }
 
-    /**
-     * Level-aware primary role label, e.g. a `lecturer` at a college
-     * renders as "Lecturer"; at a university it also renders as "Lecturer".
-     */
     public function primaryRoleLabelForInstitutionLevel(string $level): ?string
     {
         $role = $this->primaryRole();
@@ -737,9 +687,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $query->whereHas('roles', fn($q) => $q->where('name', $role));
     }
 
-    /**
-     * Scope to users holding any teaching role (teacher / lecturer / professor).
-     */
     public function scopeTeaching($query)
     {
         return $query->whereHas(

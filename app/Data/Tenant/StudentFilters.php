@@ -15,6 +15,12 @@ final readonly class StudentFilters
         public string $sort = 'created_at',
         public string $dir = 'desc',
         public int $perPage = 15,
+
+        // ── GEO: optional geography filters
+        public ?int $countyId = null,
+        public ?int $constituencyId = null,
+        public ?int $wardId = null,
+        public ?int $locationId = null,
     ) {
     }
 
@@ -33,6 +39,12 @@ final readonly class StudentFilters
             sort: $sort,
             dir: $request->input('dir') === 'asc' ? 'asc' : 'desc',
             perPage: max(1, min(100, (int) $request->input('per_page', 15))),
+
+            // ── GEO: read as int when present, null otherwise
+            countyId: self::nullableInt($request->input('county_id')),
+            constituencyId: self::nullableInt($request->input('constituency_id')),
+            wardId: self::nullableInt($request->input('ward_id')),
+            locationId: self::nullableInt($request->input('location_id')),
         );
     }
 
@@ -45,6 +57,37 @@ final readonly class StudentFilters
             'sort' => $this->sort,
             'dir' => $this->dir,
             'per_page' => $this->perPage,
+
+            // ── GEO: only include non-null filters so URLs stay clean
+            'county_id' => $this->countyId,
+            'constituency_id' => $this->constituencyId,
+            'ward_id' => $this->wardId,
+            'location_id' => $this->locationId,
         ];
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function geographyFilters(): array
+    {
+        return array_filter(
+            [
+                'county_id' => $this->countyId,
+                'constituency_id' => $this->constituencyId,
+                'ward_id' => $this->wardId,
+                'location_id' => $this->locationId,
+            ],
+            static fn(?int $value): bool => $value !== null,
+        );
+    }
+
+    private static function nullableInt(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return (int) $value;
     }
 }

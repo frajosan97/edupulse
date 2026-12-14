@@ -50,7 +50,7 @@ export * from "./subject";
 export * from "./academic-year";
 export * from "./term";
 export * from "./grading-system";
-export * from "./grade-scale";
+export * from "./grading-scale";
 export * from "./exam";
 export * from "./results";
 

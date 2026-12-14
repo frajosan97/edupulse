@@ -59,10 +59,10 @@ function WelcomePage({ programmes, studentLifeImages = [] }: WelcomePageProps) {
             <main className="flex-1">
                 {isLandlord && (
                     <>
-                        <Stats />
-                        <About />
-                        <SmsCenter />
-                        <Pricing demoUrl="/request-demo" />
+                        {/* <Stats /> */}
+                        {/* <About /> */}
+                        {/* <SmsCenter /> */}
+                        {/* <Pricing demoUrl="/request-demo" /> */}
                     </>
                 )}
 

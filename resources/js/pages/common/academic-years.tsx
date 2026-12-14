@@ -51,11 +51,9 @@ import {
 } from "@/routes/academic-years";
 
 import type { AcademicYear, AcademicYearStatus } from "@/types/academic-year";
-import type { AcademicPeriod } from "@/types/academic-period";
 import type { PaginatedData } from "@/types";
 
 import AcademicYearDialog from "@/components/modals/tenant/academic-year-dialog";
-import AcademicPeriodDialog from "@/components/modals/tenant/academic-period-dialog";
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -251,26 +249,8 @@ export default function AcademicYearIndex({
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<AcademicYear | null>(null);
 
-    const [periodModalOpen, setPeriodModalOpen] = useState(false);
-    const [editingPeriod, setEditingPeriod] = useState<AcademicPeriod | null>(
-        null,
-    );
-
     const [deleteTarget, setDeleteTarget] = useState<AcademicYear | null>(null);
     const [deleting, setDeleting] = useState(false);
-
-    /* ----------------------------- Year options --------------------------- */
-
-    // Maps the paginated list to the minimal shape the period dialog needs.
-    const academicYearOptions = useMemo(
-        () =>
-            academicYears.data.map((year) => ({
-                id: year.id,
-                name: year.name,
-                code: year.code,
-            })),
-        [academicYears.data],
-    );
 
     /* ---------------------------------------------------------------------- */
     /* Notifications                                                          */
@@ -338,33 +318,6 @@ export default function AcademicYearIndex({
     const handleModalSuccess = useCallback(() => {
         setModalOpen(false);
         setEditing(null);
-    }, []);
-
-    /* ---------------------------------------------------------------------- */
-    /* Period modal                                                           */
-    /* ---------------------------------------------------------------------- */
-
-    const openCreatePeriod = useCallback(() => {
-        setEditingPeriod(null);
-        setPeriodModalOpen(true);
-    }, []);
-
-    const openEditPeriod = useCallback((period: AcademicPeriod) => {
-        setEditingPeriod(period);
-        setPeriodModalOpen(true);
-    }, []);
-
-    const handlePeriodModalChange = useCallback((open: boolean) => {
-        setPeriodModalOpen(open);
-
-        if (!open) {
-            setEditingPeriod(null);
-        }
-    }, []);
-
-    const handlePeriodModalSuccess = useCallback(() => {
-        setPeriodModalOpen(false);
-        setEditingPeriod(null);
     }, []);
 
     /* ---------------------------------------------------------------------- */
@@ -544,20 +497,10 @@ export default function AcademicYearIndex({
                     }
                     actions={
                         can.create && (
-                            <div className="flex items-center gap-2">
-                                <Button
-                                    variant="outline"
-                                    onClick={openCreatePeriod}
-                                >
-                                    <CalendarRange className="mr-2 h-4 w-4" />
-                                    Add Period
-                                </Button>
-
-                                <Button onClick={openCreate}>
-                                    <Plus className="mr-2 h-4 w-4" />
-                                    Add Academic Year
-                                </Button>
-                            </div>
+                            <Button onClick={openCreate}>
+                                <Plus className="mr-2 h-4 w-4" />
+                                Add Academic Year
+                            </Button>
                         )
                     }
                 />
@@ -624,15 +567,6 @@ export default function AcademicYearIndex({
                 onOpenChange={handleModalChange}
                 academicYear={editing}
                 onSuccess={handleModalSuccess}
-            />
-
-            {/* --------------------------- Period dialog -------------------------- */}
-            <AcademicPeriodDialog
-                open={periodModalOpen}
-                onOpenChange={handlePeriodModalChange}
-                academicPeriod={editingPeriod}
-                academicYears={academicYearOptions}
-                onSuccess={handlePeriodModalSuccess}
             />
 
             {/* ----------------------------- Delete ------------------------------ */}

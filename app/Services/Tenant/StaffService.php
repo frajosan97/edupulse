@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Tenant;
 
 use App\Data\Tenant\StaffFilters;
+use App\Enums\InstitutionType;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -13,22 +14,40 @@ use InvalidArgumentException;
 
 class StaffService
 {
-    /**
-     * Current tenant's institution level.
-     *
-     * Falls back to secondary if the tenant hasn't declared one yet.
-     */
     private function institutionLevel(): string
     {
         $tenant = function_exists('tenant') ? tenant() : null;
 
-        return $tenant?->institution_type ?? User::INSTITUTION_SECONDARY;
+        $raw = $tenant?->institution_type ?? null;
+        $level = $this->normalizeInstitutionType($raw);
+
+        return $level ?? User::INSTITUTION_SECONDARY;
+    }
+
+    /**
+     * Accepts an InstitutionType enum, a raw string, or null and
+     * returns the canonical string form (or null when unresolvable).
+     */
+    private function normalizeInstitutionType(mixed $value): ?string
+    {
+        if ($value instanceof InstitutionType) {
+            return $value->value;
+        }
+
+        return is_string($value) && $value !== '' ? $value : null;
     }
 
     public function paginate(StaffFilters $filters): LengthAwarePaginator
     {
         return User::query()
-            ->with('roles')
+            ->with([
+                'roles',
+                // ── GEO: eager-load geography labels for the staff table
+                'county:id,name',
+                'constituency:id,name',
+                'ward:id,name',
+                'location:id,name',
+            ])
             ->whereHas('roles', fn($q) => $q->whereIn('name', User::STAFF_ROLES))
             ->when(
                 $filters->search !== '',
@@ -41,6 +60,23 @@ class StaffService
             ->when(
                 $filters->role !== '',
                 fn($q) => $q->withRole($filters->role)
+            )
+            // ── GEO: geography filters (already on `users`)
+            ->when(
+                $filters->countyId !== null,
+                fn($q) => $q->where('county_id', $filters->countyId)
+            )
+            ->when(
+                $filters->constituencyId !== null,
+                fn($q) => $q->where('constituency_id', $filters->constituencyId)
+            )
+            ->when(
+                $filters->wardId !== null,
+                fn($q) => $q->where('ward_id', $filters->wardId)
+            )
+            ->when(
+                $filters->locationId !== null,
+                fn($q) => $q->where('location_id', $filters->locationId)
             )
             ->when(
                 $filters->trashed === 'only',
@@ -81,7 +117,14 @@ class StaffService
             $user = User::query()->create($data);
             $user->assignRole($role);
 
-            return $user->load('roles');
+            return $user->load([
+                'roles',
+                // ── GEO: include geography so the caller can display it
+                'county:id,name',
+                'constituency:id,name',
+                'ward:id,name',
+                'location:id,name',
+            ]);
         });
 
         return [
@@ -116,7 +159,14 @@ class StaffService
                 $user->syncRoles($preserved);
             }
 
-            return $user->load('roles');
+            return $user->load([
+                'roles',
+                // ── GEO: include geography so the caller can display it
+                'county:id,name',
+                'constituency:id,name',
+                'ward:id,name',
+                'location:id,name',
+            ]);
         });
     }
 
@@ -133,7 +183,13 @@ class StaffService
     {
         $user->restore();
 
-        return $user->load('roles');
+        return $user->load([
+            'roles',
+            'county:id,name',
+            'constituency:id,name',
+            'ward:id,name',
+            'location:id,name',
+        ]);
     }
 
     public function forceDelete(User $user): void

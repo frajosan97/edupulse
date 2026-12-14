@@ -1,5 +1,6 @@
 import {
     BookOpen,
+    Building2,
     CalendarDays,
     CheckCircle2,
     CircleDot,
@@ -10,6 +11,7 @@ import {
     Layers,
     Mail,
     MapPin,
+    Navigation,
     Phone,
     School,
     ShieldCheck,
@@ -22,7 +24,7 @@ import { DetailRow } from "@/components/ui/detail-row";
 
 import { cn, formatDate, initialsOf } from "@/lib/utils";
 
-import type { Student } from "@/types/student";
+import type { Student, StudentGeo } from "@/types/student";
 import useAppData from "@/hooks/use-app-data";
 
 interface ProfileTabProps {
@@ -45,6 +47,27 @@ function GenderLabel({ gender }: { gender?: string | null }) {
     return labels[gender.toLowerCase()] ?? gender;
 }
 
+/**
+ * Resolve the geo data, preferring the grouped `geo` object and falling
+ * back to the flat fields returned by StudentResource.
+ */
+function resolveGeo(student: Student): StudentGeo {
+    if (student.geo) {
+        return student.geo;
+    }
+
+    return {
+        county_id: student.county_id ?? null,
+        county_name: student.county_name ?? null,
+        constituency_id: student.constituency_id ?? null,
+        constituency_name: student.constituency_name ?? null,
+        ward_id: student.ward_id ?? null,
+        ward_name: student.ward_name ?? null,
+        location_id: student.location_id ?? null,
+        location_name: student.location_name ?? null,
+    };
+}
+
 export function ProfileTab({ student }: ProfileTabProps) {
     const { institutionType } = useAppData();
 
@@ -62,6 +85,12 @@ export function ProfileTab({ student }: ProfileTabProps) {
 
     const isTertiaryLevel =
         institutionType === "college" || institutionType === "university";
+
+    const geo = resolveGeo(student);
+
+    const hasGeo = Boolean(
+        geo.county_id || geo.constituency_id || geo.ward_id || geo.location_id,
+    );
 
     return (
         <div className="grid gap-5 md:grid-cols-2">
@@ -200,6 +229,27 @@ export function ProfileTab({ student }: ProfileTabProps) {
 
                         <DetailRow icon={CheckCircle2} label="Enrolment Status">
                             {programmeEnrolment.status || <EmptyValue />}
+                        </DetailRow>
+                    </ProfileSection>
+                )}
+
+                {/* Geo location */}
+                {hasGeo && (
+                    <ProfileSection title="Location">
+                        <DetailRow icon={MapPin} label="County">
+                            {geo.county_name || <EmptyValue />}
+                        </DetailRow>
+
+                        <DetailRow icon={Building2} label="Constituency">
+                            {geo.constituency_name || <EmptyValue />}
+                        </DetailRow>
+
+                        <DetailRow icon={Navigation} label="Ward">
+                            {geo.ward_name || <EmptyValue />}
+                        </DetailRow>
+
+                        <DetailRow icon={MapPin} label="Location">
+                            {geo.location_name || <EmptyValue />}
                         </DetailRow>
                     </ProfileSection>
                 )}

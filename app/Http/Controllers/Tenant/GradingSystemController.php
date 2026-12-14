@@ -1,50 +1,57 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Tenant;
 
-use App\Concerns\SerializesPaginator;
+use App\Data\Tenant\GradingClassificationFilters;
+use App\Data\Tenant\GradingScaleFilters;
+use App\Data\Tenant\GradingSystemFilters;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Tenant\IndexGradingSystemRequest;
 use App\Http\Requests\Tenant\StoreGradingSystemRequest;
 use App\Http\Requests\Tenant\UpdateGradingSystemRequest;
-use App\Http\Resources\Tenant\GradeScaleResource;
+use App\Http\Resources\Tenant\GradingClassificationResource;
+use App\Http\Resources\Tenant\GradingScaleResource;
 use App\Http\Resources\Tenant\GradingSystemResource;
+use App\Models\GradingClassification;
+use App\Models\GradingScale;
 use App\Models\GradingSystem;
+use App\Models\SchoolProfile;
+use App\Support\GradingDefaults;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
 
 class GradingSystemController extends Controller
 {
-    use SerializesPaginator;
+    /*
+    |--------------------------------------------------------------------------
+    | Index
+    |--------------------------------------------------------------------------
+    */
 
-    public function index(IndexGradingSystemRequest $request): Response
+    public function index(Request $request): Response
     {
-        $filters = $request->filters();
+        $filters = GradingSystemFilters::fromRequest($request, GradingSystem::SORTS);
 
-        $paginator = GradingSystem::query()
-            ->withCount(['gradeScales', 'subjects'])
-            ->when($filters['search'] !== '', function ($q) use ($filters) {
-                $search = $filters['search'];
-                $q->where(function ($q) use ($search) {
-                    $q->where('name', 'like', "%{$search}%")
-                        ->orWhere('code', 'like', "%{$search}%");
-                });
-            })
-            ->when($filters['type'] !== '', fn($q) => $q->where('type', $filters['type']))
-            ->when($filters['status'] !== '', fn($q) => $q->where('is_active', (bool) $filters['status']))
-            ->when($filters['trashed'] === 'only', fn($q) => $q->onlyTrashed())
-            ->when($filters['trashed'] === 'with', fn($q) => $q->withTrashed())
-            ->orderBy($filters['sort'], $filters['direction'])
-            ->paginate($filters['per_page'])
+        $query = GradingSystem::query()
+            ->withCount(['scales', 'classifications'])
+            ->filtered($filters->toArray())
+            ->when($filters->trashed === 'only', fn($q) => $q->onlyTrashed())
+            ->when($filters->trashed === 'with', fn($q) => $q->withTrashed());
+
+        $gradingSystems = $query
+            ->paginate($filters->perPage)
             ->withQueryString();
 
-        return Inertia::render('tenant/grading-systems/index', [
-            'gradingSystems' => $this->paginateToArray($paginator, GradingSystemResource::class),
-            'filters' => $filters,
+        return Inertia::render('common/grading-systems/index', [
+            'gradingSystems' => $gradingSystems->through(
+                fn($system) => (new GradingSystemResource($system))->resolve()
+            ),
+            'filters' => $filters->toArray(),
             'can' => [
                 'create' => $request->user()->can('create', GradingSystem::class),
                 'update' => $request->user()->can('update', new GradingSystem()),
@@ -55,83 +62,163 @@ class GradingSystemController extends Controller
         ]);
     }
 
-    public function show(GradingSystem $gradingSystem): Response
+    /*
+    |--------------------------------------------------------------------------
+    | Show — system + paginated scales & classifications (tabbed UI)
+    |--------------------------------------------------------------------------
+    */
+
+    public function show(Request $request, GradingSystem $gradingSystem): Response
     {
         $this->authorize('view', $gradingSystem);
 
-        $gradingSystem->load([
-            'gradeScales' => fn($q) => $q->orderBy('display_order'),
-        ])->loadCount('subjects');
+        $gradingSystem->loadCount(['scales', 'classifications']);
 
-        return Inertia::render('tenant/grading-systems/show', [
-            'gradingSystem' => new GradingSystemResource($gradingSystem),
-            'gradeScales' => GradeScaleResource::collection($gradingSystem->gradeScales),
+        $scaleFilters = GradingScaleFilters::fromRequest(
+            $request,
+            GradingScale::SORTS
+        );
+        $classificationFilters = GradingClassificationFilters::fromRequest(
+            $request,
+            GradingClassification::SORTS
+        );
+
+        $scales = $gradingSystem->scales()
+            ->with('gradingSystem:id,name,code,type')
+            ->filtered([
+                'search' => $scaleFilters->search,
+                'grading_system_id' => $gradingSystem->id,
+                'sort' => $scaleFilters->sort,
+                'dir' => $scaleFilters->dir,
+            ])
+            ->when($scaleFilters->trashed === 'only', fn($q) => $q->onlyTrashed())
+            ->when($scaleFilters->trashed === 'with', fn($q) => $q->withTrashed())
+            ->paginate($scaleFilters->perPage)
+            ->withQueryString()
+            ->through(fn($s) => (new GradingScaleResource($s))->resolve());
+
+        $classifications = $gradingSystem->classifications()
+            ->with('gradingSystem:id,name,code,type')
+            ->filtered([
+                'search' => $classificationFilters->search,
+                'grading_system_id' => $gradingSystem->id,
+                'sort' => $classificationFilters->sort,
+                'dir' => $classificationFilters->dir,
+            ])
+            ->when($classificationFilters->trashed === 'only', fn($q) => $q->onlyTrashed())
+            ->when($classificationFilters->trashed === 'with', fn($q) => $q->withTrashed())
+            ->paginate($classificationFilters->perPage)
+            ->withQueryString()
+            ->through(fn($c) => (new GradingClassificationResource($c))->resolve());
+
+        return Inertia::render('common/grading-systems/show', [
+            'gradingSystem' => (new GradingSystemResource($gradingSystem))->resolve(),
+            'scales' => $scales,
+            'classifications' => $classifications,
+            'filters' => [
+                'scales' => $scaleFilters->toArray(),
+                'classifications' => $classificationFilters->toArray(),
+            ],
             'can' => [
-                'update' => request()->user()->can('update', $gradingSystem),
-                'createScale' => request()->user()->can('create', \App\Models\GradeScale::class),
-                'updateScale' => request()->user()->can('update', new \App\Models\GradeScale()),
-                'deleteScale' => request()->user()->can('delete', new \App\Models\GradeScale()),
+                'update' => $request->user()->can('update', $gradingSystem),
+                'delete' => $request->user()->can('delete', $gradingSystem),
+                'createScale' => $request->user()->can('create', GradingScale::class),
+                'updateScale' => $request->user()->can('update', new GradingScale()),
+                'deleteScale' => $request->user()->can('delete', new GradingScale()),
+                'createClassification' => $request->user()->can('create', GradingClassification::class),
+                'updateClassification' => $request->user()->can('update', new GradingClassification()),
+                'deleteClassification' => $request->user()->can('delete', new GradingClassification()),
             ],
         ]);
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Store — auto-seeds default scales & classifications for the type
+    |--------------------------------------------------------------------------
+    */
+
     public function store(StoreGradingSystemRequest $request): RedirectResponse
     {
-        try {
-            DB::transaction(function () use ($request) {
-                $system = GradingSystem::create([
-                    ...$request->validated(),
-                    'created_by' => $request->user()->id,
-                ]);
+        $data = $request->validated();
 
-                if ($request->boolean('is_default')) {
-                    GradingSystem::query()
-                        ->whereKeyNot($system->id)
-                        ->where('is_default', true)
-                        ->update(['is_default' => false]);
+        // Optional opt-out — see StoreGradingSystemRequest.
+        $withDefaults = (bool) ($data['with_defaults'] ?? true);
+        unset($data['with_defaults']);
+
+        try {
+            DB::transaction(function () use ($data, $withDefaults): void {
+                $system = GradingSystem::query()->create($data);
+
+                if (!empty($data['is_default'])) {
+                    $system->makeDefault();
+                }
+
+                if ($withDefaults) {
+                    $this->seedDefaults($system);
                 }
             });
 
-            return redirect()->route('grading-systems.index')
-                ->with('success', 'Grading system created successfully. Add grade scales from its detail page.');
-        } catch (Throwable $e) {
-            Log::error('Grading system creation failed', [
-                'payload' => $request->validated(),
-                'error' => $e->getMessage(),
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => $withDefaults
+                    ? __('Grading system created with default scales and classifications.')
+                    : __('Grading system created successfully.'),
             ]);
-            return back()->withInput()
-                ->with('error', 'Failed to create grading system: ' . $e->getMessage());
+
+            return redirect()->route('grading-systems.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to create grading system: ' . $exception->getMessage()),
+            ]);
+
+            return back()->withInput();
         }
     }
 
-    public function update(UpdateGradingSystemRequest $request, GradingSystem $gradingSystem): RedirectResponse
-    {
+    /*
+    |--------------------------------------------------------------------------
+    | Update
+    |--------------------------------------------------------------------------
+    */
+
+    public function update(
+        UpdateGradingSystemRequest $request,
+        GradingSystem $gradingSystem,
+    ): RedirectResponse {
         $this->authorize('update', $gradingSystem);
 
+        $data = $request->validated();
+
         try {
-            DB::transaction(function () use ($request, $gradingSystem) {
-                $gradingSystem->update($request->validated());
+            $gradingSystem->update($data);
 
-                if ($request->boolean('is_default')) {
-                    GradingSystem::query()
-                        ->whereKeyNot($gradingSystem->id)
-                        ->where('is_default', true)
-                        ->update(['is_default' => false]);
-                }
-            });
+            if (!empty($data['is_default'])) {
+                $gradingSystem->makeDefault();
+            }
 
-            return redirect()->route('grading-systems.index')
-                ->with('success', 'Grading system updated successfully.');
-        } catch (Throwable $e) {
-            Log::error('Grading system update failed', [
-                'grading_system_id' => $gradingSystem->id,
-                'payload' => $request->validated(),
-                'error' => $e->getMessage(),
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Grading system updated successfully.'),
             ]);
-            return back()->withInput()
-                ->with('error', 'Failed to update grading system: ' . $e->getMessage());
+
+            return redirect()->route('grading-systems.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to update grading system.'),
+            ]);
+
+            return back()->withInput();
         }
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Destroy / Restore / ForceDestroy
+    |--------------------------------------------------------------------------
+    */
 
     public function destroy(GradingSystem $gradingSystem): RedirectResponse
     {
@@ -139,50 +226,154 @@ class GradingSystemController extends Controller
 
         try {
             $gradingSystem->delete();
-            return redirect()->route('grading-systems.index')
-                ->with('success', 'Grading system removed successfully.');
-        } catch (Throwable $e) {
-            Log::error('Grading system deletion failed', [
-                'grading_system_id' => $gradingSystem->id,
-                'error' => $e->getMessage(),
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Grading system deleted successfully.'),
             ]);
-            return back()->with('error', 'Failed to delete grading system.');
+
+            return redirect()->route('grading-systems.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to delete grading system.'),
+            ]);
+
+            return back();
         }
     }
 
     public function restore(int $id): RedirectResponse
     {
-        $system = GradingSystem::withTrashed()->findOrFail($id);
-        $this->authorize('restore', $system);
+        $gradingSystem = GradingSystem::withTrashed()->findOrFail($id);
+
+        $this->authorize('restore', $gradingSystem);
 
         try {
-            $system->restore();
-            return redirect()->route('grading-systems.index')
-                ->with('success', 'Grading system restored successfully.');
-        } catch (Throwable $e) {
-            Log::error('Grading system restore failed', [
-                'grading_system_id' => $id,
-                'error' => $e->getMessage(),
+            $gradingSystem->restore();
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Grading system restored successfully.'),
             ]);
-            return back()->with('error', 'Failed to restore grading system.');
+
+            return redirect()->route('grading-systems.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to restore grading system.'),
+            ]);
+
+            return back();
         }
     }
 
     public function forceDestroy(int $id): RedirectResponse
     {
-        $system = GradingSystem::withTrashed()->findOrFail($id);
-        $this->authorize('forceDelete', $system);
+        $gradingSystem = GradingSystem::withTrashed()->findOrFail($id);
+
+        $this->authorize('forceDelete', $gradingSystem);
 
         try {
-            DB::transaction(fn() => $system->forceDelete());
-            return redirect()->route('grading-systems.index')
-                ->with('success', 'Grading system permanently deleted.');
-        } catch (Throwable $e) {
-            Log::error('Grading system force-delete failed', [
-                'grading_system_id' => $id,
-                'error' => $e->getMessage(),
+            DB::transaction(fn() => $gradingSystem->forceDelete());
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Grading system permanently deleted.'),
             ]);
-            return back()->with('error', 'Failed to permanently delete grading system.');
+
+            return redirect()->route('grading-systems.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to permanently delete grading system.'),
+            ]);
+
+            return back();
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Reseed defaults (optional, idempotent)
+    |--------------------------------------------------------------------------
+    */
+
+    public function reseedDefaults(GradingSystem $gradingSystem): RedirectResponse
+    {
+        $this->authorize('update', $gradingSystem);
+
+        $created = 0;
+
+        try {
+            $institution = SchoolProfile::institutionType();
+
+            DB::transaction(function () use ($gradingSystem, $institution, &$created): void {
+                foreach (GradingDefaults::scales($gradingSystem->type) as $scale) {
+                    $exists = $gradingSystem->scales()
+                        ->where('grade', $scale['grade'])
+                        ->exists();
+
+                    if (!$exists) {
+                        $gradingSystem->scales()->create($scale);
+                        $created++;
+                    }
+                }
+
+                foreach (GradingDefaults::classifications($gradingSystem->type, $institution) as $classification) {
+                    $exists = $gradingSystem->classifications()
+                        ->where('name', $classification['name'])
+                        ->exists();
+
+                    if (!$exists) {
+                        $gradingSystem->classifications()->create($classification);
+                        $created++;
+                    }
+                }
+            });
+
+            Inertia::flash('toast', [
+                'type' => $created > 0 ? 'success' : 'info',
+                'message' => $created > 0
+                    ? __("Added {$created} missing default record(s).")
+                    : __('All defaults are already present.'),
+            ]);
+
+            return back();
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to reseed defaults: ' . $exception->getMessage()),
+            ]);
+
+            return back();
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Helpers
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Seed the canonical scales and classifications for the system's type.
+     * Called inside the store transaction so partial seeding rolls back.
+     */
+    private function seedDefaults(GradingSystem $system): void
+    {
+        $institution = SchoolProfile::institutionType();
+
+        $scales = GradingDefaults::scales($system->type);
+
+        if (!empty($scales)) {
+            $system->scales()->createMany($scales);
+        }
+
+        $classifications = GradingDefaults::classifications($system->type, $institution);
+
+        if (!empty($classifications)) {
+            $system->classifications()->createMany($classifications);
         }
     }
 }

@@ -13,7 +13,7 @@ class StaffFilters
         'name',
         'email',
         'status',
-        'created_at'
+        'created_at',
     ];
 
     public const SORT_DIRECTIONS = ['asc', 'desc'];
@@ -34,6 +34,12 @@ class StaffFilters
         public readonly int $perPage = self::DEFAULT_PAGE_SIZE,
         public readonly string $sort = self::DEFAULT_SORT,
         public readonly string $dir = self::DEFAULT_SORT_DIRECTION,
+
+        // ── GEO: optional geography filters
+        public readonly ?int $countyId = null,
+        public readonly ?int $constituencyId = null,
+        public readonly ?int $wardId = null,
+        public readonly ?int $locationId = null,
     ) {
     }
 
@@ -89,6 +95,12 @@ class StaffFilters
             perPage: $perPage,
             sort: $sort,
             dir: $dir,
+
+            // ── GEO: read as int when present, null otherwise
+            countyId: self::nullableInt($request->query('county_id')),
+            constituencyId: self::nullableInt($request->query('constituency_id')),
+            wardId: self::nullableInt($request->query('ward_id')),
+            locationId: self::nullableInt($request->query('location_id')),
         );
     }
 
@@ -105,6 +117,37 @@ class StaffFilters
             'per_page' => $this->perPage,
             'sort' => $this->sort,
             'dir' => $this->dir,
+
+            // ── GEO: only emit non-null so query strings stay clean
+            'county_id' => $this->countyId,
+            'constituency_id' => $this->constituencyId,
+            'ward_id' => $this->wardId,
+            'location_id' => $this->locationId,
         ];
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function geographyFilters(): array
+    {
+        return array_filter(
+            [
+                'county_id' => $this->countyId,
+                'constituency_id' => $this->constituencyId,
+                'ward_id' => $this->wardId,
+                'location_id' => $this->locationId,
+            ],
+            static fn(?int $value): bool => $value !== null,
+        );
+    }
+
+    private static function nullableInt(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return (int) $value;
     }
 }

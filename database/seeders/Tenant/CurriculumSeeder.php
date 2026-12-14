@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Database\Seeders\Tenant;
 
 use App\Models\Curriculum;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Schema;
 
 class CurriculumSeeder extends Seeder
 {
@@ -15,6 +15,11 @@ class CurriculumSeeder extends Seeder
      */
     public function run(): void
     {
+        if (!Schema::hasTable('curricula')) {
+            $this->command?->warn('Skipping CurriculumSeeder: table `curricula` does not exist.');
+            return;
+        }
+
         $curricula = [
             [
                 'name' => '8-4-4 Curriculum',
@@ -31,7 +36,10 @@ class CurriculumSeeder extends Seeder
         ];
 
         foreach ($curricula as $curriculum) {
-            Curriculum::create($curriculum);
+            Curriculum::firstOrCreate(
+                ['code' => $curriculum['code']],
+                $curriculum,
+            );
         }
     }
 }

@@ -1,14 +1,13 @@
-// resources/js/types/pathway.ts
 export interface Pathway {
     id: number;
+    curriculum_id: number;
     name: string;
     code: string;
     description: string | null;
-    curriculum_id: number | null;
-    curriculum?: { id: number; name: string; code: string } | null;
     is_active: boolean;
+    display_name: string;
+    curriculum?: { id: number; name: string; code: string };
     subjects_count?: number;
-    students_count?: number;
     created_at: string;
-    deleted_at: string | null;
+    updated_at: string;
 }

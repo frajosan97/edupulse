@@ -1,31 +1,33 @@
-// resources/js/types/subject.ts
 export interface Subject {
     id: number;
     name: string;
     code: string;
     short_name: string | null;
     description: string | null;
-    curriculum_id: number | null;
+    curriculum_id: number;
     pathway_id: number | null;
-    department_id: number | null;
     grading_system_id: number | null;
-    curriculum?: { id: number; name: string; code: string } | null;
-    pathway?: { id: number; name: string; code: string } | null;
-    department?: { id: number; name: string; code: string } | null;
-    type: "core" | "elective" | "optional" | "extracurricular";
-    type_label: string;
-    curriculum_type: "cbe" | "844" | "both";
-    curriculum_type_label: string;
+    type: "core" | "elective";
     has_theory: boolean;
     has_practical: boolean;
-    theory_hours: number;
-    practical_hours: number;
-    passing_score: string | number;
-    max_score: string | number;
-    theory_weightage: string | number;
-    practical_weightage: string | number;
+    theory_hours: number | null;
+    practical_hours: number | null;
+    total_hours: number;
+    passing_score: number | null;
+    max_score: number | null;
+    theory_weightage: number | null;
+    practical_weightage: number | null;
     is_active: boolean;
-    teachers_count?: number;
-    created_at: string;
+    display_name: string;
+    curriculum?: { id: number; name: string; code: string };
+    pathway?: { id: number; name: string; code: string } | null;
+    grading_system?: {
+        id: number;
+        name: string;
+        code: string;
+        type: "844" | "cbc" | "gpa";
+    } | null;
     deleted_at: string | null;
+    created_at: string;
+    updated_at: string;
 }

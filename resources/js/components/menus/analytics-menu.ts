@@ -4,10 +4,7 @@ import {
     FilePenLine,
     GraduationCap,
     FileBadge2,
-    BookOpenCheck,
-    Percent,
     FileSpreadsheet,
-    ScrollText,
     Award,
 } from "lucide-react";
 
@@ -39,7 +36,7 @@ export const analyticsMenu: SidebarMenuGroup[] = [
         institutionTypes: ["primary", "secondary"],
         items: [
             {
-                title: "Examinations",
+                title: "Exams / Assessments",
                 href: "/assessments",
                 icon: ClipboardList,
                 permission: "assessments.view",
@@ -66,23 +63,6 @@ export const analyticsMenu: SidebarMenuGroup[] = [
     },
 
     // ----------------------------------------------
-    // Secondary only (national exams)
-    // ----------------------------------------------
-    {
-        label: "Examination Management",
-        module: "analytics",
-        institutionTypes: ["secondary"],
-        items: [
-            {
-                title: "National Exam Registration",
-                href: "/national-exams",
-                icon: FileBadge2,
-                permission: "national-exams.view",
-            },
-        ],
-    },
-
-    // ----------------------------------------------
     // College & University
     // ----------------------------------------------
     {
@@ -103,31 +83,13 @@ export const analyticsMenu: SidebarMenuGroup[] = [
                 permission: "marks-entry.view",
             },
             {
-                title: "CATs & Coursework",
-                href: "/coursework",
-                icon: BookOpenCheck,
-                permission: "coursework.view",
-            },
-            {
-                title: "GPA / CGPA Computation",
-                href: "/gpa",
-                icon: Percent,
-                permission: "gpa.view",
-            },
-            {
                 title: "Assessment Results",
                 href: "/results",
                 icon: GraduationCap,
                 permission: "results.view",
             },
             {
-                title: "Transcripts",
-                href: "/transcripts",
-                icon: ScrollText,
-                permission: "transcripts.view",
-            },
-            {
-                title: "Certificates",
+                title: "Transcripts & Certificates",
                 href: "/certificates",
                 icon: Award,
                 permission: "certificates.view",

@@ -30,6 +30,12 @@ final readonly class StudentData
         public ?string $residential_address,
         public string $student_status,
 
+        // ── GEO: optional geography (County → Constituency → Ward → Location)
+        public ?int $county_id,
+        public ?int $constituency_id,
+        public ?int $ward_id,
+        public ?int $location_id,
+
         // school branch (primary/secondary)
         public ?int $class_id,
         public ?int $class_stream_id,
@@ -62,6 +68,12 @@ final readonly class StudentData
             citizenship: self::nullableString($request->input('citizenship')),
             residential_address: self::nullableString($request->input('residential_address')),
             student_status: (string) $request->input('student_status', 'active'),
+
+            // ── GEO
+            county_id: self::nullableInt($request->input('county_id')),
+            constituency_id: self::nullableInt($request->input('constituency_id')),
+            ward_id: self::nullableInt($request->input('ward_id')),
+            location_id: self::nullableInt($request->input('location_id')),
 
             class_id: self::nullableInt($request->input('class_id')),
             class_stream_id: self::nullableInt($request->input('class_stream_id')),

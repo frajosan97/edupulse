@@ -18,10 +18,14 @@ return new class extends Migration {
             $table->string('name', 150);
             $table->string('code', 50)->unique();
 
-            $table->string('type', 20)->default('844');
-            // 844, cbc, gpa
+            $table->enum('type', [
+                '844',
+                'cbc',
+                'gpa'
+            ])->default('844');
 
             $table->text('description')->nullable();
+
             $table->boolean('is_default')->default(false);
             $table->boolean('is_active')->default(true);
 
@@ -30,8 +34,9 @@ return new class extends Migration {
 
             $table->index(['is_active', 'is_default']);
             $table->index('type');
-        });
 
+            $table->index(['type', 'is_default']);
+        });
 
         /*
         |--------------------------------------------------------------------------
@@ -53,18 +58,23 @@ return new class extends Migration {
             $table->decimal('maximum_score', 5, 2);
             $table->decimal('points', 5, 2)->nullable();
 
-            $table->string('description')->nullable();
-            $table->string('remark')->nullable();
-            $table->string('swahili_remark')->nullable();
+            $table->text('description')->nullable();
+            $table->text('remark')->nullable();
+            $table->text('swahili_remark')->nullable();
 
             $table->unsignedInteger('display_order')->default(0);
 
             $table->timestamps();
+            $table->softDeletes();
 
             $table->unique(['grading_system_id', 'grade']);
             $table->index(['grading_system_id', 'display_order']);
-        });
 
+            $table->index(
+                ['grading_system_id', 'minimum_score', 'maximum_score'],
+                'grading_scales_score_lookup_index'
+            );
+        });
 
         /*
         |--------------------------------------------------------------------------
@@ -86,6 +96,7 @@ return new class extends Migration {
             $table->unsignedInteger('display_order')->default(0);
 
             $table->timestamps();
+            $table->softDeletes();
 
             $table->index(['grading_system_id', 'display_order']);
         });

@@ -414,6 +414,19 @@ return new class extends Migration {
         | Fee Invoices
         |--------------------------------------------------------------------------
         | Student invoices generated from fee structures.
+        |
+        | Status is derived from totals + due_date + amount_paid:
+        |   draft          -> not yet issued
+        |   issued         -> issued, amount_paid = 0, not overdue
+        |   partially_paid -> 0 < amount_paid < total, not overdue
+        |   paid           -> amount_paid >= total
+        |   overdue        -> balance > 0 AND due_date < today (derived, not stored)
+        |   cancelled      -> manually cancelled
+        |
+        | amount_paid and balance are maintained by the application
+        | (or by DB triggers) whenever payments/allocations/adjustments
+        | change, for query performance. They are denormalized caches —
+        | the source of truth is payment_allocations + adjustments.
         */
 
         Schema::create('fee_invoices', function (Blueprint $table) {
@@ -455,7 +468,12 @@ return new class extends Migration {
             $table->decimal('tax', 14, 2)->default(0);
             $table->decimal('total', 14, 2)->default(0);
 
-            // draft, issued, partially_paid, paid, overdue, cancelled
+            // Denormalized caches. Source of truth = allocations + adjustments.
+            $table->decimal('amount_paid', 14, 2)->default(0);
+            $table->decimal('balance', 14, 2)->default(0);
+
+            // draft, issued, partially_paid, paid, cancelled
+            // (overdue is derived, not stored)
             $table->string('status', 30)->default('draft');
 
             $table->text('notes')->nullable();
@@ -472,6 +490,7 @@ return new class extends Migration {
             $table->index(['student_id', 'status']);
             $table->index(['academic_year_id', 'academic_period_id']);
             $table->index(['invoice_date', 'due_date']);
+            $table->index(['status', 'due_date']);     // for overdue queries
         });
 
 
@@ -619,7 +638,8 @@ return new class extends Migration {
         | One payment can settle multiple invoices.
         | One invoice can receive multiple payments.
         |
-        | Any unallocated payment amount remains as student credit.
+        | Any unallocated payment amount is moved into student_credits
+        | (see below) so it can be applied to future invoices or refunded.
         */
 
         Schema::create('payment_allocations', function (Blueprint $table) {
@@ -650,6 +670,191 @@ return new class extends Migration {
             );
 
             $table->index('fee_invoice_id');
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Student Credits
+        |--------------------------------------------------------------------------
+        | Overpayments / unallocated payment amounts held on behalf of a
+        | student. A credit can be:
+        |   - applied to a future invoice (via student_credit_applications)
+        |   - refunded (via refunds)
+        |
+        | source_type / source_id identify where the credit came from,
+        | e.g. an overpayment on a payment, or an invoice adjustment
+        | of type 'credit'.
+        |
+        | status:
+        |   available, partially_used, used, refunded, cancelled
+        */
+
+        Schema::create('student_credits', function (Blueprint $table) {
+            $table->id();
+
+            $table->foreignId('student_id')
+                ->constrained('students')
+                ->restrictOnDelete();
+
+            $table->foreignId('payment_id')
+                ->nullable()
+                ->constrained('payments')
+                ->nullOnDelete();
+
+            $table->string('credit_number', 100)->unique();
+
+            $table->decimal('amount', 14, 2);        // original credit amount
+            $table->decimal('amount_used', 14, 2)->default(0);
+            $table->decimal('amount_refunded', 14, 2)->default(0);
+            $table->decimal('balance', 14, 2)->default(0);
+
+            $table->string('currency', 3)->default('KES');
+
+            $table->string('source_type', 100)->nullable();
+            $table->unsignedBigInteger('source_id')->nullable();
+
+            // available, partially_used, used, refunded, cancelled
+            $table->string('status', 30)->default('available');
+
+            $table->text('notes')->nullable();
+
+            $table->foreignId('created_by')
+                ->nullable()
+                ->constrained('users')
+                ->nullOnDelete();
+
+            $table->timestamps();
+
+            $table->index(['student_id', 'status']);
+            $table->index(['source_type', 'source_id']);
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Student Credit Applications
+        |--------------------------------------------------------------------------
+        | Records how a student credit is applied to an invoice.
+        | One credit can be applied to multiple invoices over time.
+        */
+
+        Schema::create('student_credit_applications', function (Blueprint $table) {
+            $table->id();
+
+            $table->foreignId('student_credit_id')
+                ->constrained('student_credits')
+                ->cascadeOnDelete();
+
+            $table->foreignId('fee_invoice_id')
+                ->constrained('fee_invoices')
+                ->restrictOnDelete();
+
+            $table->decimal('amount', 14, 2);
+
+            $table->timestamp('applied_at')->nullable();
+
+            $table->foreignId('applied_by')
+                ->nullable()
+                ->constrained('users')
+                ->nullOnDelete();
+
+            $table->timestamps();
+
+            $table->unique(
+                ['student_credit_id', 'fee_invoice_id'],
+                'credit_invoice_application_unique'
+            );
+
+            $table->index('fee_invoice_id');
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Refunds
+        |--------------------------------------------------------------------------
+        | Structured refund workflow. A refund can originate from:
+        |   - an overpayment held in student_credits
+        |   - a reversed payment
+        |
+        | status:
+        |   pending, approved, rejected, processed, cancelled
+        |
+        | A refund reduces the source credit's balance (amount_refunded)
+        | and, when processed, posts a journal entry moving money out of
+        | the financial account.
+        */
+
+        Schema::create('refunds', function (Blueprint $table) {
+            $table->id();
+
+            $table->foreignId('student_id')
+                ->constrained('students')
+                ->restrictOnDelete();
+
+            // Optional links to the source of the refund
+            $table->foreignId('student_credit_id')
+                ->nullable()
+                ->constrained('student_credits')
+                ->restrictOnDelete();
+
+            $table->foreignId('payment_id')
+                ->nullable()
+                ->constrained('payments')
+                ->restrictOnDelete();
+
+            $table->foreignId('financial_account_id')
+                ->nullable()
+                ->constrained('financial_accounts')
+                ->restrictOnDelete();
+
+            $table->foreignId('journal_entry_id')
+                ->nullable()
+                ->constrained('journal_entries')
+                ->restrictOnDelete();
+
+            $table->string('refund_number', 100)->unique();
+
+            $table->string('refund_method', 30);
+            // cash, bank_transfer, cheque, mpesa, card, other
+
+            $table->string('reference_number', 150)->nullable();
+
+            $table->decimal('amount', 14, 2);
+
+            $table->string('currency', 3)->default('KES');
+
+            $table->string('reason', 255)->nullable();
+
+            // pending, approved, rejected, processed, cancelled
+            $table->string('status', 20)->default('pending');
+
+            $table->foreignId('requested_by')
+                ->nullable()
+                ->constrained('users')
+                ->nullOnDelete();
+
+            $table->foreignId('approved_by')
+                ->nullable()
+                ->constrained('users')
+                ->nullOnDelete();
+
+            $table->timestamp('approved_at')->nullable();
+            $table->timestamp('processed_at')->nullable();
+
+            $table->foreignId('processed_by')
+                ->nullable()
+                ->constrained('users')
+                ->nullOnDelete();
+
+            $table->text('notes')->nullable();
+
+            $table->timestamps();
+
+            $table->index(['student_id', 'status']);
+            $table->index(['status', 'processed_at']);
+            $table->index(['student_credit_id']);
         });
 
 
@@ -712,7 +917,13 @@ return new class extends Migration {
         |--------------------------------------------------------------------------
         | Expenses
         |--------------------------------------------------------------------------
-        | Records institutional expenses and supplier payments.
+        | Records institutional expenses owed to vendors.
+        |
+        | amount_paid and balance are denormalized caches kept in sync
+        | from expense_payments (source of truth).
+        |
+        | status:
+        | draft, pending, approved, partially_paid, paid, cancelled
         */
 
         Schema::create('expenses', function (Blueprint $table) {
@@ -727,6 +938,8 @@ return new class extends Migration {
                 ->constrained('finance_vendors')
                 ->restrictOnDelete();
 
+            // Primary account used for the expense (convenience link).
+            // Individual payments may go through different accounts.
             $table->foreignId('financial_account_id')
                 ->nullable()
                 ->constrained('financial_accounts')
@@ -759,9 +972,12 @@ return new class extends Migration {
             $table->decimal('tax', 14, 2)->default(0);
             $table->decimal('total', 14, 2);
 
+            $table->decimal('amount_paid', 14, 2)->default(0);
+            $table->decimal('balance', 14, 2)->default(0);
+
             $table->string('currency', 3)->default('KES');
 
-            // draft, pending, approved, paid, cancelled
+            // draft, pending, approved, partially_paid, paid, cancelled
             $table->string('status', 30)->default('draft');
 
             $table->foreignId('created_by')
@@ -785,14 +1001,82 @@ return new class extends Migration {
             $table->index(['expense_category_id', 'expense_date']);
             $table->index(['vendor_id', 'status']);
             $table->index(['academic_year_id', 'academic_period_id']);
+            $table->index(['status', 'expense_date']);
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Expense Payments
+        |--------------------------------------------------------------------------
+        | Supports partial payments to vendors. One expense can have
+        | multiple payments; one payment belongs to exactly one expense
+        | in this design (kept simple; can be refactored to a
+        | payment-allocation model later if needed).
+        |
+        | A journal entry is posted per payment:
+        |   Dr Accounts Payable / Expense
+        |   Cr Cash/Bank
+        */
+
+        Schema::create('expense_payments', function (Blueprint $table) {
+            $table->id();
+
+            $table->foreignId('expense_id')
+                ->constrained('expenses')
+                ->restrictOnDelete();
+
+            $table->foreignId('financial_account_id')
+                ->nullable()
+                ->constrained('financial_accounts')
+                ->restrictOnDelete();
+
+            $table->foreignId('journal_entry_id')
+                ->nullable()
+                ->constrained('journal_entries')
+                ->restrictOnDelete();
+
+            $table->string('payment_number', 100)->unique();
+
+            $table->string('payment_method', 30);
+            // cash, bank_transfer, cheque, mpesa, card, other
+
+            $table->string('reference_number', 150)->nullable();
+
+            $table->decimal('amount', 14, 2);
+
+            $table->string('currency', 3)->default('KES');
+
+            $table->timestamp('paid_at')->nullable();
+
+            // pending, completed, failed, reversed
+            $table->string('status', 20)->default('completed');
+
+            $table->foreignId('paid_by')
+                ->nullable()
+                ->constrained('users')
+                ->nullOnDelete();
+
+            $table->text('notes')->nullable();
+
+            $table->timestamps();
+
+            $table->index(['expense_id', 'paid_at']);
+            $table->index(['payment_method', 'status']);
+            $table->index('reference_number');
         });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('expense_payments');
         Schema::dropIfExists('expenses');
         Schema::dropIfExists('expense_categories');
         Schema::dropIfExists('finance_vendors');
+
+        Schema::dropIfExists('refunds');
+        Schema::dropIfExists('student_credit_applications');
+        Schema::dropIfExists('student_credits');
 
         Schema::dropIfExists('payment_allocations');
         Schema::dropIfExists('payments');

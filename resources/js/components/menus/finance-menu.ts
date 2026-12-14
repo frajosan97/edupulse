@@ -7,9 +7,6 @@ import {
     ReceiptText,
     CreditCard,
     Truck,
-    ChartNoAxesCombined,
-    FileBarChart,
-    Settings,
 } from "lucide-react";
 
 import type { SidebarMenuGroup } from "./types";
@@ -77,28 +74,6 @@ export const financeMenu: SidebarMenuGroup[] = [
                 href: "/finance/suppliers",
                 icon: Truck,
                 permission: "suppliers.view",
-            },
-
-            // Budget & Reports
-            {
-                title: "Budgets",
-                href: "/finance/budgets",
-                icon: ChartNoAxesCombined,
-                permission: "budgets.view",
-            },
-            {
-                title: "Financial Reports",
-                href: "/finance/reports",
-                icon: FileBarChart,
-                permission: "financial-reports.view",
-            },
-
-            // Settings
-            {
-                title: "Finance Settings",
-                href: "/finance/settings",
-                icon: Settings,
-                permission: "finance-settings.view",
             },
         ],
     },

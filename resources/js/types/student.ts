@@ -34,6 +34,25 @@ export type ProgrammeOption = Option<number>;
 export type CourseOption = Option<number>;
 export type SubjectOption = Option<number>;
 export type UnitOption = Option<number>;
+export type GeoOption = Option<number>;
+
+/* -------------------------------------------------------------------------- */
+/* Geo shapes (what StudentResource returns)                                  */
+/* -------------------------------------------------------------------------- */
+
+export interface StudentGeo {
+    county_id: number | null;
+    county_name: string | null;
+
+    constituency_id: number | null;
+    constituency_name: string | null;
+
+    ward_id: number | null;
+    ward_name: string | null;
+
+    location_id: number | null;
+    location_name: string | null;
+}
 
 /* -------------------------------------------------------------------------- */
 /* Enrolment sub-shapes (what StudentResource returns)                        */
@@ -114,6 +133,21 @@ export interface Student {
     is_school_level: boolean;
     is_tertiary_level: boolean;
 
+    // geo location (from users table)
+    county_id: number | null;
+    county_name: string | null;
+
+    constituency_id: number | null;
+    constituency_name: string | null;
+
+    ward_id: number | null;
+    ward_name: string | null;
+
+    location_id: number | null;
+    location_name: string | null;
+
+    geo: StudentGeo | null;
+
     created_at: string | null;
     updated_at: string | null;
     deleted_at: string | null;
@@ -154,4 +188,10 @@ export interface StudentFormOptions {
     programmes: ProgrammeOption[];
     courses: CourseOption[];
     units: UnitOption[];
+
+    // geo (optional — only present if the form exposes geo selects)
+    counties?: GeoOption[];
+    constituencies?: GeoOption[];
+    wards?: GeoOption[];
+    locations?: GeoOption[];
 }

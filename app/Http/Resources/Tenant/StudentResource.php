@@ -113,6 +113,34 @@ class StudentResource extends JsonResource
     }
 
     /**
+     * Get the geo location data from the related user.
+     */
+    protected function geoLocation(): ?array
+    {
+        $user = $this->resource->relationLoaded('user')
+            ? $this->resource->user
+            : null;
+
+        if (!$user) {
+            return null;
+        }
+
+        return [
+            'county_id' => $user->county_id,
+            'county_name' => $user->county?->name,
+
+            'constituency_id' => $user->constituency_id,
+            'constituency_name' => $user->constituency?->name,
+
+            'ward_id' => $user->ward_id,
+            'ward_name' => $user->ward?->name,
+
+            'location_id' => $user->location_id,
+            'location_name' => $user->location?->name,
+        ];
+    }
+
+    /**
      * Transform the resource into an array.
      */
     public function toArray(Request $request): array
@@ -185,6 +213,29 @@ class StudentResource extends JsonResource
 
             /*
             |--------------------------------------------------------------------------
+            | Geo location - users table
+            |--------------------------------------------------------------------------
+            */
+
+            'county_id' => $user?->county_id,
+            'county_name' => $user?->county?->name,
+
+            'constituency_id' => $user?->constituency_id,
+            'constituency_name' => $user?->constituency?->name,
+
+            'ward_id' => $user?->ward_id,
+            'ward_name' => $user?->ward?->name,
+
+            'location_id' => $user?->location_id,
+            'location_name' => $user?->location?->name,
+
+            'geo' => $this->when(
+                $user && ($user->county_id || $user->constituency_id || $user->ward_id || $user->location_id),
+                fn() => $this->geoLocation()
+            ),
+
+            /*
+            |--------------------------------------------------------------------------
             | Complete user relationship
             |--------------------------------------------------------------------------
             */
@@ -209,6 +260,16 @@ class StudentResource extends JsonResource
                     'gender' => $user->gender,
                     'avatar_url' => $user->avatar_url,
                     'status' => $user->status,
+
+                    // Geo
+                    'county_id' => $user->county_id,
+                    'county_name' => $user->county?->name,
+                    'constituency_id' => $user->constituency_id,
+                    'constituency_name' => $user->constituency?->name,
+                    'ward_id' => $user->ward_id,
+                    'ward_name' => $user->ward?->name,
+                    'location_id' => $user->location_id,
+                    'location_name' => $user->location?->name,
                 ];
             }),
 

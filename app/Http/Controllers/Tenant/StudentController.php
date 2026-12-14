@@ -20,13 +20,20 @@ use Throwable;
 
 class StudentController extends Controller
 {
-    private readonly string $institutionLevel;
-
     public function __construct(
         private readonly StudentService $students,
     ) {
-        // Use the SchoolProfile institution type as the source of truth.
-        $this->institutionLevel = $this->students->institutionLevel();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Institution Level (lazy)
+    |--------------------------------------------------------------------------
+    */
+
+    private function institutionLevel(): string
+    {
+        return $this->students->institutionLevel();
     }
 
     /*
@@ -39,13 +46,15 @@ class StudentController extends Controller
     {
         $this->authorize('viewAny', Student::class);
 
+        $institutionLevel = $this->institutionLevel();
+
         $filters = StudentFilters::fromRequest($request);
         $students = $this->students->paginate($filters);
 
         return Inertia::render('common/students/index', [
             'students' => $students->through(
                 fn(Student $student) => (new StudentResource($student))
-                    ->withInstitutionLevel($this->institutionLevel)
+                    ->withInstitutionLevel($institutionLevel)
                     ->resolve()
             ),
 
@@ -126,7 +135,7 @@ class StudentController extends Controller
 
         return Inertia::render('common/students/show', [
             'student' => (new StudentResource($student))
-                ->withInstitutionLevel($this->institutionLevel)
+                ->withInstitutionLevel($this->institutionLevel())
                 ->resolve(),
         ]);
     }
@@ -145,7 +154,7 @@ class StudentController extends Controller
 
         return Inertia::render('common/students/edit', [
             'student' => (new StudentResource($student))
-                ->withInstitutionLevel($this->institutionLevel)
+                ->withInstitutionLevel($this->institutionLevel())
                 ->resolve(),
 
             'options' => $this->students->formOptions(),

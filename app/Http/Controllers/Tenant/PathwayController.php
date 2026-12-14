@@ -1,108 +1,100 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Tenant;
 
-use App\Concerns\SerializesPaginator;
+use App\Data\Tenant\PathwayFilters;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Tenant\IndexPathwayRequest;
 use App\Http\Requests\Tenant\StorePathwayRequest;
 use App\Http\Requests\Tenant\UpdatePathwayRequest;
 use App\Http\Resources\Tenant\PathwayResource;
 use App\Models\Curriculum;
 use App\Models\Pathway;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
 
 class PathwayController extends Controller
 {
-    use SerializesPaginator;
-
-    public function index(IndexPathwayRequest $request): Response
+    public function index(Request $request): Response
     {
-        $filters = $request->filters();
+        $filters = PathwayFilters::fromRequest($request, Pathway::SORTS);
 
-        $paginator = Pathway::query()
+        $query = Pathway::query()
             ->with('curriculum:id,name,code')
-            ->withCount(['subjects', 'students'])
-            ->when($filters['search'] !== '', function ($q) use ($filters) {
-                $search = $filters['search'];
-                $q->where(function ($q) use ($search) {
-                    $q->where('name', 'like', "%{$search}%")
-                        ->orWhere('code', 'like', "%{$search}%");
-                });
-            })
-            ->when(
-                $filters['curriculum_id'] !== '',
-                fn($q) => $q->where('curriculum_id', $filters['curriculum_id'])
-            )
-            ->when(
-                $filters['status'] !== '',
-                fn($q) => $q->where('is_active', (bool) $filters['status'])
-            )
-            ->when($filters['trashed'] === 'only', fn($q) => $q->onlyTrashed())
-            ->when($filters['trashed'] === 'with', fn($q) => $q->withTrashed())
-            ->orderBy($filters['sort'], $filters['direction'])
-            ->paginate($filters['per_page'])
-            ->withQueryString();
+            ->withCount('subjects')
+            ->filtered($filters->toArray());
 
-        return Inertia::render('tenant/pathways/index', [
-            'pathways' => $this->paginateToArray($paginator, PathwayResource::class),
-            'filters' => $filters,
-            'curricula' => $this->curriculumOptions(),
+        $pathways = $query->paginate($filters->perPage)->withQueryString();
+
+        $curricula = Curriculum::query()
+            ->orderBy('name')
+            ->get(['id', 'name', 'code']);
+
+        return Inertia::render('primary_secondary/pathways', [
+            'pathways' => $pathways->through(
+                fn($p) => (new PathwayResource($p))->resolve()
+            ),
+            'curricula' => $curricula,
+            'filters' => $filters->toArray(),
             'can' => [
                 'create' => $request->user()->can('create', Pathway::class),
                 'update' => $request->user()->can('update', new Pathway()),
                 'delete' => $request->user()->can('delete', new Pathway()),
-                'restore' => $request->user()->can('restoreAny', Pathway::class),
-                'forceDelete' => $request->user()->can('forceDeleteAny', Pathway::class),
             ],
         ]);
     }
 
     public function store(StorePathwayRequest $request): RedirectResponse
     {
-        try {
-            $pathway = Pathway::create($request->validated());
+        $data = $request->validated();
 
-            return redirect()
-                ->route('pathways.index')
-                ->with('success', "Pathway \"{$pathway->name}\" created successfully.");
-        } catch (Throwable $e) {
-            Log::error('Pathway creation failed', [
-                'payload' => $request->validated(),
-                'error' => $e->getMessage(),
+        try {
+            Pathway::query()->create($data);
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Pathway created successfully.'),
             ]);
 
-            return back()
-                ->withInput()
-                ->with('error', 'Failed to create pathway: ' . $e->getMessage());
+            return redirect()->route('pathways.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to create pathway: ' . $exception->getMessage()),
+            ]);
+
+            return back()->withInput();
         }
     }
 
-    public function update(UpdatePathwayRequest $request, Pathway $pathway): RedirectResponse
-    {
+    public function update(
+        UpdatePathwayRequest $request,
+        Pathway $pathway,
+    ): RedirectResponse {
         $this->authorize('update', $pathway);
 
-        try {
-            $pathway->update($request->validated());
+        $data = $request->validated();
 
-            return redirect()
-                ->route('pathways.index')
-                ->with('success', "Pathway \"{$pathway->name}\" updated successfully.");
-        } catch (Throwable $e) {
-            Log::error('Pathway update failed', [
-                'pathway_id' => $pathway->id,
-                'payload' => $request->validated(),
-                'error' => $e->getMessage(),
+        try {
+            $pathway->update($data);
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Pathway updated successfully.'),
             ]);
 
-            return back()
-                ->withInput()
-                ->with('error', 'Failed to update pathway: ' . $e->getMessage());
+            return redirect()->route('pathways.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to update pathway.'),
+            ]);
+
+            return back()->withInput();
         }
     }
 
@@ -113,74 +105,19 @@ class PathwayController extends Controller
         try {
             $pathway->delete();
 
-            return redirect()
-                ->route('pathways.index')
-                ->with('success', 'Pathway removed successfully.');
-        } catch (Throwable $e) {
-            Log::error('Pathway deletion failed', [
-                'pathway_id' => $pathway->id,
-                'error' => $e->getMessage(),
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Pathway deleted successfully.'),
             ]);
 
-            return back()->with('error', 'Failed to delete pathway.');
-        }
-    }
-
-    public function restore(int $id): RedirectResponse
-    {
-        $pathway = Pathway::withTrashed()->findOrFail($id);
-        $this->authorize('restore', $pathway);
-
-        try {
-            $pathway->restore();
-
-            return redirect()
-                ->route('pathways.index')
-                ->with('success', 'Pathway restored successfully.');
-        } catch (Throwable $e) {
-            Log::error('Pathway restore failed', [
-                'pathway_id' => $id,
-                'error' => $e->getMessage(),
+            return redirect()->route('pathways.index');
+        } catch (Throwable $exception) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => __('Failed to delete pathway.'),
             ]);
 
-            return back()->with('error', 'Failed to restore pathway.');
+            return back();
         }
-    }
-
-    public function forceDestroy(int $id): RedirectResponse
-    {
-        $pathway = Pathway::withTrashed()->findOrFail($id);
-        $this->authorize('forceDelete', $pathway);
-
-        try {
-            DB::transaction(fn() => $pathway->forceDelete());
-
-            return redirect()
-                ->route('pathways.index')
-                ->with('success', 'Pathway permanently deleted.');
-        } catch (Throwable $e) {
-            Log::error('Pathway force-delete failed', [
-                'pathway_id' => $id,
-                'error' => $e->getMessage(),
-            ]);
-
-            return back()->with('error', 'Failed to permanently delete pathway.');
-        }
-    }
-
-    /**
-     * @return array<int, array{value: int, label: string}>
-     */
-    private function curriculumOptions(): array
-    {
-        return Curriculum::query()
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get(['id', 'name', 'code'])
-            ->map(fn($c) => [
-                'value' => $c->id,
-                'label' => "{$c->name} ({$c->code})",
-            ])
-            ->all();
     }
 }

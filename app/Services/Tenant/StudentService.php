@@ -6,10 +6,14 @@ namespace App\Services\Tenant;
 
 use App\Data\Tenant\StudentData;
 use App\Data\Tenant\StudentFilters;
+use App\Enums\InstitutionType;
 use App\Models\AcademicYear;
 use App\Models\ClassModel;
 use App\Models\ClassStream;
+use App\Models\Constituency;
+use App\Models\County;
 use App\Models\Course;
+use App\Models\Location;
 use App\Models\Programme;
 use App\Models\SchoolProfile;
 use App\Models\Student;
@@ -20,6 +24,7 @@ use App\Models\StudentUnit;
 use App\Models\Subject;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Ward;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -27,27 +32,36 @@ use InvalidArgumentException;
 
 class StudentService
 {
+    private const DEFAULT_INSTITUTION_LEVEL = User::INSTITUTION_PRIMARY;
+
+    private const VALID_INSTITUTION_LEVELS = [
+        User::INSTITUTION_PRIMARY,
+        User::INSTITUTION_SECONDARY,
+        User::INSTITUTION_COLLEGE,
+        User::INSTITUTION_UNIVERSITY,
+    ];
+
     /*
     |--------------------------------------------------------------------------
     | Institution level
     |--------------------------------------------------------------------------
     */
 
-    /**
-     * Get institution type from the school profile.
-     */
     public function institutionLevel(): string
     {
-        $level = SchoolProfile::query()->value('institution_type');
+        if (!tenancy()->initialized) {
+            return self::DEFAULT_INSTITUTION_LEVEL;
+        }
 
-        $validLevels = [
-            User::INSTITUTION_PRIMARY,
-            User::INSTITUTION_SECONDARY,
-            User::INSTITUTION_COLLEGE,
-            User::INSTITUTION_UNIVERSITY,
-        ];
+        $tenant = tenancy();
 
-        if (!$level || !in_array($level, $validLevels, true)) {
+        $profileType = SchoolProfile::query()->value('institution_type');
+        $tenantType = $tenant->tenant->institution_type ?? null;
+
+        $level = $this->normalizeInstitutionType($profileType)
+            ?? $this->normalizeInstitutionType($tenantType);
+
+        if ($level === null || !in_array($level, self::VALID_INSTITUTION_LEVELS, true)) {
             throw new InvalidArgumentException(
                 'A valid institution type must be configured in the school profile.'
             );
@@ -56,9 +70,15 @@ class StudentService
         return $level;
     }
 
-    /**
-     * Determine whether the institution is a school.
-     */
+    private function normalizeInstitutionType(mixed $value): ?string
+    {
+        if ($value instanceof InstitutionType) {
+            return $value->value;
+        }
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
     private function isSchoolLevel(?string $level = null): bool
     {
         $level ??= $this->institutionLevel();
@@ -69,9 +89,6 @@ class StudentService
         ], true);
     }
 
-    /**
-     * Determine whether the institution is tertiary.
-     */
     private function isTertiaryLevel(?string $level = null): bool
     {
         $level ??= $this->institutionLevel();
@@ -89,27 +106,18 @@ class StudentService
     */
 
     /**
-     * Get relationships applicable to the current institution.
-     *
-     * Primary / Secondary:
-     * - User
-     * - Class enrolments
-     * - Class
-     * - Class stream
-     * - Academic year
-     *
-     * College / University:
-     * - User
-     * - Programme enrolments
-     * - Programme
-     * - Course
-     * - Academic year
-     *
      * @return array<int, string>
      */
     private function studentRelationships(): array
     {
-        $relations = ['user'];
+        $relations = [
+            'user',
+            // ── GEO: eager-load geography labels alongside the user
+            'user.county:id,name',
+            'user.constituency:id,name',
+            'user.ward:id,name',
+            'user.location:id,name',
+        ];
 
         if ($this->isSchoolLevel()) {
             return array_merge($relations, [
@@ -130,9 +138,6 @@ class StudentService
         return $relations;
     }
 
-    /**
-     * Load institution-specific student relationships.
-     */
     public function loadStudentRelationships(Student $student): Student
     {
         return $student->load($this->studentRelationships());
@@ -146,13 +151,16 @@ class StudentService
 
     public function paginate(StudentFilters $filters): LengthAwarePaginator
     {
+        $hasGeographyFilter = $filters->countyId !== null
+            || $filters->constituencyId !== null
+            || $filters->wardId !== null
+            || $filters->locationId !== null;
+
         return Student::query()
-            // Prevent unnecessary default enrolment eager loading.
             ->without([
                 'classEnrolments',
                 'programmeEnrolments',
             ])
-            // Load only relationships relevant to the institution.
             ->with($this->studentRelationships())
             ->when(
                 $filters->search !== '',
@@ -161,6 +169,30 @@ class StudentService
             ->when(
                 $filters->status !== '',
                 fn($q) => $q->where('student_status', $filters->status)
+            )
+            // ── GEO: geography filters now live on `users`
+            ->when(
+                $hasGeographyFilter,
+                fn($q) => $q->whereHas(
+                    'user',
+                    fn($u) => $u
+                        ->when(
+                            $filters->countyId !== null,
+                            fn($x) => $x->where('county_id', $filters->countyId)
+                        )
+                        ->when(
+                            $filters->constituencyId !== null,
+                            fn($x) => $x->where('constituency_id', $filters->constituencyId)
+                        )
+                        ->when(
+                            $filters->wardId !== null,
+                            fn($x) => $x->where('ward_id', $filters->wardId)
+                        )
+                        ->when(
+                            $filters->locationId !== null,
+                            fn($x) => $x->where('location_id', $filters->locationId)
+                        )
+                )
             )
             ->when(
                 $filters->trashed === 'only',
@@ -193,7 +225,7 @@ class StudentService
         $plainPassword = Str::password(12);
 
         return DB::transaction(function () use ($data, $level, $plainPassword): array {
-            // 1. User identity
+            // 1. User identity (incl. optional geography)
             /** @var User $user */
             $user = User::query()->create([
                 'first_name' => $data->first_name,
@@ -205,11 +237,17 @@ class StudentService
                 'status' => User::STATUS_PENDING,
                 'password' => $plainPassword,
                 'password_changed' => false,
+
+                // ── GEO: geography lives on the user, not the student
+                'county_id' => $data->county_id,
+                'constituency_id' => $data->constituency_id,
+                'ward_id' => $data->ward_id,
+                'location_id' => $data->location_id,
             ]);
 
             $user->assignRole(User::ROLE_STUDENT);
 
-            // 2. Student profile
+            // 2. Student profile (no geography)
             /** @var Student $student */
             $student = $user->student()->create([
                 'admission_number' => $data->admission_number,
@@ -229,7 +267,7 @@ class StudentService
             }
 
             return [
-                'student' => $student->load('user', 'identifiers'),
+                'student' => $student->load($this->studentRelationships()),
                 'plain_password' => $plainPassword,
             ];
         });
@@ -251,7 +289,7 @@ class StudentService
         $this->assertValidUpdateInputs($level, $data);
 
         return DB::transaction(function () use ($student, $data, $level): Student {
-            // 1. Update user identity
+            // 1. User identity (incl. optional geography)
             $student->user?->update(collect($data)->only([
                 'first_name',
                 'middle_name',
@@ -259,9 +297,15 @@ class StudentService
                 'email',
                 'phone',
                 'gender',
+
+                // ── GEO: geography lives on the user, not the student
+                'county_id',
+                'constituency_id',
+                'ward_id',
+                'location_id',
             ])->all());
 
-            // 2. Update student profile
+            // 2. Student profile (no geography)
             $student->update(collect($data)->only([
                 'admission_number',
                 'admission_date',
@@ -272,14 +316,14 @@ class StudentService
                 'student_status',
             ])->all());
 
-            // 3. Update institution-specific enrolment
+            // 3. Institution-specific enrolment
             if ($this->isSchoolLevel($level)) {
                 $this->updateClassEnrolment($student, $data);
             } elseif ($this->isTertiaryLevel($level)) {
                 $this->updateProgrammeEnrolment($student, $data);
             }
 
-            // 4. Reload only applicable relationships
+            // 4. Reload applicable relationships
             return $student->fresh($this->studentRelationships());
         });
     }
@@ -304,33 +348,24 @@ class StudentService
 
         DB::transaction(function () use ($student): void {
             $student->delete();
-
             $student->user?->delete();
         });
     }
 
-    /**
-     * Restore a student and their user account.
-     */
     public function restore(Student $student): Student
     {
         DB::transaction(function () use ($student): void {
             $student->restore();
-
             $student->user?->restore();
         });
 
         return $student->fresh($this->studentRelationships());
     }
 
-    /**
-     * Permanently delete a student and their user account.
-     */
     public function forceDelete(Student $student): void
     {
         DB::transaction(function () use ($student): void {
             $student->forceDelete();
-
             $student->user?->forceDelete();
         });
     }
@@ -342,8 +377,6 @@ class StudentService
     */
 
     /**
-     * Get options required by student create and edit pages.
-     *
      * @return array<string, mixed>
      */
     public function formOptions(): array
@@ -351,36 +384,31 @@ class StudentService
         $level = $this->institutionLevel();
 
         $isSchool = $this->isSchoolLevel($level);
-
         $isTertiary = $this->isTertiaryLevel($level);
 
         return [
             'institution_level' => $level,
-
             'is_school_level' => $isSchool,
-
             'is_tertiary_level' => $isTertiary,
 
             'genders' => $this->genderOptions(),
-
             'statuses' => $this->statusOptions(),
 
-            // School-specific options
+            // School-specific
             'classes' => $isSchool ? $this->classes() : [],
-
             'streams' => $isSchool ? $this->streams() : [],
-
             'subjects' => $isSchool ? $this->subjects() : [],
 
-            // Tertiary-specific options
+            // Tertiary-specific
             'programmes' => $isTertiary ? $this->programmes() : [],
-
             'courses' => $isTertiary ? $this->courses() : [],
-
             'units' => $isTertiary ? $this->units() : [],
 
-            // Shared options
+            // Shared
             'academic_years' => $this->academicYears(),
+
+            // ── GEO: county list only; children fetched dynamically
+            'counties' => $this->counties(),
         ];
     }
 
@@ -424,6 +452,27 @@ class StudentService
                 'label' => Str::headline($gender),
             ])
             ->values()
+            ->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Geography Options
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * @return array<int, array{value: int, label: string}>
+     */
+    private function counties(): array
+    {
+        return County::query()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn($county): array => [
+                'value' => $county->id,
+                'label' => $county->name,
+            ])
             ->all();
     }
 
@@ -712,10 +761,7 @@ class StudentService
         StudentData $data
     ): void {
         if ($this->isSchoolLevel($level)) {
-            if (
-                $data->class_id === null
-                || $data->academic_year_id === null
-            ) {
+            if ($data->class_id === null || $data->academic_year_id === null) {
                 throw new InvalidArgumentException(
                     'Class and academic year are required for '
                     . User::institutionLevelLabel($level)
@@ -723,10 +769,7 @@ class StudentService
                 );
             }
 
-            if (
-                $data->programme_id !== null
-                || $data->course_id !== null
-            ) {
+            if ($data->programme_id !== null || $data->course_id !== null) {
                 throw new InvalidArgumentException(
                     'Programme / course are not valid for '
                     . User::institutionLevelLabel($level)
@@ -746,10 +789,7 @@ class StudentService
                 );
             }
 
-            if (
-                $data->class_id !== null
-                || $data->class_stream_id !== null
-            ) {
+            if ($data->class_id !== null || $data->class_stream_id !== null) {
                 throw new InvalidArgumentException(
                     'Class / stream are not valid for '
                     . User::institutionLevelLabel($level)
@@ -779,10 +819,7 @@ class StudentService
         array $data
     ): void {
         if ($this->isSchoolLevel($level)) {
-            if (
-                array_key_exists('programme_id', $data)
-                && $data['programme_id'] !== null
-            ) {
+            if (!empty($data['programme_id'])) {
                 throw new InvalidArgumentException(
                     'Programme is not valid for '
                     . User::institutionLevelLabel($level)
@@ -790,10 +827,7 @@ class StudentService
                 );
             }
 
-            if (
-                array_key_exists('course_id', $data)
-                && $data['course_id'] !== null
-            ) {
+            if (!empty($data['course_id'])) {
                 throw new InvalidArgumentException(
                     'Course is not valid for '
                     . User::institutionLevelLabel($level)
@@ -805,10 +839,7 @@ class StudentService
         }
 
         if ($this->isTertiaryLevel($level)) {
-            if (
-                array_key_exists('class_id', $data)
-                && $data['class_id'] !== null
-            ) {
+            if (!empty($data['class_id'])) {
                 throw new InvalidArgumentException(
                     'Class is not valid for '
                     . User::institutionLevelLabel($level)
@@ -816,10 +847,7 @@ class StudentService
                 );
             }
 
-            if (
-                array_key_exists('class_stream_id', $data)
-                && $data['class_stream_id'] !== null
-            ) {
+            if (!empty($data['class_stream_id'])) {
                 throw new InvalidArgumentException(
                     'Stream is not valid for '
                     . User::institutionLevelLabel($level)

@@ -9,11 +9,36 @@ use App\Models\Pathway;
 use App\Models\Subject;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class SubjectSeeder extends Seeder
 {
     public function run(): void
     {
+        if (!Schema::hasTable('subjects')) {
+            $this->command?->warn('Skipping SubjectSeeder: table `subjects` does not exist.');
+            return;
+        }
+
+        if (!Schema::hasTable('curricula')) {
+            $this->command?->warn('Skipping SubjectSeeder: table `curricula` does not exist.');
+            return;
+        }
+
+        if (!Schema::hasTable('pathways')) {
+            $this->command?->warn('Skipping SubjectSeeder: table `pathways` does not exist.');
+            return;
+        }
+
+        $curriculumIdByCode = Curriculum::query()->pluck('id', 'code')->all();
+
+        if (empty($curriculumIdByCode)) {
+            $this->command?->warn('Skipping SubjectSeeder: no curricula found. Run CurriculumSeeder first.');
+            return;
+        }
+
+        // Legacy id maps — kept so existing data fixtures line up.
+        // The codes here MUST match what CurriculumSeeder / PathwaySeeder create.
         $curriculumMap = [
             1 => '844',
             2 => 'CBC',
@@ -21,40 +46,55 @@ class SubjectSeeder extends Seeder
 
         $pathwayMap = [
             1 => 'STEM',
-            2 => 'ARTS-SPORTS',
+            2 => 'ARTS',      // was 'ARTS-SPORTS' — PathwaySeeder creates 'ARTS'
             3 => 'SOCIAL',
         ];
 
-        $curriculumIdByCode = Curriculum::query()->pluck('id', 'code')->all();
-        $pathwayIdByCode = Pathway::query()->pluck('id', 'code')->all();
+        // Pathway lookup keyed by (curriculum_id, code) so we only bind
+        // a pathway to its own curriculum.
+        $pathwayIdByKey = Pathway::query()
+            ->get(['id', 'code', 'curriculum_id'])
+            ->keyBy(fn($p) => $p->curriculum_id . ':' . $p->code)
+            ->all();
 
-        $resolveCurriculum = function (?int $legacyId) use ($curriculumMap, $curriculumIdByCode) {
-            if (!$legacyId)
+        $resolveCurriculum = function (?int $legacyId) use ($curriculumMap, $curriculumIdByCode): ?int {
+            if (!$legacyId) {
                 return null;
+            }
+
             $code = $curriculumMap[$legacyId] ?? null;
+
             return $code ? ($curriculumIdByCode[$code] ?? null) : null;
         };
 
-        $resolvePathway = function (?int $legacyId) use ($pathwayMap, $pathwayIdByCode) {
-            if (!$legacyId)
+        $resolvePathway = function (?int $legacyId, ?int $curriculumId) use ($pathwayMap, $pathwayIdByKey): ?int {
+            if (!$legacyId || !$curriculumId) {
                 return null;
+            }
+
             $code = $pathwayMap[$legacyId] ?? null;
-            return $code ? ($pathwayIdByCode[$code] ?? null) : null;
+
+            if (!$code) {
+                return null;
+            }
+
+            return $pathwayIdByKey[$curriculumId . ':' . $code]->id ?? null;
         };
 
         // [name, code, short_name, legacy_curriculum_id, legacy_pathway_id, type, is_active]
         $rows = [
             ['Mathematics', '121', 'Math', 1, null, 'core', true],
-            ['English', '101', 'Eng', null, null, 'core', true],
-            ['Kiswahili/KSL', '102', 'Kisw', null, null, 'core', true],
-            ['Biology', '231', 'Bio', null, 1, 'elective', true],
-            ['Physics', '232', 'Phy', null, 1, 'elective', true],
-            ['Chemistry', '233', 'Chem', null, 1, 'elective', true],
+            ['English', '101', 'Eng', 1, null, 'core', true],
+            ['Kiswahili/KSL', '102', 'Kisw', 1, null, 'core', true],
+            ['Biology', '231', 'Bio', 1, 1, 'elective', true],
+            ['Physics', '232', 'Phy', 1, 1, 'elective', true],
+            ['Chemistry', '233', 'Chem', 1, 1, 'elective', true],
             ['History and Government', '311', 'Hist', 1, null, 'elective', true],
-            ['Geography', '312', 'Geo', null, null, 'elective', true],
-            ['Cristian Religious Education', '313', 'CRE', null, 3, 'elective', true],
-            ['Agriculture', '443', 'Agri', null, 1, 'elective', true],
-            ['Business Studies', '565', 'BS', null, 3, 'elective', true],
+            ['Geography', '312', 'Geo', 1, null, 'elective', true],
+            ['Christian Religious Education', '313', 'CRE', 1, 3, 'elective', true],
+            ['Agriculture', '443', 'Agri', 1, 1, 'elective', true],
+            ['Business Studies', '565', 'BS', 1, 3, 'elective', true],
+            ['Computer Studies', '451', 'Comp', 1, null, 'elective', true],
             ['History and Citizenship', '311-2', 'HC', 2, null, 'elective', true],
             ['Community Service Learning', '105', 'CSL', 2, null, 'core', true],
             ['Core Mathematics', '121-2', 'CM', 2, null, 'elective', true],
@@ -70,39 +110,57 @@ class SubjectSeeder extends Seeder
             ['Music and Dance', '511', 'MD', 2, 2, 'elective', true],
             ['Theatre and Film', '107', 'TF', 2, 2, 'elective', true],
             ['Fine Arts', '442', 'FA', 2, 2, 'elective', true],
-            ['Indegenous Languages', '108', 'IL', 2, 3, 'elective', false],
+            ['Indigenous Languages', '108', 'IL', 2, 3, 'elective', false],
             ['Sign Language', '504', 'SL', 2, 3, 'elective', false],
             ['Arabic', '503', 'AR', 2, 3, 'elective', false],
             ['German', '502', 'GER', 2, 3, 'elective', false],
-            ['Computer studies', '451', 'comp', 1, null, 'elective', true],
         ];
 
-        DB::transaction(function () use ($rows, $resolveCurriculum, $resolvePathway) {
+        $defaults = [
+            'has_theory' => true,
+            'has_practical' => false,
+            'theory_hours' => 0,
+            'practical_hours' => 0,
+            'passing_score' => 40,
+            'max_score' => 100,
+            'theory_weightage' => 100,
+            'practical_weightage' => 0,
+        ];
+
+        $skipped = [];
+
+        DB::transaction(function () use ($rows, $defaults, $resolveCurriculum, $resolvePathway, &$skipped): void {
             foreach ($rows as [$name, $code, $short, $legacyCurriculum, $legacyPathway, $type, $active]) {
+                $curriculumId = $resolveCurriculum($legacyCurriculum);
+
+                // curriculum_id is required — skip rows we can't bind.
+                if ($curriculumId === null) {
+                    $skipped[] = "{$code} ({$name}) — no curriculum";
+                    continue;
+                }
+
+                $pathwayId = $resolvePathway($legacyPathway, $curriculumId);
+
                 $attributes = [
+                    'name' => $name,
                     'short_name' => $short,
-                    'curriculum_id' => $resolveCurriculum($legacyCurriculum),
-                    'pathway_id' => $resolvePathway($legacyPathway),
+                    'curriculum_id' => $curriculumId,
+                    'pathway_id' => $pathwayId,
                     'type' => $type,
                     'is_active' => $active,
                 ];
 
-                $defaults = [
-                    'has_theory' => true,
-                    'has_practical' => false,
-                    'theory_hours' => 0,
-                    'practical_hours' => 0,
-                    'passing_score' => 40,
-                    'max_score' => 100,
-                    'theory_weightage' => 100,
-                    'practical_weightage' => 0,
-                ];
-
                 Subject::updateOrCreate(
                     ['code' => $code],
-                    array_merge($defaults, $attributes, ['name' => $name])
+                    array_merge($defaults, $attributes)
                 );
             }
         });
+
+        if (!empty($skipped)) {
+            $this->command?->warn(
+                'SubjectSeeder skipped ' . count($skipped) . " row(s):\n  - " . implode("\n  - ", $skipped)
+            );
+        }
     }
 }

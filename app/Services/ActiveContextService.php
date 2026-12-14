@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\DivisionLevel;
+use App\Enums\InstitutionType;
 use App\Http\Resources\Tenant\Settings\SchoolImageResource;
 use App\Models\Landlord\Tenant;
 use App\Models\SchoolContact;
@@ -26,7 +27,7 @@ class ActiveContextService
         $tenant = tenant();
         $module = currentModule();
 
-        if (!$tenant) {
+        if (!$tenant || !$this->tenancyInitialized()) {
             return [
                 'is_landlord' => true,
                 'tenant' => null,
@@ -40,11 +41,28 @@ class ActiveContextService
 
         return [
             'is_landlord' => false,
-            'tenant' => $tenant,
+            'tenant' => [
+                'id' => $tenant->id,
+                'name' => $tenant->name,
+                'institution_type' => $this->normalizeInstitutionType(
+                    $tenant->institution_type
+                ),
+            ],
             'current_module' => $module ?: null,
             'primary_domain' => $this->primaryDomain($tenant),
             'data' => $this->tenantData($tenant, $profile),
         ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tenancy Guard
+    |--------------------------------------------------------------------------
+    */
+
+    private function tenancyInitialized(): bool
+    {
+        return tenancy()->initialized;
     }
 
     /*
@@ -55,6 +73,10 @@ class ActiveContextService
 
     private function primaryDomain(Tenant $tenant): ?string
     {
+        if (!$this->tenancyInitialized()) {
+            return null;
+        }
+
         return $tenant->domains()
             ->orderByDesc('is_primary')
             ->value('domain');
@@ -68,6 +90,10 @@ class ActiveContextService
 
     private function getSchoolProfile(): ?SchoolProfile
     {
+        if (!$this->tenancyInitialized()) {
+            return null;
+        }
+
         return SchoolProfile::query()->first();
     }
 
@@ -79,9 +105,12 @@ class ActiveContextService
 
     private function landlordData(): array
     {
-        return $this->defaults() + [
+        return array_replace($this->defaults(), [
+            'platform_name' => 'EduPulse',
+
             'contacts' => [
                 'name' => 'EduPulse',
+                'abbreviation' => 'EP',
                 'phone' => '+254796594366',
                 'email' => 'info@edupulse.co.ke',
                 'address' => '222-90200 Kitui',
@@ -101,34 +130,14 @@ class ActiveContextService
             ],
 
             'stats_data' => [
-                [
-                    'title' => 'Schools',
-                    'to' => 500,
-                    'suffix' => '+',
-                    'icon' => 'bi bi-buildings',
-                ],
-                [
-                    'title' => 'Students',
-                    'to' => 250,
-                    'suffix' => 'K+',
-                    'icon' => 'bi bi-mortarboard',
-                ],
-                [
-                    'title' => 'Resources',
-                    'to' => 50,
-                    'suffix' => 'K+',
-                    'icon' => 'bi bi-journal-richtext',
-                ],
-                [
-                    'title' => 'Teachers',
-                    'to' => 10,
-                    'suffix' => 'K+',
-                    'icon' => 'bi bi-person-workspace',
-                ],
+                ['title' => 'Schools', 'to' => 500, 'suffix' => '+', 'icon' => 'bi bi-buildings'],
+                ['title' => 'Students', 'to' => 250, 'suffix' => 'K+', 'icon' => 'bi bi-mortarboard'],
+                ['title' => 'Resources', 'to' => 50, 'suffix' => 'K+', 'icon' => 'bi bi-journal-richtext'],
+                ['title' => 'Teachers', 'to' => 10, 'suffix' => 'K+', 'icon' => 'bi bi-person-workspace'],
             ],
 
             'slides' => $this->landlordSlides(),
-        ];
+        ]);
     }
 
     /*
@@ -137,16 +146,19 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function tenantData(
-        Tenant $tenant,
-        ?SchoolProfile $profile
-    ): array {
-        $defaults = $this->defaults();
+    private function tenantData(Tenant $tenant, ?SchoolProfile $profile): array
+    {
+        if (!$this->tenancyInitialized()) {
+            return $this->landlordData();
+        }
 
+        $defaults = $this->defaults();
         $theme = SchoolTheme::getOrCreateSingleton();
 
         $logo = $this->brandingImage('logo');
         $favicon = $this->brandingImage('favicon');
+
+        $institutionType = $this->resolveInstitutionType($tenant, $profile);
 
         return array_replace($defaults, [
             'platform_name' => $profile?->school_name
@@ -156,33 +168,29 @@ class ActiveContextService
             'highest_division_level' => $profile?->highest_division_level?->value
                 ?? $defaults['highest_division_level'],
 
-            'institution_type' => $profile?->institution_type
-                ?: $tenant->institution_type,
+            // Serialise to the raw string for the frontend — the enum
+            // cast on SchoolProfile makes ->institution_type an enum,
+            // which cannot be passed through Inertia as-is.
+            'institution_type' => $institutionType?->value,
 
             'modules' => $this->activeModules($tenant),
             'contacts' => $this->tenantContacts($tenant, $profile),
+
             'themes' => [
-                'primary_color' => $theme->primary_color
-                    ?: $defaults['themes']['primary_color'],
-                'secondary_color' => $theme->secondary_color
-                    ?: $defaults['themes']['secondary_color'],
-                'accent_color' => $theme->accent_color
-                    ?: $defaults['themes']['accent_color'],
-                'text_color' => $theme->text_color
-                    ?: $defaults['themes']['text_color'],
-                'background_color' => $theme->background_color
-                    ?: $defaults['themes']['background_color'],
-                'font_family' => $theme->font_family
-                    ?: $defaults['themes']['font_family'],
-                'css_variables' => $theme->css_variables,
+                'primary_color' => $theme->primary_color ?: $defaults['themes']['primary_color'],
+                'secondary_color' => $theme->secondary_color ?: $defaults['themes']['secondary_color'],
+                'accent_color' => $theme->accent_color ?: $defaults['themes']['accent_color'],
+                'text_color' => $theme->text_color ?: $defaults['themes']['text_color'],
+                'background_color' => $theme->background_color ?: $defaults['themes']['background_color'],
+                'font_family' => $theme->font_family ?: $defaults['themes']['font_family'],
+                'css_variables' => $theme->css_variables ?? '',
             ],
-            'images' => array_replace(
-                $defaults['images'],
-                [
-                    'logo' => $logo ?: $defaults['images']['logo'],
-                    'favicon' => $favicon ?: $defaults['images']['favicon'],
-                ]
-            ),
+
+            'images' => array_replace($defaults['images'], [
+                'logo' => $logo ?: $defaults['images']['logo'],
+                'favicon' => $favicon ?: $defaults['images']['favicon'],
+            ]),
+
             'system_portals' => $this->systemPortals($tenant, $profile),
             'stats_data' => [],
             'slides' => $this->tenantSlides($tenant, $profile),
@@ -195,18 +203,16 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function tenantContacts(
-        Tenant $tenant,
-        ?SchoolProfile $profile
-    ): array {
+    private function tenantContacts(Tenant $tenant, ?SchoolProfile $profile): array
+    {
+        if (!$this->tenancyInitialized()) {
+            return $this->landlordData()['contacts'];
+        }
+
         $contacts = SchoolContact::query()
             ->active()
             ->ordered()
-            ->get([
-                'contact_type',
-                'value',
-                'is_primary',
-            ])
+            ->get(['contact_type', 'value', 'is_primary'])
             ->groupBy('contact_type');
 
         $pick = static function (array $types) use ($contacts): ?string {
@@ -225,33 +231,15 @@ class ActiveContextService
         };
 
         return [
-            'name' => $profile?->school_name
-                ?: $tenant->name
-                ?: '',
-
-            'abbreviation' => $profile?->abbreviation
-                ?: '',
-
-            'phone' => $pick(['phone'])
-                ?: $profile?->phone
-                ?: $tenant->phone
-                ?: '',
-
-            'email' => $pick(['email'])
-                ?: $profile?->email
-                ?: $tenant->email
-                ?: '',
-
-            'address' => $pick(['address', 'location'])
-                ?: $profile?->physical_address
-                ?: $tenant->address
-                ?: '',
-
+            'name' => $profile?->school_name ?: $tenant->name ?: '',
+            'abbreviation' => $profile?->abbreviation ?: '',
+            'phone' => $pick(['phone']) ?: $profile?->phone ?: $tenant->phone ?: '',
+            'email' => $pick(['email']) ?: $profile?->email ?: $tenant->email ?: '',
+            'address' => $pick(['address', 'location']) ?: $profile?->physical_address ?: $tenant->address ?: '',
             'motto' => $profile?->motto ?? '',
             'mission' => $profile?->mission ?? '',
             'vision' => $profile?->vision ?? '',
             'core_values' => $profile?->core_values ?? [],
-
             'description' => $pick(['description', 'about']) ?? '',
         ];
     }
@@ -264,6 +252,10 @@ class ActiveContextService
 
     private function activeModules(Tenant $tenant): array
     {
+        if (!$this->tenancyInitialized()) {
+            return [];
+        }
+
         return $tenant->modules()
             ->wherePivot('status', 'active')
             ->where(function ($query) {
@@ -277,18 +269,14 @@ class ActiveContextService
                 'slug' => $module->slug,
                 'description' => $module->description,
 
-                'access' => [
-                    'status' => $module->pivot->status,
-                    'activated_at' => $module->pivot->activated_at,
-                    'expires_at' => $module->pivot->expires_at,
-                ],
+                'status' => $module->pivot->status,
+                'student_count' => $module->pivot->student_count,
+                'billing_cycle' => $module->pivot->billing_cycle,
 
-                'billing' => [
-                    'student_count' => $module->pivot->student_count,
-                    'billing_cycle' => $module->pivot->billing_cycle,
-                    'billing_start_date' => $module->pivot->billing_start_date,
-                    'billing_end_date' => $module->pivot->billing_end_date,
-                ],
+                'activated_at' => $module->pivot->activated_at,
+                'expires_at' => $module->pivot->expires_at,
+                'billing_start_date' => $module->pivot->billing_start_date,
+                'billing_end_date' => $module->pivot->billing_end_date,
             ])
             ->values()
             ->all();
@@ -302,6 +290,10 @@ class ActiveContextService
 
     private function brandingImage(string $type): ?string
     {
+        if (!$this->tenancyInitialized()) {
+            return null;
+        }
+
         $image = SchoolImage::query()
             ->ofType($type)
             ->active()
@@ -322,10 +314,12 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function tenantSlides(
-        Tenant $tenant,
-        ?SchoolProfile $profile
-    ): array {
+    private function tenantSlides(Tenant $tenant, ?SchoolProfile $profile): array
+    {
+        if (!$this->tenancyInitialized()) {
+            return $this->landlordSlides();
+        }
+
         $slides = SchoolImage::query()
             ->ofType('hero')
             ->active()
@@ -338,14 +332,13 @@ class ActiveContextService
 
                 return [
                     'id' => $data['id'],
-                    'title' => $data['title'],
-                    'text' => $data['description'],
-                    'cta' => $data['button_text'],
-                    'href' => $data['button_url'],
+                    'title' => $data['title'] ?? '',
+                    'text' => $data['description'] ?? '',
+                    'cta' => $data['button_text'] ?? '',
+                    'href' => $data['button_url'] ?? '#',
                     'image' => $data['url'],
-                    'open_in_new_tab' => $data['open_in_new_tab'],
-                    'background_overlay' => $data['background_overlay'],
-
+                    'open_in_new_tab' => (bool) ($data['open_in_new_tab'] ?? false),
+                    'background_overlay' => $data['background_overlay'] ?? null,
                     'stat' => [
                         'icon' => 'bi bi-send',
                         'label' => 'Messages delivered today',
@@ -356,9 +349,7 @@ class ActiveContextService
             ->values()
             ->all();
 
-        return $slides ?: [
-            $this->welcomeSlide($tenant, $profile),
-        ];
+        return $slides ?: [$this->welcomeSlide($tenant, $profile)];
     }
 
     /*
@@ -367,10 +358,8 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function welcomeSlide(
-        Tenant $tenant,
-        ?SchoolProfile $profile
-    ): array {
+    private function welcomeSlide(Tenant $tenant, ?SchoolProfile $profile): array
+    {
         $educationImages = [
             'https://images.unsplash.com/photo-1427504494785-3a9ca7044f45',
             'https://images.unsplash.com/photo-1509062522246-3755977927d7',
@@ -379,22 +368,14 @@ class ActiveContextService
 
         return [
             'id' => 'welcome',
-
-            'title' => 'Welcome to ' . (
-                $profile?->school_name ?: $tenant->name ?: 'your school'
-            ),
-
+            'title' => 'Welcome to ' . ($profile?->school_name ?: $tenant->name ?: 'your school'),
             'text' => $profile?->mission
                 ?: 'Your school management platform — manage students, staff, finances, and communication all in one place. Get started by exploring your dashboard.',
-
             'cta' => 'Learn More',
             'href' => '#about',
-
             'image' => $educationImages[array_rand($educationImages)],
-
             'open_in_new_tab' => false,
             'background_overlay' => null,
-
             'stat' => [
                 'icon' => 'bi bi-mortarboard',
                 'label' => 'Learners supported',
@@ -419,7 +400,8 @@ class ActiveContextService
                 'cta' => 'Send Messages',
                 'href' => '#sms',
                 'image' => 'https://images.unsplash.com/photo-1556656793-08538906a9f8',
-
+                'open_in_new_tab' => false,
+                'background_overlay' => null,
                 'stat' => [
                     'icon' => 'bi bi-send',
                     'label' => 'Messages delivered today',
@@ -433,7 +415,8 @@ class ActiveContextService
                 'cta' => 'View Analytics',
                 'href' => '#analytics',
                 'image' => 'https://images.unsplash.com/photo-1551288049-bebda4e38f71',
-
+                'open_in_new_tab' => false,
+                'background_overlay' => null,
                 'stat' => [
                     'icon' => 'bi bi-graph-up',
                     'label' => 'Average mean score',
@@ -447,7 +430,8 @@ class ActiveContextService
                 'cta' => 'Explore Finance',
                 'href' => '#finance',
                 'image' => 'https://images.unsplash.com/photo-1501504905252-473c47e087f8',
-
+                'open_in_new_tab' => false,
+                'background_overlay' => null,
                 'stat' => [
                     'icon' => 'bi bi-cash',
                     'label' => 'Total fees collected',
@@ -463,10 +447,12 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function systemPortals(
-        Tenant $tenant,
-        ?SchoolProfile $profile
-    ): array {
+    private function systemPortals(Tenant $tenant, ?SchoolProfile $profile): array
+    {
+        if (!$this->tenancyInitialized()) {
+            return [];
+        }
+
         $domains = $tenant->domains()
             ->where('is_primary', false)
             ->get();
@@ -495,10 +481,8 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function higherEdPortals(
-        Tenant $tenant,
-        Collection $domains
-    ): array {
+    private function higherEdPortals(Tenant $tenant, Collection $domains): array
+    {
         $definition = [
             'Student Portal' => 'student',
             'Staff Portal' => 'staff',
@@ -536,18 +520,50 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function isHigherEd(
-        Tenant $tenant,
-        ?SchoolProfile $profile
-    ): bool {
-        $institutionType = $profile?->institution_type
-            ?: $tenant->institution_type;
+    private function isHigherEd(Tenant $tenant, ?SchoolProfile $profile): bool
+    {
+        $institutionType = $this->resolveInstitutionType($tenant, $profile);
 
-        return in_array(
-            strtolower((string) $institutionType),
-            ['college', 'university'],
-            true
-        );
+        return $institutionType === InstitutionType::College
+            || $institutionType === InstitutionType::University;
+    }
+
+    /**
+     * Resolve the institution type from the profile first, then fall
+     * back to the tenant. Handles the case where the profile's value
+     * is already cast to an InstitutionType enum, or is a raw string,
+     * or is null in both places.
+     */
+    private function resolveInstitutionType(
+        Tenant $tenant,
+        ?SchoolProfile $profile = null,
+    ): ?InstitutionType {
+        $value = $profile?->institution_type
+            ?? $tenant->institution_type
+            ?? null;
+
+        if ($value instanceof InstitutionType) {
+            return $value;
+        }
+
+        if (is_string($value) && $value !== '') {
+            return InstitutionType::tryFrom($value);
+        }
+
+        return null;
+    }
+
+    /**
+     * Normalise any institution type value to its raw string form
+     * for JSON/Inertia serialisation.
+     */
+    private function normalizeInstitutionType(mixed $value): ?string
+    {
+        if ($value instanceof InstitutionType) {
+            return $value->value;
+        }
+
+        return is_string($value) && $value !== '' ? $value : null;
     }
 
     /*
@@ -556,10 +572,12 @@ class ActiveContextService
     |--------------------------------------------------------------------------
     */
 
-    private function rootDomain(
-        Tenant $tenant,
-        Collection $domains
-    ): ?string {
+    private function rootDomain(Tenant $tenant, Collection $domains): ?string
+    {
+        if (!$this->tenancyInitialized()) {
+            return null;
+        }
+
         $primary = $tenant->domains()
             ->where('is_primary', true)
             ->value('domain');

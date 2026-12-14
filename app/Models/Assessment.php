@@ -1,7 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,31 +15,94 @@ class Assessment extends Model
 {
     use HasFactory, SoftDeletes;
 
-    protected $fillable = [
-        'examination_session_id',
+    public const RESOURCE_COLUMNS = [
+        'id',
+        'assessment_period_id',
         'name',
         'code',
         'assessment_type',
         'weight_percentage',
+        'paper_number',
         'start_date',
         'end_date',
+        'duration_minutes',
+        'status',
+        'created_at',
+    ];
+
+    public const SORTS = [
+        'name',
+        'code',
+        'assessment_type',
+        'start_date',
+        'end_date',
+        'status',
+        'created_at',
+    ];
+
+    public const SORT_DIRECTIONS = ['asc', 'desc'];
+    public const DEFAULT_SORT = 'start_date';
+    public const DEFAULT_SORT_DIRECTION = 'desc';
+    public const DEFAULT_PAGE_SIZE = 10;
+    public const PAGE_SIZES = [10, 25, 50, 100];
+
+    public const ASSESSMENT_TYPES = [
+        'national_exam',
+        'school_based_assessment',
+        'continuous_assessment',
+        'cat',
+        'assignment',
+        'practical',
+        'project',
+        'oral',
+        'coursework',
+        'supplementary',
+        'special',
+    ];
+
+    public const STATUSES = [
+        'draft',
+        'scheduled',
+        'ongoing',
+        'completed',
+        'marked',
+        'moderated',
+        'published',
+    ];
+
+    protected $fillable = [
+        'assessment_period_id',
+        'name',
+        'code',
+        'assessment_type',
+        'weight_percentage',
+        'paper_number',
+        'start_date',
+        'end_date',
+        'duration_minutes',
         'status',
         'instructions',
     ];
 
-    protected $casts = [
-        'weight_percentage' => 'float',
-        'start_date' => 'date',
-        'end_date' => 'date',
-    ];
-
-    // ---------------------------------------------------------------------
-    // Relationships
-    // ---------------------------------------------------------------------
-
-    public function examinationSession(): BelongsTo
+    protected function casts(): array
     {
-        return $this->belongsTo(ExaminationSession::class);
+        return [
+            'weight_percentage' => 'float',
+            'duration_minutes' => 'integer',
+            'start_date' => 'date',
+            'end_date' => 'date',
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Relationships
+    |--------------------------------------------------------------------------
+    */
+
+    public function period(): BelongsTo
+    {
+        return $this->belongsTo(AssessmentPeriod::class, 'assessment_period_id');
     }
 
     public function results(): HasMany
@@ -44,127 +110,50 @@ class Assessment extends Model
         return $this->hasMany(AssessmentResult::class);
     }
 
-    // ---------------------------------------------------------------------
-    // Scopes
-    // ---------------------------------------------------------------------
+    /*
+    |--------------------------------------------------------------------------
+    | Scopes
+    |--------------------------------------------------------------------------
+    */
 
-    public function scopeDraft($query)
+    public function scopeOfType(Builder $query, string $type): Builder
     {
-        return $query->where('status', 'draft');
+        return $query->where('assessment_type', $type);
     }
 
-    public function scopeScheduled($query)
+    public function scopeFiltered(Builder $query, array $filters): Builder
     {
-        return $query->where('status', 'scheduled');
-    }
+        $search = trim((string) ($filters['search'] ?? ''));
 
-    public function scopeOngoing($query)
-    {
-        return $query->where('status', 'ongoing');
-    }
-
-    public function scopeCompleted($query)
-    {
-        return $query->where('status', 'completed');
-    }
-
-    public function scopeMarked($query)
-    {
-        return $query->where('status', 'marked');
-    }
-
-    public function scopePublished($query)
-    {
-        return $query->where('status', 'published');
-    }
-
-    public function scopeOfType($query, string $assessmentType)
-    {
-        return $query->where('assessment_type', $assessmentType);
-    }
-
-    public function scopeForSession($query, int $examinationSessionId)
-    {
-        return $query->where('examination_session_id', $examinationSessionId);
-    }
-
-    public function scopeOrdered($query)
-    {
-        return $query->orderBy('start_date')->orderBy('name');
-    }
-
-    // ---------------------------------------------------------------------
-    // Accessors
-    // ---------------------------------------------------------------------
-
-    public function getDisplayNameAttribute(): string
-    {
-        return "{$this->name} ({$this->code})";
-    }
-
-    public function getIsOngoingAttribute(): bool
-    {
-        if (!$this->start_date || !$this->end_date) {
-            return false;
+        if ($search !== '') {
+            $term = '%' . addcslashes($search, '\\%_') . '%';
+            $query->where(function (Builder $q) use ($term): void {
+                $q->where('name', 'like', $term)->orWhere('code', 'like', $term);
+            });
         }
 
-        $now = now();
+        if (!empty($filters['assessment_period_id'])) {
+            $query->where('assessment_period_id', (int) $filters['assessment_period_id']);
+        }
 
-        return $now->greaterThanOrEqualTo($this->start_date)
-            && $now->lessThanOrEqualTo($this->end_date);
-    }
+        if (!empty($filters['assessment_type']) && in_array($filters['assessment_type'], self::ASSESSMENT_TYPES, true)) {
+            $query->where('assessment_type', $filters['assessment_type']);
+        }
 
-    // ---------------------------------------------------------------------
-    // Helpers
-    // ---------------------------------------------------------------------
+        if (!empty($filters['status']) && in_array($filters['status'], self::STATUSES, true)) {
+            $query->where('status', $filters['status']);
+        }
 
-    public function canSchedule(): bool
-    {
-        return $this->status === 'draft';
-    }
+        $sort = (string) ($filters['sort'] ?? self::DEFAULT_SORT);
+        $direction = strtolower((string) ($filters['dir'] ?? self::DEFAULT_SORT_DIRECTION));
 
-    public function canStart(): bool
-    {
-        return $this->status === 'scheduled';
-    }
+        if (!in_array($sort, self::SORTS, true)) {
+            $sort = self::DEFAULT_SORT;
+        }
+        if (!in_array($direction, self::SORT_DIRECTIONS, true)) {
+            $direction = self::DEFAULT_SORT_DIRECTION;
+        }
 
-    public function canComplete(): bool
-    {
-        return $this->status === 'ongoing';
-    }
-
-    public function canMark(): bool
-    {
-        return $this->status === 'completed';
-    }
-
-    public function canPublish(): bool
-    {
-        return $this->status === 'marked';
-    }
-
-    public function schedule(): bool
-    {
-        return $this->canSchedule() && $this->update(['status' => 'scheduled']);
-    }
-
-    public function start(): bool
-    {
-        return $this->canStart() && $this->update(['status' => 'ongoing']);
-    }
-
-    public function complete(): bool
-    {
-        return $this->canComplete() && $this->update(['status' => 'completed']);
-    }
-
-    public function mark(): bool
-    {
-        return $this->canMark() && $this->update(['status' => 'marked']);
-    }
-
-    public function publish(): bool
-    {
-        return $this->canPublish() && $this->update(['status' => 'published']);
+        return $query->orderBy('assessments.' . $sort, $direction);
     }
 }

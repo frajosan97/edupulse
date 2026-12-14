@@ -1,7 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +14,32 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class ClassModel extends Model
 {
     use HasFactory;
+
+    public const RESOURCE_COLUMNS = [
+        'id',
+        'curriculum_id',
+        'grading_system_id',
+        'name',
+        'code',
+        'level_order',
+        'is_active',
+        'created_at',
+    ];
+
+    public const SORTS = [
+        'name',
+        'code',
+        'level_order',
+        'is_active',
+        'created_at',
+    ];
+
+    public const SORT_DIRECTIONS = ['asc', 'desc'];
+
+    public const DEFAULT_SORT = 'level_order';
+    public const DEFAULT_SORT_DIRECTION = 'asc';
+    public const DEFAULT_PAGE_SIZE = 10;
+    public const PAGE_SIZES = [10, 25, 50, 100];
 
     protected $table = 'classes';
 
@@ -23,65 +52,150 @@ class ClassModel extends Model
         'is_active',
     ];
 
-    protected $casts = [
-        'level_order' => 'integer',
-        'is_active' => 'boolean',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'level_order' => 'integer',
+            'is_active' => 'boolean',
+        ];
+    }
 
-    // ---------------------------------------------------------------------
-    // Relationships
-    // ---------------------------------------------------------------------
+    /*
+    |--------------------------------------------------------------------------
+    | Relationships
+    |--------------------------------------------------------------------------
+    */
 
+    /**
+     * @return BelongsTo<Curriculum, $this>
+     */
     public function curriculum(): BelongsTo
     {
         return $this->belongsTo(Curriculum::class);
     }
 
+    /**
+     * @return BelongsTo<GradingSystem, $this>
+     */
     public function gradingSystem(): BelongsTo
     {
         return $this->belongsTo(GradingSystem::class);
     }
 
+    /**
+     * @return BelongsToMany<Stream, $this, ClassStream>
+     */
     public function streams(): BelongsToMany
     {
-        return $this->belongsToMany(Stream::class, 'class_streams')
+        return $this->belongsToMany(
+            Stream::class,
+            'class_streams',
+            'class_id',      // foreign pivot key — this model on the pivot
+            'stream_id',     // related pivot key — Stream on the pivot
+        )
             ->using(ClassStream::class)
             ->withPivot(['capacity', 'is_active'])
             ->withTimestamps();
     }
 
+    /**
+     * @return HasMany<ClassStream, $this>
+     */
     public function classStreams(): HasMany
     {
         return $this->hasMany(ClassStream::class, 'class_id');
     }
 
+    /**
+     * @return HasMany<StudentClassEnrolment, $this>
+     */
     public function enrolments(): HasMany
     {
         return $this->hasMany(StudentClassEnrolment::class, 'class_id');
     }
 
-    // ---------------------------------------------------------------------
-    // Scopes
-    // ---------------------------------------------------------------------
+    /*
+    |--------------------------------------------------------------------------
+    | Scopes
+    |--------------------------------------------------------------------------
+    */
 
-    public function scopeActive($query)
+    public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true);
     }
 
-    public function scopeForCurriculum($query, int $curriculumId)
+    public function scopeInactive(Builder $query): Builder
+    {
+        return $query->where('is_active', false);
+    }
+
+    public function scopeForCurriculum(Builder $query, int $curriculumId): Builder
     {
         return $query->where('curriculum_id', $curriculumId);
     }
 
-    public function scopeOrdered($query)
+    public function scopeOrdered(Builder $query): Builder
     {
         return $query->orderBy('level_order');
     }
 
-    // ---------------------------------------------------------------------
-    // Accessors
-    // ---------------------------------------------------------------------
+    /**
+     * Reusable filter scope for the index controller.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    public function scopeFiltered(Builder $query, array $filters): Builder
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        if ($search !== '') {
+            $term = '%' . addcslashes($search, '\\%_') . '%';
+
+            $query->where(function (Builder $query) use ($term): void {
+                $query->where('name', 'like', $term)
+                    ->orWhere('code', 'like', $term);
+            });
+        }
+
+        if (!empty($filters['curriculum_id'])) {
+            $query->where('curriculum_id', (int) $filters['curriculum_id']);
+        }
+
+        if (!empty($filters['grading_system_id'])) {
+            $query->where('grading_system_id', (int) $filters['grading_system_id']);
+        }
+
+        if (
+            array_key_exists('is_active', $filters)
+            && $filters['is_active'] !== null
+            && $filters['is_active'] !== ''
+        ) {
+            $query->where(
+                'is_active',
+                filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN)
+            );
+        }
+
+        $sort = (string) ($filters['sort'] ?? self::DEFAULT_SORT);
+        $direction = strtolower((string) ($filters['dir'] ?? self::DEFAULT_SORT_DIRECTION));
+
+        if (!in_array($sort, self::SORTS, true)) {
+            $sort = self::DEFAULT_SORT;
+        }
+
+        if (!in_array($direction, self::SORT_DIRECTIONS, true)) {
+            $direction = self::DEFAULT_SORT_DIRECTION;
+        }
+
+        return $query->orderBy('classes.' . $sort, $direction);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Accessors
+    |--------------------------------------------------------------------------
+    */
 
     public function getDisplayNameAttribute(): string
     {
@@ -95,9 +209,11 @@ class ClassModel extends Model
             : $this->name;
     }
 
-    // ---------------------------------------------------------------------
-    // Helpers
-    // ---------------------------------------------------------------------
+    /*
+    |--------------------------------------------------------------------------
+    | Helpers
+    |--------------------------------------------------------------------------
+    */
 
     public function nextClass(): ?self
     {

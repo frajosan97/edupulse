@@ -1,4 +1,4 @@
-import { GraduationCap, LayoutGrid, UserCheck, Users } from "lucide-react";
+import { GraduationCap, LayoutGrid, UserCheck } from "lucide-react";
 import type { SidebarMenuGroup } from "./types";
 
 export const platformMenu: SidebarMenuGroup[] = [
@@ -23,12 +23,6 @@ export const platformMenu: SidebarMenuGroup[] = [
                 icon: GraduationCap,
                 permission: "students.view",
             },
-            // {
-            //     title: "Parents & Guardians",
-            //     href: "/parents",
-            //     icon: Users,
-            //     permission: "parents.view",
-            // },
         ],
     },
 ];

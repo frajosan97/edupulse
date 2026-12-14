@@ -1,35 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm } from "@inertiajs/react";
-import {
-    FileText,
-    Info,
-    Loader2,
-    Save,
-    StickyNote,
-    Wallet,
-} from "lucide-react";
-import { toast } from "sonner";
+import type { FormEvent } from "react";
+import { FileText } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { ScrollableFormDialog } from "@/components/ui/scrollable-form-dialog";
 
 import type {
     InvoiceRef,
@@ -46,6 +23,10 @@ import {
     update as paymentsUpdate,
 } from "@/routes/payments";
 
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
 type PaymentFormDialogProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -57,6 +38,26 @@ type PaymentFormDialogProps = {
     onCancel: () => void;
     defaultInvoiceId?: number | null;
 };
+
+type FormData = PaymentFormData;
+
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
+const PAYMENT_STATUSES = [
+    { value: "pending", label: "Pending" },
+    { value: "completed", label: "Completed" },
+    { value: "failed", label: "Failed" },
+    { value: "refunded", label: "Refunded" },
+] as const;
+
+const inputClass =
+    "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
 
 function emptyDetails(fields: PaymentMethodField[]): PaymentDetails {
     const out: PaymentDetails = {};
@@ -87,6 +88,10 @@ function buildInitialForm(
     };
 }
 
+/* -------------------------------------------------------------------------- */
+/* Component                                                                  */
+/* -------------------------------------------------------------------------- */
+
 export function PaymentFormDialog({
     open,
     onOpenChange,
@@ -101,7 +106,7 @@ export function PaymentFormDialog({
     const isEdit = mode === "edit";
 
     const { data, setData, post, put, processing, errors, clearErrors } =
-        useForm<PaymentFormData>(buildInitialForm(payment, defaultInvoiceId));
+        useForm<FormData>(buildInitialForm(payment, defaultInvoiceId));
 
     /**
      * Details are kept as local state (not inside `data`) so we can
@@ -112,6 +117,8 @@ export function PaymentFormDialog({
         payment?.payment_details ?? {},
     );
 
+    /* ----------------------------- Derived state ---------------------------- */
+
     const selectedMethod = useMemo<PaymentMethodRef | undefined>(
         () => paymentMethods.find((m) => m.id === data.payment_method_id),
         [paymentMethods, data.payment_method_id],
@@ -121,22 +128,6 @@ export function PaymentFormDialog({
         () => selectedMethod?.config?.fields ?? [],
         [selectedMethod],
     );
-
-    // Reset details whenever the selected method changes (create mode only).
-    useEffect(() => {
-        if (!open || isEdit) return;
-
-        setDetails(emptyDetails(methodFields));
-    }, [open, isEdit, selectedMethod?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    // Re-hydrate the form whenever the dialog opens.
-    useEffect(() => {
-        if (!open) return;
-
-        setData(buildInitialForm(payment, defaultInvoiceId));
-        setDetails(payment?.payment_details ?? {});
-        clearErrors();
-    }, [open, payment?.id, mode, defaultInvoiceId, setData, clearErrors]);
 
     const invoiceOptions = useMemo<InvoiceRef[]>(() => {
         const currentInvoice = payment?.invoice;
@@ -180,14 +171,52 @@ export function PaymentFormDialog({
     const invoiceTotal = Number(selectedInvoice?.total ?? 0);
     const amountPaid = Number(selectedInvoice?.amount_paid ?? 0);
 
-    const handleClose = (nextOpen: boolean) => {
-        if (!nextOpen) {
-            onCancel();
+    const hasInvoices = invoiceOptions.length > 0;
+    const hasPaymentMethods = paymentMethods.length > 0;
+    const canSubmit = hasInvoices && hasPaymentMethods;
+
+    /* ------------------------------ Lifecycle ------------------------------- */
+
+    // Reset details whenever the selected method changes (create mode only).
+    useEffect(() => {
+        if (!open || isEdit) return;
+
+        setDetails(emptyDetails(methodFields));
+    }, [open, isEdit, selectedMethod?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Re-hydrate the form whenever the dialog opens.
+    useEffect(() => {
+        if (!open) {
+            clearErrors();
             return;
         }
 
-        onOpenChange(true);
-    };
+        clearErrors();
+        setData(buildInitialForm(payment, defaultInvoiceId));
+        setDetails(payment?.payment_details ?? {});
+    }, [open, payment?.id, mode, defaultInvoiceId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    /* ------------------------------- Handlers ------------------------------- */
+
+    const updateField = useCallback(
+        (field: keyof FormData, value: FormData[keyof FormData]) => {
+            setData(field, value as never);
+            clearErrors(field);
+        },
+        [setData, clearErrors],
+    );
+
+    const setDetail = useCallback(
+        (key: string, value: string) => {
+            setDetails((prev) => ({
+                ...prev,
+                [key]: value === "" ? null : value,
+            }));
+
+            clearErrors(); // ✅ no cast — matches AcademicPeriod skeleton
+        },
+        [clearErrors],
+    );
 
     const handleReset = () => {
         setData(buildInitialForm(payment, defaultInvoiceId));
@@ -195,40 +224,29 @@ export function PaymentFormDialog({
         clearErrors();
     };
 
-    const setDetail = (key: string, value: string) => {
-        setDetails((prev) => ({
-            ...prev,
-            [key]: value === "" ? null : value,
-        }));
-    };
-
-    const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-
-        const options = {
-            preserveScroll: true,
-            onSuccess: () => {
-                toast.success(
-                    isEdit
-                        ? "Payment updated successfully."
-                        : "Payment recorded successfully.",
-                );
-
-                onSuccess();
-            },
-            onError: () => {
-                toast.error("Please check the form for errors.");
-            },
-        };
+        if (processing || !canSubmit) return;
 
         // Sync dynamic details into the form payload right before sending.
         setData("payment_details", details);
 
+        const options = {
+            preserveScroll: true,
+            onSuccess: () => {
+                onSuccess();
+            },
+            onError: () => {
+                // Errors are surfaced inline via `errors`; no toast here.
+            },
+        };
+
         if (isEdit && payment) {
             put(paymentsUpdate(payment.id).url, options);
-        } else {
-            post(paymentsStore().url, options);
+            return;
         }
+
+        post(paymentsStore().url, options);
     };
 
     const renderDetailField = (field: PaymentMethodField) => {
@@ -249,6 +267,7 @@ export function PaymentFormDialog({
                             onChange={(e) =>
                                 setDetail(field.key, e.target.value)
                             }
+                            disabled={processing}
                         />
                     );
 
@@ -264,6 +283,7 @@ export function PaymentFormDialog({
                             onChange={(e) =>
                                 setDetail(field.key, e.target.value)
                             }
+                            disabled={processing}
                         />
                     );
 
@@ -276,6 +296,7 @@ export function PaymentFormDialog({
                             onChange={(e) =>
                                 setDetail(field.key, e.target.value)
                             }
+                            disabled={processing}
                         />
                     );
 
@@ -288,398 +309,338 @@ export function PaymentFormDialog({
                             onChange={(e) =>
                                 setDetail(field.key, e.target.value)
                             }
+                            disabled={processing}
                         />
                     );
             }
         })();
 
         return (
-            <div className="space-y-2" key={field.key}>
+            <div className="space-y-1.5" key={field.key}>
                 <Label htmlFor={id}>
                     {label}
                     {field.required && (
-                        <span className="text-destructive"> *</span>
+                        <span className="ml-1 text-destructive">*</span>
                     )}
                 </Label>
 
                 {control}
 
                 {error && (
-                    <p className="text-sm text-destructive">{String(error)}</p>
+                    <p className="text-xs text-destructive">{String(error)}</p>
                 )}
             </div>
         );
     };
 
     return (
-        <Dialog open={open} onOpenChange={handleClose}>
-            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-                <DialogHeader>
-                    <DialogTitle>
-                        {isEdit ? "Edit Payment" : "Record Payment"}
-                    </DialogTitle>
+        <ScrollableFormDialog
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) {
+                    onCancel();
+                    return;
+                }
+                onOpenChange(true);
+            }}
+            title={isEdit ? "Edit Payment" : "Record Payment"}
+            description={
+                isEdit
+                    ? "Update the payment details below."
+                    : "Record a payment against an invoice."
+            }
+            onSubmit={submit}
+            processing={processing}
+            disabled={!canSubmit}
+            submitLabel={isEdit ? "Update Payment" : "Save Payment"}
+            processingLabel={isEdit ? "Updating..." : "Saving..."}
+            maxWidthClass="sm:max-w-2xl"
+        >
+            {/* Invoice */}
+            <div className="space-y-1.5">
+                <Label htmlFor="invoice_id">
+                    Invoice
+                    <span className="ml-1 text-destructive">*</span>
+                </Label>
 
-                    <DialogDescription>
-                        {isEdit
-                            ? "Update the payment details below."
-                            : "Record a payment against an invoice."}
-                    </DialogDescription>
-                </DialogHeader>
+                <select
+                    id="invoice_id"
+                    value={
+                        data.invoice_id !== null ? String(data.invoice_id) : ""
+                    }
+                    onChange={(event) =>
+                        updateField(
+                            "invoice_id",
+                            event.target.value
+                                ? Number(event.target.value)
+                                : null,
+                        )
+                    }
+                    disabled={processing || isEdit || !hasInvoices}
+                    required
+                    aria-invalid={Boolean(errors.invoice_id)}
+                    className={inputClass}
+                >
+                    <option value="" disabled>
+                        Select an invoice
+                    </option>
 
-                <form onSubmit={handleSubmit} className="space-y-6">
-                    <Tabs defaultValue="invoice" className="w-full">
-                        <TabsList className="grid w-full grid-cols-3">
-                            <TabsTrigger value="invoice">
-                                <FileText className="mr-2 h-4 w-4" />
-                                Invoice
-                            </TabsTrigger>
+                    {invoiceOptions.map((invoice) => (
+                        <option key={invoice.id} value={invoice.id}>
+                            {invoice.invoice_number}
+                        </option>
+                    ))}
+                </select>
 
-                            <TabsTrigger value="payment">
-                                <Wallet className="mr-2 h-4 w-4" />
-                                Payment
-                            </TabsTrigger>
+                {!hasInvoices && (
+                    <p className="text-xs text-muted-foreground">
+                        No invoices available to record a payment against.
+                    </p>
+                )}
 
-                            <TabsTrigger value="status">
-                                <StickyNote className="mr-2 h-4 w-4" />
-                                Status & Notes
-                            </TabsTrigger>
-                        </TabsList>
+                {isEdit && (
+                    <p className="text-xs text-muted-foreground">
+                        The invoice linked to this payment cannot be changed.
+                    </p>
+                )}
 
-                        {/* ------------------------------------------------ */}
-                        {/* Tab 1 — Invoice (select, summary, amount, date)  */}
-                        {/* ------------------------------------------------ */}
-                        <TabsContent value="invoice" className="space-y-4 pt-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="invoice_id">
-                                    Invoice{" "}
-                                    <span className="text-destructive">*</span>
-                                </Label>
+                {errors.invoice_id && (
+                    <p className="text-xs text-destructive">
+                        {errors.invoice_id}
+                    </p>
+                )}
+            </div>
 
-                                <Select
-                                    value={
-                                        data.invoice_id !== null
-                                            ? String(data.invoice_id)
-                                            : undefined
-                                    }
-                                    onValueChange={(value) =>
-                                        setData("invoice_id", Number(value))
-                                    }
-                                    disabled={isEdit}
-                                >
-                                    <SelectTrigger id="invoice_id">
-                                        <SelectValue placeholder="Select an invoice" />
-                                    </SelectTrigger>
+            {/* Invoice summary */}
+            {selectedInvoice && (
+                <div className="rounded-lg border p-4">
+                    <div className="mb-3 flex items-center gap-2">
+                        <FileText className="h-4 w-4 text-muted-foreground" />
+                        <h3 className="font-medium">Invoice Summary</h3>
+                    </div>
 
-                                    <SelectContent>
-                                        {invoiceOptions.length === 0 ? (
-                                            <SelectItem
-                                                value="no-invoices"
-                                                disabled
-                                            >
-                                                No invoices available
-                                            </SelectItem>
-                                        ) : (
-                                            invoiceOptions.map((invoice) => (
-                                                <SelectItem
-                                                    key={invoice.id}
-                                                    value={String(invoice.id)}
-                                                >
-                                                    {invoice.invoice_number}
-                                                </SelectItem>
-                                            ))
-                                        )}
-                                    </SelectContent>
-                                </Select>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                        <div>
+                            <p className="text-xs text-muted-foreground">
+                                Invoice Total
+                            </p>
+                            <p className="font-semibold">
+                                {invoiceTotal.toLocaleString()}
+                            </p>
+                        </div>
 
-                                {errors.invoice_id && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.invoice_id}
-                                    </p>
-                                )}
+                        <div>
+                            <p className="text-xs text-muted-foreground">
+                                Amount Paid
+                            </p>
+                            <p className="font-semibold">
+                                {amountPaid.toLocaleString()}
+                            </p>
+                        </div>
 
-                                {isEdit && (
-                                    <p className="text-xs text-muted-foreground">
-                                        The invoice linked to this payment
-                                        cannot be changed.
-                                    </p>
-                                )}
-                            </div>
+                        <div>
+                            <p className="text-xs text-muted-foreground">
+                                Amount Due
+                            </p>
+                            <p className="font-semibold">
+                                {amountDue.toLocaleString()}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
 
-                            {selectedInvoice && (
-                                <div className="rounded-lg border p-4">
-                                    <div className="mb-3 flex items-center gap-2">
-                                        <FileText className="h-4 w-4 text-muted-foreground" />
-                                        <h3 className="font-medium">
-                                            Invoice Summary
-                                        </h3>
-                                    </div>
+            {/* Amount + Date */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                    <Label htmlFor="amount">
+                        Amount
+                        <span className="ml-1 text-destructive">*</span>
+                    </Label>
 
-                                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                                        <div>
-                                            <p className="text-xs text-muted-foreground">
-                                                Invoice Total
-                                            </p>
-                                            <p className="font-semibold">
-                                                {invoiceTotal.toLocaleString()}
-                                            </p>
-                                        </div>
+                    <Input
+                        id="amount"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={data.amount}
+                        onChange={(e) =>
+                            updateField("amount", Number(e.target.value))
+                        }
+                        placeholder="Enter amount"
+                        disabled={processing}
+                        required
+                        aria-invalid={Boolean(errors.amount)}
+                    />
 
-                                        <div>
-                                            <p className="text-xs text-muted-foreground">
-                                                Amount Paid
-                                            </p>
-                                            <p className="font-semibold">
-                                                {amountPaid.toLocaleString()}
-                                            </p>
-                                        </div>
+                    {errors.amount && (
+                        <p className="text-xs text-destructive">
+                            {errors.amount}
+                        </p>
+                    )}
+                </div>
 
-                                        <div>
-                                            <p className="text-xs text-muted-foreground">
-                                                Amount Due
-                                            </p>
-                                            <p className="font-semibold">
-                                                {amountDue.toLocaleString()}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
+                <div className="space-y-1.5">
+                    <Label htmlFor="payment_date">
+                        Payment Date
+                        <span className="ml-1 text-destructive">*</span>
+                    </Label>
 
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <div className="space-y-2">
-                                    <Label htmlFor="amount">
-                                        Amount{" "}
-                                        <span className="text-destructive">
-                                            *
-                                        </span>
-                                    </Label>
+                    <Input
+                        id="payment_date"
+                        type="date"
+                        value={data.payment_date ?? ""}
+                        onChange={(e) =>
+                            updateField("payment_date", e.target.value)
+                        }
+                        disabled={processing}
+                        required
+                        aria-invalid={Boolean(errors.payment_date)}
+                    />
 
-                                    <Input
-                                        id="amount"
-                                        type="number"
-                                        min="0.01"
-                                        step="0.01"
-                                        value={data.amount}
-                                        onChange={(e) =>
-                                            setData(
-                                                "amount",
-                                                Number(e.target.value),
-                                            )
-                                        }
-                                        placeholder="Enter amount"
-                                    />
+                    {errors.payment_date && (
+                        <p className="text-xs text-destructive">
+                            {errors.payment_date}
+                        </p>
+                    )}
+                </div>
+            </div>
 
-                                    {errors.amount && (
-                                        <p className="text-sm text-destructive">
-                                            {errors.amount}
-                                        </p>
-                                    )}
-                                </div>
+            {/* Payment method */}
+            <div className="space-y-1.5">
+                <Label htmlFor="payment_method_id">
+                    Payment Method
+                    <span className="ml-1 text-destructive">*</span>
+                </Label>
 
-                                <div className="space-y-2">
-                                    <Label htmlFor="payment_date">
-                                        Payment Date{" "}
-                                        <span className="text-destructive">
-                                            *
-                                        </span>
-                                    </Label>
+                <select
+                    id="payment_method_id"
+                    value={
+                        data.payment_method_id !== null
+                            ? String(data.payment_method_id)
+                            : ""
+                    }
+                    onChange={(event) =>
+                        updateField(
+                            "payment_method_id",
+                            event.target.value
+                                ? Number(event.target.value)
+                                : null,
+                        )
+                    }
+                    disabled={processing || isEdit || !hasPaymentMethods}
+                    required
+                    aria-invalid={Boolean(errors.payment_method_id)}
+                    className={inputClass}
+                >
+                    <option value="" disabled>
+                        Select payment method
+                    </option>
 
-                                    <Input
-                                        id="payment_date"
-                                        type="date"
-                                        value={data.payment_date ?? ""}
-                                        onChange={(e) =>
-                                            setData(
-                                                "payment_date",
-                                                e.target.value,
-                                            )
-                                        }
-                                    />
+                    {paymentMethods.map((method) => (
+                        <option key={method.id} value={method.id}>
+                            {method.name}
+                        </option>
+                    ))}
+                </select>
 
-                                    {errors.payment_date && (
-                                        <p className="text-sm text-destructive">
-                                            {errors.payment_date}
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
-                        </TabsContent>
+                {!hasPaymentMethods && (
+                    <p className="text-xs text-muted-foreground">
+                        No payment methods configured.
+                    </p>
+                )}
 
-                        {/* ------------------------------------------------ */}
-                        {/* Tab 2 — Payment method + dynamic config fields   */}
-                        {/* ------------------------------------------------ */}
-                        <TabsContent value="payment" className="space-y-4 pt-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="payment_method_id">
-                                    Payment Method{" "}
-                                    <span className="text-destructive">*</span>
-                                </Label>
+                {isEdit && (
+                    <p className="text-xs text-muted-foreground">
+                        The payment method cannot be changed after creation.
+                    </p>
+                )}
 
-                                <Select
-                                    value={
-                                        data.payment_method_id !== null
-                                            ? String(data.payment_method_id)
-                                            : undefined
-                                    }
-                                    onValueChange={(value) =>
-                                        setData(
-                                            "payment_method_id",
-                                            Number(value),
-                                        )
-                                    }
-                                    disabled={isEdit}
-                                >
-                                    <SelectTrigger id="payment_method_id">
-                                        <SelectValue placeholder="Select payment method" />
-                                    </SelectTrigger>
+                {errors.payment_method_id && (
+                    <p className="text-xs text-destructive">
+                        {errors.payment_method_id}
+                    </p>
+                )}
+            </div>
 
-                                    <SelectContent>
-                                        {paymentMethods.map((method) => (
-                                            <SelectItem
-                                                key={method.id}
-                                                value={String(method.id)}
-                                            >
-                                                {method.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+            {/* Dynamic method detail fields */}
+            {selectedMethod && methodFields.length > 0 && (
+                <div className="space-y-3">
+                    <div>
+                        <p className="text-sm font-medium">
+                            {selectedMethod.name} Details
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                            Provide the details required for this payment
+                            method.
+                        </p>
+                    </div>
 
-                                {errors.payment_method_id && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.payment_method_id}
-                                    </p>
-                                )}
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        {methodFields.map(renderDetailField)}
+                    </div>
+                </div>
+            )}
 
-                                {isEdit && (
-                                    <p className="text-xs text-muted-foreground">
-                                        The payment method cannot be changed
-                                        after creation.
-                                    </p>
-                                )}
-                            </div>
+            {selectedMethod && methodFields.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                    This payment method does not require additional details.
+                </p>
+            )}
 
-                            {!selectedMethod ? (
-                                <div className="flex items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                                    <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                                    Select a payment method to see its required
-                                    details.
-                                </div>
-                            ) : methodFields.length === 0 ? (
-                                <div className="flex items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                                    <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                                    This payment method does not require
-                                    additional details.
-                                </div>
-                            ) : (
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    {methodFields.map(renderDetailField)}
-                                </div>
-                            )}
-                        </TabsContent>
+            {/* Status */}
+            <div className="space-y-1.5">
+                <Label htmlFor="status">Status</Label>
 
-                        {/* ------------------------------------------------ */}
-                        {/* Tab 3 — Status & Notes                          */}
-                        {/* ------------------------------------------------ */}
-                        <TabsContent value="status" className="space-y-4 pt-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="status">Status</Label>
+                <select
+                    id="status"
+                    value={data.status}
+                    onChange={(event) =>
+                        updateField(
+                            "status",
+                            event.target.value as FormData["status"],
+                        )
+                    }
+                    disabled={processing}
+                    aria-invalid={Boolean(errors.status)}
+                    className={inputClass}
+                >
+                    {PAYMENT_STATUSES.map((status) => (
+                        <option key={status.value} value={status.value}>
+                            {status.label}
+                        </option>
+                    ))}
+                </select>
 
-                                <Select
-                                    value={data.status}
-                                    onValueChange={(value) =>
-                                        setData(
-                                            "status",
-                                            value as PaymentFormData["status"],
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger id="status">
-                                        <SelectValue placeholder="Select status" />
-                                    </SelectTrigger>
+                {errors.status && (
+                    <p className="text-xs text-destructive">{errors.status}</p>
+                )}
 
-                                    <SelectContent>
-                                        <SelectItem value="pending">
-                                            Pending
-                                        </SelectItem>
-                                        <SelectItem value="completed">
-                                            Completed
-                                        </SelectItem>
-                                        <SelectItem value="failed">
-                                            Failed
-                                        </SelectItem>
-                                        <SelectItem value="refunded">
-                                            Refunded
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
+                <p className="text-xs text-muted-foreground">
+                    New payments start as <em>pending</em> and can be completed
+                    once the payment has cleared.
+                </p>
+            </div>
 
-                                {errors.status && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.status}
-                                    </p>
-                                )}
+            {/* Notes */}
+            <div className="space-y-1.5">
+                <Label htmlFor="notes">Notes</Label>
 
-                                <p className="text-xs text-muted-foreground">
-                                    New payments start as <em>pending</em> and
-                                    can be completed once the payment has
-                                    cleared.
-                                </p>
-                            </div>
+                <Textarea
+                    id="notes"
+                    value={data.notes ?? ""}
+                    onChange={(e) =>
+                        updateField("notes", e.target.value || null)
+                    }
+                    placeholder="Additional payment notes..."
+                    rows={4}
+                    disabled={processing}
+                />
 
-                            <div className="space-y-2">
-                                <Label htmlFor="notes">Notes</Label>
-
-                                <Textarea
-                                    id="notes"
-                                    value={data.notes ?? ""}
-                                    onChange={(e) =>
-                                        setData("notes", e.target.value || null)
-                                    }
-                                    placeholder="Additional payment notes..."
-                                    rows={5}
-                                />
-
-                                {errors.notes && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.notes}
-                                    </p>
-                                )}
-                            </div>
-                        </TabsContent>
-                    </Tabs>
-
-                    <DialogFooter className="gap-2 sm:gap-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={handleReset}
-                            disabled={processing}
-                        >
-                            Reset
-                        </Button>
-
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={onCancel}
-                            disabled={processing}
-                        >
-                            Cancel
-                        </Button>
-
-                        <Button type="submit" disabled={processing}>
-                            {processing ? (
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            ) : (
-                                <Save className="mr-2 h-4 w-4" />
-                            )}
-
-                            {isEdit ? "Update Payment" : "Save Payment"}
-                        </Button>
-                    </DialogFooter>
-                </form>
-            </DialogContent>
-        </Dialog>
+                {errors.notes && (
+                    <p className="text-xs text-destructive">{errors.notes}</p>
+                )}
+            </div>
+        </ScrollableFormDialog>
     );
 }
