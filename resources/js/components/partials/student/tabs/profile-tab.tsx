@@ -3,9 +3,6 @@ import {
     Building2,
     CalendarDays,
     CheckCircle2,
-    CircleDot,
-    Clock,
-    Contact,
     GraduationCap,
     Hash,
     Layers,
@@ -22,10 +19,9 @@ import { Badge } from "@/components/ui/badge";
 import { ProfileSection } from "@/components/ui/profile-section";
 import { DetailRow } from "@/components/ui/detail-row";
 
-import { cn, formatDate, initialsOf } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 import type { Student, StudentGeo } from "@/types/student";
-import useAppData from "@/hooks/use-app-data";
 
 interface ProfileTabProps {
     student: Student;
@@ -35,26 +31,8 @@ function EmptyValue() {
     return <span className="italic text-muted-foreground">N/A</span>;
 }
 
-function GenderLabel({ gender }: { gender?: string | null }) {
-    if (!gender) return <EmptyValue />;
-
-    const labels: Record<string, string> = {
-        male: "Male",
-        female: "Female",
-        other: "Other",
-    };
-
-    return labels[gender.toLowerCase()] ?? gender;
-}
-
-/**
- * Resolve the geo data, preferring the grouped `geo` object and falling
- * back to the flat fields returned by StudentResource.
- */
 function resolveGeo(student: Student): StudentGeo {
-    if (student.geo) {
-        return student.geo;
-    }
+    if (student.geo) return student.geo;
 
     return {
         county_id: student.county_id ?? null,
@@ -69,22 +47,15 @@ function resolveGeo(student: Student): StudentGeo {
 }
 
 export function ProfileTab({ student }: ProfileTabProps) {
-    const { institutionType } = useAppData();
-
     const displayName = student.name?.trim() || "Unnamed student";
-
     const isActive = student.student_status === "active";
-
     const isAccountActive = student.status === "active";
 
     const classEnrolment = student.class_enrolment;
     const programmeEnrolment = student.programme_enrolment;
 
-    const isSchoolLevel =
-        institutionType === "primary" || institutionType === "secondary";
-
-    const isTertiaryLevel =
-        institutionType === "college" || institutionType === "university";
+    const isSchoolLevel = student.is_school_level;
+    const isTertiaryLevel = student.is_tertiary_level;
 
     const geo = resolveGeo(student);
 
@@ -127,18 +98,6 @@ export function ProfileTab({ student }: ProfileTabProps) {
                         )}
                     </DetailRow>
 
-                    <DetailRow icon={CircleDot} label="Gender">
-                        <GenderLabel gender={student.gender} />
-                    </DetailRow>
-
-                    <DetailRow icon={Contact} label="Initials">
-                        {initialsOf(displayName)}
-                    </DetailRow>
-
-                    <DetailRow icon={CalendarDays} label="Date of Birth">
-                        {formatDate(student.date_of_birth)}
-                    </DetailRow>
-
                     <DetailRow icon={MapPin} label="Residential Address">
                         {student.residential_address || <EmptyValue />}
                     </DetailRow>
@@ -149,10 +108,6 @@ export function ProfileTab({ student }: ProfileTabProps) {
                         <span className="font-medium">
                             {student.admission_number || <EmptyValue />}
                         </span>
-                    </DetailRow>
-
-                    <DetailRow icon={CalendarDays} label="Admission Date">
-                        {formatDate(student.admission_date)}
                     </DetailRow>
 
                     <DetailRow icon={CheckCircle2} label="Student Status">
@@ -185,7 +140,6 @@ export function ProfileTab({ student }: ProfileTabProps) {
 
             {/* Right column */}
             <div className="space-y-5">
-                {/* School-level placement */}
                 {isSchoolLevel && classEnrolment && (
                     <ProfileSection title="Academic Placement">
                         <DetailRow icon={School} label="Class">
@@ -208,7 +162,6 @@ export function ProfileTab({ student }: ProfileTabProps) {
                     </ProfileSection>
                 )}
 
-                {/* Tertiary-level placement */}
                 {isTertiaryLevel && programmeEnrolment && (
                     <ProfileSection title="Programme Placement">
                         <DetailRow icon={GraduationCap} label="Programme">
@@ -233,7 +186,6 @@ export function ProfileTab({ student }: ProfileTabProps) {
                     </ProfileSection>
                 )}
 
-                {/* Geo location */}
                 {hasGeo && (
                     <ProfileSection title="Location">
                         <DetailRow icon={MapPin} label="County">
@@ -253,26 +205,6 @@ export function ProfileTab({ student }: ProfileTabProps) {
                         </DetailRow>
                     </ProfileSection>
                 )}
-
-                <ProfileSection title="Personal & Identification Details">
-                    <DetailRow icon={MapPin} label="Nationality">
-                        {student.nationality || <EmptyValue />}
-                    </DetailRow>
-
-                    <DetailRow icon={Contact} label="Citizenship">
-                        {student.citizenship || <EmptyValue />}
-                    </DetailRow>
-                </ProfileSection>
-
-                <ProfileSection title="Additional Information">
-                    <DetailRow icon={CalendarDays} label="Created">
-                        {formatDate(student.created_at)}
-                    </DetailRow>
-
-                    <DetailRow icon={Clock} label="Last Updated">
-                        {formatDate(student.updated_at)}
-                    </DetailRow>
-                </ProfileSection>
             </div>
         </div>
     );

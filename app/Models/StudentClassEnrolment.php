@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StudentClassEnrolment extends Model
 {
@@ -15,6 +16,7 @@ class StudentClassEnrolment extends Model
         'academic_year_id',
         'class_id',
         'class_stream_id',
+        'pathway_id',
         'enrolment_date',
         'completion_date',
         'status',
@@ -50,9 +52,42 @@ class StudentClassEnrolment extends Model
         return $this->belongsTo(ClassStream::class, 'class_stream_id');
     }
 
-    public function stream(): ?Stream
+    public function pathway(): BelongsTo
+    {
+        return $this->belongsTo(Pathway::class);
+    }
+
+    public function studentSubjects(): HasMany
+    {
+        return $this->hasMany(StudentSubject::class);
+    }
+
+    // ---------------------------------------------------------------------
+    // Accessors
+    // ---------------------------------------------------------------------
+
+    /**
+     * Convenience accessor for the stream behind the class stream.
+     * Implemented as an accessor (not a relationship method) so Eloquent
+     * does not try to resolve it as a relation.
+     */
+    public function getStreamAttribute(): ?Stream
     {
         return $this->classStream?->stream;
+    }
+
+    public function getIsActiveAttribute(): bool
+    {
+        return in_array($this->status, ['enrolled', 'repeated']);
+    }
+
+    public function getDisplayLabelAttribute(): string
+    {
+        $class = $this->class?->name ?? 'N/A';
+        $stream = $this->stream?->name;
+        $year = $this->academicYear?->code ?? '';
+
+        return trim("{$year} {$class}" . ($stream ? " - {$stream}" : ''));
     }
 
     // ---------------------------------------------------------------------
@@ -97,24 +132,6 @@ class StudentClassEnrolment extends Model
     public function scopeActive($query)
     {
         return $query->whereIn('status', ['enrolled', 'repeated']);
-    }
-
-    // ---------------------------------------------------------------------
-    // Accessors
-    // ---------------------------------------------------------------------
-
-    public function getIsActiveAttribute(): bool
-    {
-        return in_array($this->status, ['enrolled', 'repeated']);
-    }
-
-    public function getDisplayLabelAttribute(): string
-    {
-        $class = $this->class?->name ?? 'N/A';
-        $stream = $this->stream?->name;
-        $year = $this->academicYear?->code ?? '';
-
-        return trim("{$year} {$class}" . ($stream ? " - {$stream}" : ''));
     }
 
     // ---------------------------------------------------------------------

@@ -67,6 +67,8 @@ class ClassModel extends Model
     */
 
     /**
+     * A class belongs to exactly one curriculum.
+     *
      * @return BelongsTo<Curriculum, $this>
      */
     public function curriculum(): BelongsTo
@@ -90,8 +92,8 @@ class ClassModel extends Model
         return $this->belongsToMany(
             Stream::class,
             'class_streams',
-            'class_id',      // foreign pivot key — this model on the pivot
-            'stream_id',     // related pivot key — Stream on the pivot
+            'class_id',
+            'stream_id',
         )
             ->using(ClassStream::class)
             ->withPivot(['capacity', 'is_active'])
@@ -141,8 +143,6 @@ class ClassModel extends Model
     }
 
     /**
-     * Reusable filter scope for the index controller.
-     *
      * @param  array<string, mixed>  $filters
      */
     public function scopeFiltered(Builder $query, array $filters): Builder
@@ -215,6 +215,20 @@ class ClassModel extends Model
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * Whether this class's curriculum matches the given code (e.g. 'CBC').
+     */
+    public function curriculumIs(string $code): bool
+    {
+        $current = $this->curriculum?->code;
+
+        return $current !== null
+            && strcasecmp($current, $code) === 0;
+    }
+
+    /**
+     * Next class in the same curriculum (for promotion).
+     */
     public function nextClass(): ?self
     {
         return static::where('curriculum_id', $this->curriculum_id)
@@ -223,6 +237,9 @@ class ClassModel extends Model
             ->first();
     }
 
+    /**
+     * Previous class in the same curriculum.
+     */
     public function previousClass(): ?self
     {
         return static::where('curriculum_id', $this->curriculum_id)

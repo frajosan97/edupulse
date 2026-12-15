@@ -16,9 +16,6 @@ class StudentResource extends JsonResource
 {
     protected ?string $institutionLevel = null;
 
-    /**
-     * Set the institution type before resolving the resource.
-     */
     public function withInstitutionLevel(string $institutionLevel): static
     {
         $this->institutionLevel = $institutionLevel;
@@ -26,9 +23,6 @@ class StudentResource extends JsonResource
         return $this;
     }
 
-    /**
-     * Determine whether this is a school-level institution.
-     */
     protected function isSchoolLevel(): bool
     {
         return in_array($this->institutionLevel, [
@@ -37,9 +31,6 @@ class StudentResource extends JsonResource
         ], true);
     }
 
-    /**
-     * Determine whether this is a tertiary institution.
-     */
     protected function isTertiaryLevel(): bool
     {
         return in_array($this->institutionLevel, [
@@ -48,9 +39,10 @@ class StudentResource extends JsonResource
         ], true);
     }
 
-    /**
-     * Get the active class enrolment.
-     */
+    /* ---------------------------------------------------------------------
+     | Current enrolments
+     | --------------------------------------------------------------------- */
+
     protected function classEnrolment(): ?array
     {
         if (!$this->resource->relationLoaded('classEnrolments')) {
@@ -58,7 +50,9 @@ class StudentResource extends JsonResource
         }
 
         $enrolment = $this->resource->classEnrolments
-            ->firstWhere('is_active', true);
+            ->whereIn('status', ['enrolled', 'repeated'])
+            ->sortByDesc('id')
+            ->first();
 
         if (!$enrolment) {
             return null;
@@ -71,7 +65,7 @@ class StudentResource extends JsonResource
             'class_id' => $enrolment->class_id,
             'class_name' => $enrolment->class?->name,
             'class_stream_id' => $enrolment->class_stream_id,
-            'stream_name' => $enrolment->classStream?->name,
+            'stream_name' => $enrolment->classStream?->stream?->name,
             'enrolment_date' => $enrolment->enrolment_date,
             'status' => $enrolment->status,
             'is_active' => (bool) $enrolment->is_active,
@@ -79,9 +73,6 @@ class StudentResource extends JsonResource
         ];
     }
 
-    /**
-     * Get the active programme enrolment.
-     */
     protected function programmeEnrolment(): ?array
     {
         if (!$this->resource->relationLoaded('programmeEnrolments')) {
@@ -89,7 +80,9 @@ class StudentResource extends JsonResource
         }
 
         $enrolment = $this->resource->programmeEnrolments
-            ->firstWhere('is_active', true);
+            ->whereIn('status', ['enrolled', 'deferred'])
+            ->sortByDesc('id')
+            ->first();
 
         if (!$enrolment) {
             return null;
@@ -112,9 +105,121 @@ class StudentResource extends JsonResource
         ];
     }
 
-    /**
-     * Get the geo location data from the related user.
-     */
+    /* ---------------------------------------------------------------------
+     | Enrolment history
+     | --------------------------------------------------------------------- */
+
+    protected function classEnrolmentHistory(): array
+    {
+        if (!$this->resource->relationLoaded('classEnrolments')) {
+            return [];
+        }
+
+        return $this->resource->classEnrolments
+            ->sortByDesc('id')
+            ->map(fn($e) => [
+                'id' => $e->id,
+                'academic_year_id' => $e->academic_year_id,
+                'academic_year_code' => $e->academicYear?->code,
+                'class_id' => $e->class_id,
+                'class_name' => $e->class?->name,
+                'class_stream_id' => $e->class_stream_id,
+                'stream_name' => $e->classStream?->stream?->name,
+                'status' => $e->status,
+                'enrolment_date' => $e->enrolment_date,
+                'completion_date' => $e->completion_date,
+                'remarks' => $e->remarks,
+                'display_label' => $e->display_label,
+            ])
+            ->values()
+            ->all();
+    }
+
+    protected function programmeEnrolmentHistory(): array
+    {
+        if (!$this->resource->relationLoaded('programmeEnrolments')) {
+            return [];
+        }
+
+        return $this->resource->programmeEnrolments
+            ->sortByDesc('id')
+            ->map(fn($e) => [
+                'id' => $e->id,
+                'academic_year_id' => $e->academic_year_id,
+                'academic_year_code' => $e->academicYear?->code,
+                'programme_id' => $e->programme_id,
+                'programme_name' => $e->programme?->name,
+                'course_id' => $e->course_id,
+                'course_name' => $e->course?->name,
+                'status' => $e->status,
+                'enrolment_date' => $e->enrolment_date,
+                'completion_date' => $e->completion_date,
+                'remarks' => $e->remarks,
+                'display_label' => $e->display_label,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /* ---------------------------------------------------------------------
+     | Guardians
+     |
+     | Guardian model stores profile fields; name/email/phone live on the
+     | related User; relationship + permission flags live on the
+     | student_guardian pivot. Field names here match what the frontend
+     | form expects (is_primary_contact, can_collect).
+     | --------------------------------------------------------------------- */
+
+    protected function guardians(): array
+    {
+        if (!$this->resource->relationLoaded('guardians')) {
+            return [];
+        }
+
+        return $this->resource->guardians
+            ->map(function ($g) {
+                /** @var \App\Models\Guardian $g */
+                $user = $g->relationLoaded('user') ? $g->user : null;
+                $pivot = $g->pivot;
+
+                $firstName = $user?->first_name ?? '';
+                $middleName = $user?->middle_name;
+                $lastName = $user?->last_name ?? '';
+
+                return [
+                    'id' => $g->id,
+                    'user_id' => $g->user_id,
+
+                    'first_name' => $firstName,
+                    'middle_name' => $middleName,
+                    'last_name' => $lastName,
+                    'full_name' => trim(implode(' ', array_filter([
+                        $firstName,
+                        $middleName,
+                        $lastName,
+                    ]))),
+
+                    'email' => $user?->email,
+                    'phone' => $user?->phone,
+                    'alternative_phone' => $g->alternative_phone,
+                    'occupation' => $g->occupation,
+                    'residential_address' => $g->residential_address,
+
+                    // Pivot → frontend field names
+                    'relationship' => $pivot?->relationship,
+                    'is_primary_contact' => (bool) ($pivot?->is_primary ?? false),
+                    'is_emergency_contact' => (bool) ($pivot?->is_emergency_contact ?? false),
+                    'can_collect' => (bool) ($pivot?->can_pickup_student ?? false),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /* ---------------------------------------------------------------------
+     | Geo
+     | --------------------------------------------------------------------- */
+
     protected function geoLocation(): ?array
     {
         $user = $this->resource->relationLoaded('user')
@@ -128,21 +233,19 @@ class StudentResource extends JsonResource
         return [
             'county_id' => $user->county_id,
             'county_name' => $user->county?->name,
-
             'constituency_id' => $user->constituency_id,
             'constituency_name' => $user->constituency?->name,
-
             'ward_id' => $user->ward_id,
             'ward_name' => $user->ward?->name,
-
             'location_id' => $user->location_id,
             'location_name' => $user->location?->name,
         ];
     }
 
-    /**
-     * Transform the resource into an array.
-     */
+    /* ---------------------------------------------------------------------
+     | Transform
+     | --------------------------------------------------------------------- */
+
     public function toArray(Request $request): array
     {
         $user = $this->resource->relationLoaded('user')
@@ -165,40 +268,25 @@ class StudentResource extends JsonResource
             : null;
 
         return [
-            /*
-            |--------------------------------------------------------------------------
-            | Identity - users table
-            |--------------------------------------------------------------------------
-            */
-
+            // Identity
             'user_id' => $this->user_id,
-
             'name' => $fullName,
             'first_name' => $user?->first_name,
             'middle_name' => $user?->middle_name,
             'last_name' => $user?->last_name,
-
             'initials' => $initials,
-
             'email' => $user?->email,
             'phone' => $user?->phone,
             'gender' => $user?->gender,
             'gender_label' => $user?->gender_label,
             'avatar_url' => $user?->avatar_url,
-
             'status' => $user?->status,
             'status_label' => $user?->status_label,
             'can_login' => $user?->can_login,
             'password_changed' => (bool) ($user?->password_changed ?? false),
 
-            /*
-            |--------------------------------------------------------------------------
-            | Student profile - students table
-            |--------------------------------------------------------------------------
-            */
-
+            // Student profile
             'id' => $this->id,
-
             'admission_number' => $this->admission_number,
             'admission_date' => $this->admission_date,
             'date_of_birth' => $this->date_of_birth,
@@ -206,26 +294,17 @@ class StudentResource extends JsonResource
             'nationality' => $this->nationality,
             'citizenship' => $this->citizenship,
             'residential_address' => $this->residential_address,
-
             'student_status' => $this->student_status,
             'student_status_label' => $this->student_status_label,
             'is_active' => (bool) $this->is_active,
 
-            /*
-            |--------------------------------------------------------------------------
-            | Geo location - users table
-            |--------------------------------------------------------------------------
-            */
-
+            // Geo (flat)
             'county_id' => $user?->county_id,
             'county_name' => $user?->county?->name,
-
             'constituency_id' => $user?->constituency_id,
             'constituency_name' => $user?->constituency?->name,
-
             'ward_id' => $user?->ward_id,
             'ward_name' => $user?->ward?->name,
-
             'location_id' => $user?->location_id,
             'location_name' => $user?->location?->name,
 
@@ -234,12 +313,11 @@ class StudentResource extends JsonResource
                 fn() => $this->geoLocation()
             ),
 
-            /*
-            |--------------------------------------------------------------------------
-            | Complete user relationship
-            |--------------------------------------------------------------------------
-            */
+            // Institution flags
+            'is_school_level' => $this->isSchoolLevel(),
+            'is_tertiary_level' => $this->isTertiaryLevel(),
 
+            // Complete user
             'user' => $this->whenLoaded('user', function () use ($user) {
                 if (!$user) {
                     return null;
@@ -260,8 +338,6 @@ class StudentResource extends JsonResource
                     'gender' => $user->gender,
                     'avatar_url' => $user->avatar_url,
                     'status' => $user->status,
-
-                    // Geo
                     'county_id' => $user->county_id,
                     'county_name' => $user->county?->name,
                     'constituency_id' => $user->constituency_id,
@@ -273,38 +349,30 @@ class StudentResource extends JsonResource
                 ];
             }),
 
-            /*
-            |--------------------------------------------------------------------------
-            | Identifiers
-            |--------------------------------------------------------------------------
-            */
-
             'identifiers' => $this->whenLoaded('identifiers'),
 
-            /*
-            |--------------------------------------------------------------------------
-            | Institution-specific enrolment
-            |--------------------------------------------------------------------------
-            */
-
+            // Current enrolment
             'class_enrolment' => $this->when(
-                $this->isSchoolLevel()
-                && $this->resource->relationLoaded('classEnrolments'),
+                $this->isSchoolLevel() && $this->resource->relationLoaded('classEnrolments'),
                 fn() => $this->classEnrolment()
             ),
-
             'programme_enrolment' => $this->when(
-                $this->isTertiaryLevel()
-                && $this->resource->relationLoaded('programmeEnrolments'),
+                $this->isTertiaryLevel() && $this->resource->relationLoaded('programmeEnrolments'),
                 fn() => $this->programmeEnrolment()
             ),
 
-            /*
-            |--------------------------------------------------------------------------
-            | Timestamps
-            |--------------------------------------------------------------------------
-            */
+            // Enrolment history
+            'class_enrolment_history' => $this->isSchoolLevel()
+                ? $this->classEnrolmentHistory()
+                : [],
+            'programme_enrolment_history' => $this->isTertiaryLevel()
+                ? $this->programmeEnrolmentHistory()
+                : [],
 
+            // Guardians
+            'guardians' => $this->guardians(),
+
+            // Timestamps
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
             'deleted_at' => $this->deleted_at,

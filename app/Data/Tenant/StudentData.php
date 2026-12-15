@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 final readonly class StudentData
 {
     /**
+     * @param  array<int, array<string, mixed>>  $guardians
      * @param  array<int, int>  $subject_ids   // primary/secondary only
      * @param  array<int, int>  $unit_ids      // college/university only
      */
@@ -48,6 +49,9 @@ final readonly class StudentData
         // optional selections
         public array $subject_ids = [],
         public array $unit_ids = [],
+
+        // guardians
+        public array $guardians = [],
     ) {
     }
 
@@ -84,6 +88,8 @@ final readonly class StudentData
 
             subject_ids: self::intList($request->input('subject_ids', [])),
             unit_ids: self::intList($request->input('unit_ids', [])),
+
+            guardians: self::guardianList($request->input('guardians', [])),
         );
     }
 
@@ -117,5 +123,39 @@ final readonly class StudentData
         }
 
         return array_values(array_map('intval', $value));
+    }
+
+    /**
+     * Normalize the guardians payload. Field names here are what the
+     * frontend sends (is_primary_contact / can_collect); the service maps
+     * them to the pivot columns (is_primary / can_pickup_student).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function guardianList(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        return collect($value)
+            ->filter(fn($g) => is_array($g))
+            ->map(fn(array $g) => [
+                'id' => isset($g['id']) && $g['id'] !== '' ? (int) $g['id'] : null,
+                'first_name' => (string) ($g['first_name'] ?? ''),
+                'middle_name' => self::nullableString($g['middle_name'] ?? null),
+                'last_name' => (string) ($g['last_name'] ?? ''),
+                'relationship' => (string) ($g['relationship'] ?? ''),
+                'phone' => (string) ($g['phone'] ?? ''),
+                'alternative_phone' => self::nullableString($g['alternative_phone'] ?? null),
+                'email' => self::nullableString($g['email'] ?? null),
+                'occupation' => self::nullableString($g['occupation'] ?? null),
+                'residential_address' => self::nullableString($g['residential_address'] ?? null),
+                'is_primary_contact' => (bool) ($g['is_primary_contact'] ?? false),
+                'is_emergency_contact' => (bool) ($g['is_emergency_contact'] ?? false),
+                'can_collect' => (bool) ($g['can_collect'] ?? false),
+            ])
+            ->values()
+            ->all();
     }
 }

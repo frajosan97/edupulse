@@ -95,6 +95,7 @@ export function GuardiansTab({ data, errors, setData }: TabSharedProps) {
                     size="sm"
                     onClick={addGuardian}
                     variant="outline"
+                    aria-label="Add guardian"
                 >
                     <Plus className="mr-2 h-4 w-4" />
                     Add guardian
@@ -191,7 +192,7 @@ export function GuardiansTab({ data, errors, setData }: TabSharedProps) {
                                 error={getGuardianError(index, "middle_name")}
                             >
                                 <Input
-                                    value={guardian.middle_name}
+                                    value={guardian.middle_name ?? ""}
                                     onChange={(e) =>
                                         updateGuardian(
                                             index,
@@ -269,7 +270,7 @@ export function GuardiansTab({ data, errors, setData }: TabSharedProps) {
                             >
                                 <Input
                                     type="tel"
-                                    value={guardian.alternative_phone}
+                                    value={guardian.alternative_phone ?? ""}
                                     onChange={(e) =>
                                         updateGuardian(
                                             index,
@@ -287,7 +288,7 @@ export function GuardiansTab({ data, errors, setData }: TabSharedProps) {
                             >
                                 <Input
                                     type="email"
-                                    value={guardian.email}
+                                    value={guardian.email ?? ""}
                                     onChange={(e) =>
                                         updateGuardian(
                                             index,
@@ -304,7 +305,7 @@ export function GuardiansTab({ data, errors, setData }: TabSharedProps) {
                                 error={getGuardianError(index, "occupation")}
                             >
                                 <Input
-                                    value={guardian.occupation}
+                                    value={guardian.occupation ?? ""}
                                     onChange={(e) =>
                                         updateGuardian(
                                             index,
@@ -324,7 +325,7 @@ export function GuardiansTab({ data, errors, setData }: TabSharedProps) {
                                 )}
                             >
                                 <Input
-                                    value={guardian.residential_address}
+                                    value={guardian.residential_address ?? ""}
                                     onChange={(e) =>
                                         updateGuardian(
                                             index,

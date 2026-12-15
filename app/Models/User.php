@@ -482,25 +482,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /* -----------------------------------------------------------------
-     | Assessment / academic-record actor relationships
-     |-----------------------------------------------------------------*/
-
-    public function enteredAssessmentResults(): HasMany
-    {
-        return $this->hasMany(AssessmentResult::class, 'entered_by');
-    }
-
-    public function verifiedAssessmentResults(): HasMany
-    {
-        return $this->hasMany(AssessmentResult::class, 'verified_by');
-    }
-
-    public function publishedAcademicRecords(): HasMany
-    {
-        return $this->hasMany(AcademicRecord::class, 'published_by');
-    }
-
-    /* -----------------------------------------------------------------
      | Role accessors
      |-----------------------------------------------------------------*/
 

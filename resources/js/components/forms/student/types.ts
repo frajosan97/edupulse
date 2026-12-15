@@ -46,20 +46,33 @@ export interface StudentFormValues {
     class_id: number | null;
     class_stream_id: number | null;
 
+    // school branch — drives subject auto-sync
+    curriculum_id: number | null;
+    pathway_id: number | null;
+
     programme_id: number | null;
     course_id: number | null;
 
-    // optional geography
+    // optional geography — ids + cached labels for review display
     county_id: number | null;
     constituency_id: number | null;
     ward_id: number | null;
     location_id: number | null;
+    county_label: string | null;
+    constituency_label: string | null;
+    ward_label: string | null;
+    location_label: string | null;
 
     guardians: GuardianFormValues[];
 }
 
 export type StudentFormData = ReturnType<typeof Object>;
-export type TabKey = "identity" | "guardians" | "location" | "enrolment" | "review";
+export type TabKey =
+    | "identity"
+    | "guardians"
+    | "location"
+    | "enrolment"
+    | "review";
 
 export type StudentWithGuardians = Student & {
     guardians?: GuardianFormValues[];
@@ -143,6 +156,9 @@ export const DEFAULT_VALUES: StudentFormValues = {
     class_id: null,
     class_stream_id: null,
 
+    curriculum_id: null,
+    pathway_id: null,
+
     programme_id: null,
     course_id: null,
 
@@ -150,6 +166,10 @@ export const DEFAULT_VALUES: StudentFormValues = {
     constituency_id: null,
     ward_id: null,
     location_id: null,
+    county_label: null,
+    constituency_label: null,
+    ward_label: null,
+    location_label: null,
 
     guardians: [],
 };
@@ -159,8 +179,7 @@ export function defaultsFrom(student?: Student): StudentFormValues {
         return { ...DEFAULT_VALUES, guardians: [] };
     }
 
-    const existingGuardians =
-        (student as StudentWithGuardians).guardians ?? [];
+    const existingGuardians = student.guardians ?? [];
 
     return {
         first_name: student.first_name ?? "",
@@ -182,6 +201,9 @@ export function defaultsFrom(student?: Student): StudentFormValues {
         class_id: student.class_enrolment?.class_id ?? null,
         class_stream_id: student.class_enrolment?.class_stream_id ?? null,
 
+        curriculum_id: student.class_enrolment?.curriculum_id ?? null,
+        pathway_id: student.class_enrolment?.pathway_id ?? null,
+
         programme_id: student.programme_enrolment?.programme_id ?? null,
         course_id: student.programme_enrolment?.course_id ?? null,
 
@@ -190,9 +212,25 @@ export function defaultsFrom(student?: Student): StudentFormValues {
         ward_id: student.ward_id ?? null,
         location_id: student.location_id ?? null,
 
+        county_label: student.county_name ?? null,
+        constituency_label: student.constituency_name ?? null,
+        ward_label: student.ward_name ?? null,
+        location_label: student.location_name ?? null,
+
         guardians: existingGuardians.map((guardian) => ({
-            ...createEmptyGuardian(),
-            ...guardian,
+            id: guardian.id,
+            first_name: guardian.first_name ?? "",
+            middle_name: guardian.middle_name ?? "",
+            last_name: guardian.last_name ?? "",
+            relationship: guardian.relationship ?? "",
+            phone: guardian.phone ?? "",
+            alternative_phone: guardian.alternative_phone ?? "",
+            email: guardian.email ?? "",
+            occupation: guardian.occupation ?? "",
+            residential_address: guardian.residential_address ?? "",
+            is_primary_contact: guardian.is_primary_contact,
+            is_emergency_contact: guardian.is_emergency_contact,
+            can_collect: guardian.can_collect,
         })),
     };
 }

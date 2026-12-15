@@ -51,14 +51,16 @@ import {
     destroy as studentsDestroy,
 } from "@/routes/students";
 
-import type { Student, StudentFilters, StatusOption } from "@/types/student";
+import type { StatusOption, Student, StudentFilters } from "@/types/student";
 
 /* -------------------------------------------------------------------------- */
 
 interface Props {
     students: PaginatedData<Student>;
     filters?: Partial<StudentFilters>;
-    options: { statuses: StatusOption[] };
+    options: {
+        statuses: StatusOption[];
+    };
     can: {
         create: boolean;
         update: boolean;
@@ -103,7 +105,6 @@ function StudentAvatar({
             {safeSrc && (
                 <AvatarImage src={safeSrc} alt={safeName || "Student"} />
             )}
-
             <AvatarFallback className="text-xs font-semibold text-foreground">
                 {fallback}
             </AvatarFallback>
@@ -166,6 +167,12 @@ export default function StudentIndex({
             sort: filters?.sort ?? DEFAULT_FILTERS.sort,
             dir: filters?.dir === "asc" ? "asc" : "desc",
             per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
+
+            constituency_id: filters?.constituency_id ?? null,
+            ward_id: filters?.ward_id ?? null,
+            location_id: filters?.location_id ?? null,
+            gender: filters?.gender ?? "",
+            enrolment_status: filters?.enrolment_status ?? "",
         }),
         [filters],
     );
@@ -186,17 +193,11 @@ export default function StudentIndex({
             } else {
                 toast.success(t.message);
             }
-
             return;
         }
 
-        if (flash?.success) {
-            toast.success(flash.success);
-        }
-
-        if (flash?.error) {
-            toast.error(flash.error);
-        }
+        if (flash?.success) toast.success(flash.success);
+        if (flash?.error) toast.error(flash.error);
     }, [flash?.toast, flash?.success, flash?.error]);
 
     /* ---------------------------------------------------------------------- */
@@ -210,15 +211,12 @@ export default function StudentIndex({
 
         router.delete(studentsDestroy(deleteTarget.id).url, {
             preserveScroll: true,
-
             onSuccess: () => {
                 setDeleteTarget(null);
             },
-
             onError: () => {
                 toast.error("Failed to delete student.");
             },
-
             onFinish: () => {
                 setDeleting(false);
             },
@@ -226,34 +224,62 @@ export default function StudentIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Status Filter                                                          */
+    /* Filter helpers                                                         */
     /* ---------------------------------------------------------------------- */
 
-    const setStatus = (value: string) => {
-        const params: Record<string, string | number> = {
-            per_page: resolvedFilters.per_page,
-            sort: resolvedFilters.sort,
-            dir: resolvedFilters.dir,
-        };
+    const buildParams = useCallback(
+        (overrides: Partial<StudentFilters> = {}) => {
+            const merged = { ...resolvedFilters, ...overrides };
 
-        if (resolvedFilters.search) {
-            params.search = resolvedFilters.search;
-        }
+            const params: Record<string, string | number> = {
+                per_page: merged.per_page,
+                sort: merged.sort,
+                dir: merged.dir,
+            };
 
-        if (value && value !== "all") {
-            params.status = value;
-        }
+            if (merged.search) params.search = merged.search;
+            if (merged.status) params.status = merged.status;
+            if (merged.gender) params.gender = merged.gender;
+            if (merged.enrolment_status)
+                params.enrolment_status = merged.enrolment_status;
+            if (merged.constituency_id)
+                params.constituency_id = merged.constituency_id;
+            if (merged.ward_id) params.ward_id = merged.ward_id;
+            if (merged.location_id) params.location_id = merged.location_id;
+            if (merged.trashed) params.trashed = merged.trashed;
 
-        router.get(
-            studentsIndex({ query: params }).url,
-            {},
-            {
-                preserveScroll: true,
-                preserveState: true,
-                replace: true,
-            },
-        );
-    };
+            return params;
+        },
+        [resolvedFilters],
+    );
+
+    const applyFilter = useCallback(
+        (overrides: Partial<StudentFilters>) => {
+            router.get(
+                studentsIndex({ query: buildParams(overrides) }).url,
+                {},
+                {
+                    preserveScroll: true,
+                    preserveState: true,
+                    replace: true,
+                },
+            );
+        },
+        [buildParams],
+    );
+
+    const setStatus = (value: string) =>
+        applyFilter({
+            status: value === "all" ? "" : (value as StudentFilters["status"]),
+        });
+
+    const setGender = (value: string) =>
+        applyFilter({
+            gender: value === "all" ? "" : (value as StudentFilters["gender"]),
+        });
+
+    const setEnrolmentStatus = (value: string) =>
+        applyFilter({ enrolment_status: value === "all" ? "" : value });
 
     /* ---------------------------------------------------------------------- */
     /* DataTable Route                                                        */
@@ -300,7 +326,6 @@ export default function StudentIndex({
                                 <div className="truncate font-medium text-foreground">
                                     {studentName}
                                 </div>
-
                                 <div className="flex items-center gap-2 truncate text-xs text-muted-foreground">
                                     <span className="truncate">
                                         {s.email || "No email address"}
@@ -433,26 +458,82 @@ export default function StudentIndex({
                         ) : null
                     }
                     toolbar={
-                        <Select
-                            value={resolvedFilters.status || "all"}
-                            onValueChange={setStatus}
-                        >
-                            <SelectTrigger className="h-9 w-[160px] border-border bg-muted/50">
-                                <SelectValue placeholder="Status" />
-                            </SelectTrigger>
-
-                            <SelectContent>
-                                <SelectItem value="all">
-                                    All statuses
-                                </SelectItem>
-
-                                {(options.statuses ?? []).map((s) => (
-                                    <SelectItem key={s.value} value={s.value}>
-                                        {s.label}
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Select
+                                value={resolvedFilters.status || "all"}
+                                onValueChange={setStatus}
+                            >
+                                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
+                                    <SelectValue placeholder="Status" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        All statuses
                                     </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
+                                    {(options.statuses ?? []).map((s) => (
+                                        <SelectItem
+                                            key={s.value}
+                                            value={s.value}
+                                        >
+                                            {s.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+
+                            <Select
+                                value={resolvedFilters.gender || "all"}
+                                onValueChange={setGender}
+                            >
+                                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
+                                    <SelectValue placeholder="Gender" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        All genders
+                                    </SelectItem>
+                                    <SelectItem value="male">Male</SelectItem>
+                                    <SelectItem value="female">
+                                        Female
+                                    </SelectItem>
+                                    <SelectItem value="other">Other</SelectItem>
+                                </SelectContent>
+                            </Select>
+
+                            <Select
+                                value={
+                                    resolvedFilters.enrolment_status || "all"
+                                }
+                                onValueChange={setEnrolmentStatus}
+                            >
+                                <SelectTrigger className="h-9 w-[160px] border-border bg-muted/50">
+                                    <SelectValue placeholder="Enrolment" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        Any enrolment
+                                    </SelectItem>
+                                    <SelectItem value="enrolled">
+                                        Enrolled
+                                    </SelectItem>
+                                    <SelectItem value="repeated">
+                                        Repeated
+                                    </SelectItem>
+                                    <SelectItem value="completed">
+                                        Completed
+                                    </SelectItem>
+                                    <SelectItem value="deferred">
+                                        Deferred
+                                    </SelectItem>
+                                    <SelectItem value="transferred">
+                                        Transferred
+                                    </SelectItem>
+                                    <SelectItem value="withdrawn">
+                                        Withdrawn
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
                     }
                     actions={(s) => {
                         const studentName = s.name?.trim() || "this student";
@@ -506,7 +587,6 @@ export default function StudentIndex({
                     }}
                 />
 
-                {/* Delete Confirmation */}
                 <AlertDialog
                     open={!!deleteTarget}
                     onOpenChange={(open) => {
@@ -559,10 +639,6 @@ export default function StudentIndex({
         </>
     );
 }
-
-/* -------------------------------------------------------------------------- */
-/* Layout                                                                     */
-/* -------------------------------------------------------------------------- */
 
 StudentIndex.layout = {
     breadcrumbs: [{ title: "Students", href: "/students" }],

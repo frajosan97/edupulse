@@ -11,30 +11,22 @@ return new class extends Migration {
         |--------------------------------------------------------------------------
         | Curricula
         |--------------------------------------------------------------------------
-        | Examples: CBC, 8-4-4.
         */
 
         Schema::create('curricula', function (Blueprint $table) {
             $table->id();
-
             $table->string('name', 150);
             $table->string('code', 50)->unique();
-
             $table->text('description')->nullable();
-
             $table->boolean('is_default')->default(false);
             $table->boolean('is_active')->default(true);
-
             $table->timestamps();
         });
-
 
         /*
         |--------------------------------------------------------------------------
         | Classes
         |--------------------------------------------------------------------------
-        | Examples: Grade 1, Grade 2, Grade 9, Form 1, Form 2.
-        | Each class belongs to a curriculum.
         */
 
         Schema::create('classes', function (Blueprint $table) {
@@ -47,9 +39,7 @@ return new class extends Migration {
             $table->string('name', 100);
             $table->string('code', 50);
 
-            // Order of progression: Grade 1 = 1, Grade 2 = 2, etc.
             $table->unsignedSmallInteger('level_order')->default(1);
-
             $table->boolean('is_active')->default(true);
 
             $table->timestamps();
@@ -62,33 +52,24 @@ return new class extends Migration {
             $table->index(['curriculum_id', 'level_order']);
         });
 
-
         /*
         |--------------------------------------------------------------------------
         | Streams
         |--------------------------------------------------------------------------
-        | Reusable stream labels.
-        | Examples: East, West, North, Boys, Girls, Blue.
         */
 
         Schema::create('streams', function (Blueprint $table) {
             $table->id();
-
             $table->string('name', 100);
             $table->string('code', 50)->unique();
-
             $table->boolean('is_active')->default(true);
-
             $table->timestamps();
         });
-
 
         /*
         |--------------------------------------------------------------------------
         | Class Streams
         |--------------------------------------------------------------------------
-        | Connects a class to its available streams.
-        | A stream can be reused across different classes.
         */
 
         Schema::create('class_streams', function (Blueprint $table) {
@@ -103,7 +84,6 @@ return new class extends Migration {
                 ->restrictOnDelete();
 
             $table->unsignedInteger('capacity')->nullable();
-
             $table->boolean('is_active')->default(true);
 
             $table->timestamps();
@@ -117,16 +97,10 @@ return new class extends Migration {
             $table->index(['stream_id', 'is_active']);
         });
 
-
         /*
         |--------------------------------------------------------------------------
         | Student Class Enrolments
         |--------------------------------------------------------------------------
-        | Records the class and optional stream a student belongs to
-        | during a particular academic year.
-        |
-        | A new record is created when a student progresses to another
-        | class in the following academic year.
         */
 
         Schema::create('student_class_enrolments', function (Blueprint $table) {
@@ -147,6 +121,13 @@ return new class extends Migration {
             $table->foreignId('class_stream_id')
                 ->nullable()
                 ->constrained('class_streams')
+                ->nullOnDelete();
+
+            // Pathway (CBC only) — null for 8-4-4 and CBC classes with no pathway.
+            $table->foreignId('pathway_id')
+                ->nullable()
+                ->after('class_stream_id')
+                ->constrained('pathways')
                 ->nullOnDelete();
 
             $table->date('enrolment_date')->nullable();
@@ -173,6 +154,8 @@ return new class extends Migration {
                 ['class_stream_id', 'status'],
                 'student_class_stream_status_index'
             );
+
+            $table->index(['pathway_id'], 'student_class_pathway_index');
         });
     }
 

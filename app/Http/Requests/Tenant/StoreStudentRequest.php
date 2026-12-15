@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Requests\Tenant;
 
 use App\Models\Constituency;
-use App\Models\County;
 use App\Models\Location;
 use App\Models\User;
 use App\Models\Ward;
@@ -25,6 +24,7 @@ class StoreStudentRequest extends FormRequest
         $this->merge([
             'class_id' => $this->input('class_id') ?: null,
             'class_stream_id' => $this->input('class_stream_id') ?: null,
+            'academic_year_id' => $this->input('academic_year_id') ?: null,
             'programme_id' => $this->input('programme_id') ?: null,
             'course_id' => $this->input('course_id') ?: null,
 
@@ -66,6 +66,9 @@ class StoreStudentRequest extends FormRequest
             'ward_id' => ['nullable', 'integer', 'exists:wards,id'],
             'location_id' => ['nullable', 'integer', 'exists:locations,id'],
 
+            // ── SHARED: both school and tertiary enrolments require an academic year
+            'academic_year_id' => ['required', 'integer', 'exists:academic_years,id'],
+
             // Class branch (primary / secondary)
             'class_id' => $isSchool
                 ? ['required', 'integer', 'exists:classes,id']
@@ -75,9 +78,6 @@ class StoreStudentRequest extends FormRequest
                 : ['prohibited'],
 
             // Programme branch (college / university)
-            'academic_year_id' => $isTertiary
-                ? ['required', 'integer', 'exists:academic_years,id']
-                : ['prohibited'],
             'programme_id' => $isTertiary
                 ? ['required', 'integer', 'exists:programmes,id']
                 : ['prohibited'],
@@ -90,16 +90,25 @@ class StoreStudentRequest extends FormRequest
             'subject_ids.*' => ['integer', 'exists:subjects,id'],
             'unit_ids' => ['sometimes', 'array'],
             'unit_ids.*' => ['integer', 'exists:units,id'],
+
+            // Guardians
+            'guardians' => ['sometimes', 'array'],
+            'guardians.*.id' => ['nullable', 'integer', 'exists:guardians,id'],
+            'guardians.*.first_name' => ['required', 'string', 'max:100'],
+            'guardians.*.middle_name' => ['nullable', 'string', 'max:100'],
+            'guardians.*.last_name' => ['required', 'string', 'max:100'],
+            'guardians.*.relationship' => ['required', 'string', 'max:50'],
+            'guardians.*.phone' => ['required', 'string', 'max:30'],
+            'guardians.*.alternative_phone' => ['nullable', 'string', 'max:30'],
+            'guardians.*.email' => ['nullable', 'email', 'max:255'],
+            'guardians.*.occupation' => ['nullable', 'string', 'max:100'],
+            'guardians.*.residential_address' => ['nullable', 'string', 'max:255'],
+            'guardians.*.is_primary_contact' => ['sometimes', 'boolean'],
+            'guardians.*.is_emergency_contact' => ['sometimes', 'boolean'],
+            'guardians.*.can_collect' => ['sometimes', 'boolean'],
         ];
     }
 
-    /**
-     * ── GEO: enforce the parent → child cascade.
-     *
-     * A child can only be present when its parent is present, and it must
-     * actually belong to that parent. Every level is optional independently,
-     * but the chain must be consistent.
-     */
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
@@ -107,12 +116,13 @@ class StoreStudentRequest extends FormRequest
                 return;
             }
 
+            /* ── GEO cascade ──────────────────────────────────────────── */
+
             $countyId = $this->input('county_id');
             $constituencyId = $this->input('constituency_id');
             $wardId = $this->input('ward_id');
             $locationId = $this->input('location_id');
 
-            // Constituency requires a county and must belong to it.
             if ($constituencyId !== null) {
                 if ($countyId === null) {
                     $validator->errors()->add(
@@ -132,7 +142,6 @@ class StoreStudentRequest extends FormRequest
                 }
             }
 
-            // Ward requires a constituency and must belong to it.
             if ($wardId !== null) {
                 if ($constituencyId === null) {
                     $validator->errors()->add(
@@ -152,7 +161,6 @@ class StoreStudentRequest extends FormRequest
                 }
             }
 
-            // Location requires a ward and must belong to it.
             if ($locationId !== null) {
                 if ($wardId === null) {
                     $validator->errors()->add(
@@ -168,6 +176,23 @@ class StoreStudentRequest extends FormRequest
                     $validator->errors()->add(
                         'location_id',
                         'The selected location does not belong to the chosen ward.',
+                    );
+                }
+            }
+
+            /* ── Guardians: only one primary ──────────────────────────── */
+
+            $guardians = $this->input('guardians', []);
+
+            if (is_array($guardians)) {
+                $primaries = collect($guardians)
+                    ->filter(fn($g) => !empty($g['is_primary_contact']))
+                    ->count();
+
+                if ($primaries > 1) {
+                    $validator->errors()->add(
+                        'guardians',
+                        'Only one guardian can be marked as the primary contact.',
                     );
                 }
             }

@@ -1,93 +1,68 @@
-// resources/js/components/partials/student/tabs/subjects-tab.tsx
-import { useState } from "react";
-import { motion } from "framer-motion";
-import { BookOpen, Settings2 } from "lucide-react";
+import { BookOpen } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
-import type { StudentSubject } from "@/types/student";
-import { ManageSubjectsDialog } from "@/components/modals/manage-student-subjects-dialog";
+import { Badge } from "@/components/ui/badge";
 
-interface SubjectsTabProps {
-    studentId: number;
-    subjects: StudentSubject[];
-    availableSubjects?: StudentSubject[];
-    enrolledSubjectIds?: number[];
-}
+import type { Student } from "@/types/student";
 
-export function SubjectsTab({
-    studentId,
-    subjects,
-    availableSubjects,
-    enrolledSubjectIds,
-}: SubjectsTabProps) {
-    const [manageOpen, setManageOpen] = useState(false);
+export function SubjectsTab({ student }: { student: Student }) {
+    const subjects = student.class_enrolment?.subjects ?? [];
 
-    const catalogue = availableSubjects ?? subjects;
-    const enrolledIds = enrolledSubjectIds ?? subjects.map((s) => s.id);
+    if (subjects.length === 0) {
+        return (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+                <div className="rounded-full bg-muted p-4">
+                    <BookOpen className="h-7 w-7 text-muted-foreground" />
+                </div>
+                <div className="space-y-1">
+                    <p className="text-sm font-semibold">
+                        No subjects enrolled
+                    </p>
+                    <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+                        Subjects chosen for this student's current class will
+                        appear here.
+                    </p>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-                <div className="text-sm text-muted-foreground">
-                    {subjects.length === 0
-                        ? "No subjects enrolled yet."
-                        : `${subjects.length} subject${
-                              subjects.length === 1 ? "" : "s"
-                          } enrolled.`}
-                </div>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setManageOpen(true)}
-                    className="gap-1.5"
-                >
-                    <Settings2 className="h-3.5 w-3.5" />
-                    Manage Subjects
-                </Button>
+            <p className="text-sm text-muted-foreground">
+                {subjects.length} subject{subjects.length === 1 ? "" : "s"}{" "}
+                enrolled
+            </p>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {subjects.map((subject) => (
+                    <div
+                        key={subject.id}
+                        className="flex items-center gap-3 rounded-lg border bg-card p-3"
+                    >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <BookOpen className="h-4 w-4" />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">
+                                {subject.name}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                                {subject.code || "No code"}
+                            </p>
+                        </div>
+
+                        {subject.status && (
+                            <Badge
+                                variant="outline"
+                                className="rounded-full capitalize"
+                            >
+                                {subject.status}
+                            </Badge>
+                        )}
+                    </div>
+                ))}
             </div>
-
-            {subjects.length === 0 ? (
-                <EmptyState
-                    icon={BookOpen}
-                    title="No subjects enrolled"
-                    description='Click "Manage Subjects" to enrol this student.'
-                />
-            ) : (
-                <ul className="grid gap-2 sm:grid-cols-2">
-                    {subjects.map((s, i) => (
-                        <motion.li
-                            key={s.id}
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.25, delay: i * 0.04 }}
-                            className="flex items-start gap-2.5 rounded-lg border bg-muted/30 px-3 py-2.5 text-sm"
-                        >
-                            <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                                <BookOpen className="h-3.5 w-3.5" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                                <div className="truncate font-medium text-foreground">
-                                    {s.name}
-                                </div>
-                                {s.code && (
-                                    <div className="font-mono text-xs text-muted-foreground">
-                                        {s.code}
-                                    </div>
-                                )}
-                            </div>
-                        </motion.li>
-                    ))}
-                </ul>
-            )}
-
-            <ManageSubjectsDialog
-                studentId={studentId}
-                open={manageOpen}
-                onOpenChange={setManageOpen}
-                availableSubjects={catalogue}
-                enrolledSubjectIds={enrolledIds}
-            />
         </div>
     );
 }

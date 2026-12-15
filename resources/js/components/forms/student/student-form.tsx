@@ -99,7 +99,7 @@ export function StudentForm({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Email auto-generation                                                 */
+    /* Email auto-generation                                                  */
     /* ---------------------------------------------------------------------- */
 
     const emailSuffix = useMemo(
@@ -122,10 +122,12 @@ export function StudentForm({
                 icon: UserRound,
             },
             {
-                key: "guardians",
-                label: "Parents / Guardians",
-                description: "Family & emergency contacts",
-                icon: Users,
+                key: "enrolment",
+                label: isSchool ? "Class enrolment" : "Programme enrolment",
+                description: isSchool
+                    ? "Class, stream & year"
+                    : "Programme, course & year",
+                icon: isSchool ? School : GraduationCap,
             },
             {
                 key: "location",
@@ -134,12 +136,10 @@ export function StudentForm({
                 icon: MapPin,
             },
             {
-                key: "enrolment",
-                label: isSchool ? "Class enrolment" : "Programme enrolment",
-                description: isSchool
-                    ? "Class, stream & year"
-                    : "Programme, course & year",
-                icon: isSchool ? School : GraduationCap,
+                key: "guardians",
+                label: "Parents / Guardians",
+                description: "Family & emergency contacts",
+                icon: Users,
             },
             {
                 key: "review",
@@ -178,9 +178,15 @@ export function StudentForm({
                 "student_status",
             ]),
 
-            guardians: keys.some(
-                (key) => key === "guardians" || key.startsWith("guardians."),
-            ),
+            enrolment: has([
+                "academic_year_id",
+                "curriculum_id",
+                "pathway_id",
+                "class_id",
+                "class_stream_id",
+                "programme_id",
+                "course_id",
+            ]),
 
             location: has([
                 "county_id",
@@ -189,13 +195,9 @@ export function StudentForm({
                 "location_id",
             ]),
 
-            enrolment: has([
-                "class_id",
-                "class_stream_id",
-                "academic_year_id",
-                "programme_id",
-                "course_id",
-            ]),
+            guardians: keys.some(
+                (key) => key === "guardians" || key.startsWith("guardians."),
+            ),
 
             review: false,
         };
@@ -327,13 +329,22 @@ export function StudentForm({
                 />
             )}
 
-            {tab === "guardians" && <GuardiansTab {...shared} />}
+            {tab === "enrolment" && <EnrolmentTab {...shared} />}
 
             {tab === "location" && <LocationTab {...shared} />}
 
-            {tab === "enrolment" && <EnrolmentTab {...shared} />}
+            {tab === "guardians" && <GuardiansTab {...shared} />}
 
-            {tab === "review" && <ReviewTab {...shared} isEdit={isEdit} />}
+            {tab === "review" && (
+                <ReviewTab
+                    {...shared}
+                    isEdit={isEdit}
+                    countyLabel={data.county_label}
+                    constituencyLabel={data.constituency_label}
+                    wardLabel={data.ward_label}
+                    locationLabel={data.location_label}
+                />
+            )}
         </TabbedForm>
     );
 }

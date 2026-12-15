@@ -25,22 +25,10 @@ class StudentController extends Controller
     ) {
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Institution Level (lazy)
-    |--------------------------------------------------------------------------
-    */
-
     private function institutionLevel(): string
     {
         return $this->students->institutionLevel();
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Index
-    |--------------------------------------------------------------------------
-    */
 
     public function index(Request $request): Response
     {
@@ -74,12 +62,6 @@ class StudentController extends Controller
         ]);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Create
-    |--------------------------------------------------------------------------
-    */
-
     public function create(): Response
     {
         $this->authorize('create', Student::class);
@@ -89,16 +71,10 @@ class StudentController extends Controller
         ]);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Store
-    |--------------------------------------------------------------------------
-    */
-
     public function store(StoreStudentRequest $request): RedirectResponse
     {
         try {
-            $result = $this->students->create(
+            $this->students->create(
                 StudentData::fromRequest($request)
             );
 
@@ -108,24 +84,17 @@ class StudentController extends Controller
             ]);
 
             return redirect()->route('students.index');
-
         } catch (Throwable $exception) {
             report($exception);
 
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to create student.'),
+                'message' => __('Failed to create student.') . ' ' . $exception->getMessage(),
             ]);
 
             return back()->withInput();
         }
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Show
-    |--------------------------------------------------------------------------
-    */
 
     public function show(Student $student): Response
     {
@@ -137,14 +106,13 @@ class StudentController extends Controller
             'student' => (new StudentResource($student))
                 ->withInstitutionLevel($this->institutionLevel())
                 ->resolve(),
+
+            'can' => [
+                'update' => request()->user()->can('update', $student),
+                'delete' => request()->user()->can('delete', $student),
+            ],
         ]);
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Edit
-    |--------------------------------------------------------------------------
-    */
 
     public function edit(Student $student): Response
     {
@@ -160,12 +128,6 @@ class StudentController extends Controller
             'options' => $this->students->formOptions(),
         ]);
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Update
-    |--------------------------------------------------------------------------
-    */
 
     public function update(
         UpdateStudentRequest $request,
@@ -185,7 +147,6 @@ class StudentController extends Controller
             ]);
 
             return redirect()->route('students.index');
-
         } catch (Throwable $exception) {
             report($exception);
 
@@ -198,23 +159,12 @@ class StudentController extends Controller
         }
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Destroy
-    |--------------------------------------------------------------------------
-    */
-
-    public function destroy(
-        Request $request,
-        Student $student,
-    ): RedirectResponse {
+    public function destroy(Request $request, Student $student): RedirectResponse
+    {
         $this->authorize('delete', $student);
 
         try {
-            $this->students->delete(
-                $student,
-                $request->user()
-            );
+            $this->students->delete($student, $request->user());
 
             Inertia::flash('toast', [
                 'type' => 'success',
@@ -222,7 +172,6 @@ class StudentController extends Controller
             ]);
 
             return redirect()->route('students.index');
-
         } catch (Throwable $exception) {
             report($exception);
 
@@ -234,12 +183,6 @@ class StudentController extends Controller
             return back();
         }
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Restore
-    |--------------------------------------------------------------------------
-    */
 
     public function restore(int $id): RedirectResponse
     {
@@ -256,7 +199,6 @@ class StudentController extends Controller
             ]);
 
             return redirect()->route('students.index');
-
         } catch (Throwable $exception) {
             report($exception);
 
@@ -268,12 +210,6 @@ class StudentController extends Controller
             return back();
         }
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Force Delete
-    |--------------------------------------------------------------------------
-    */
 
     public function forceDestroy(int $id): RedirectResponse
     {
@@ -290,7 +226,6 @@ class StudentController extends Controller
             ]);
 
             return redirect()->route('students.index');
-
         } catch (Throwable $exception) {
             report($exception);
 

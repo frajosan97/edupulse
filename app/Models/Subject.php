@@ -162,6 +162,22 @@ class Subject extends Model
         });
     }
 
+    public function scopeForSchoolSync(Builder $query, int $curriculumId, ?int $pathwayId, bool $requirePathway = false): Builder
+    {
+        return $query
+            ->where('is_active', true)
+            ->where(function (Builder $q) use ($curriculumId) {
+                $q->where('curriculum_id', $curriculumId)
+                    ->orWhereNull('curriculum_id');
+            })
+            ->when($requirePathway, function (Builder $q) use ($pathwayId) {
+                $q->where(function (Builder $q) use ($pathwayId) {
+                    $q->where('pathway_id', $pathwayId)
+                        ->orWhereNull('pathway_id');
+                });
+            });
+    }
+
     /**
      * @param  array<string, mixed>  $filters
      */

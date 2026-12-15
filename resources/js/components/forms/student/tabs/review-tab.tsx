@@ -11,19 +11,10 @@ import {
 
 export interface ReviewTabProps extends TabSharedProps {
     isEdit: boolean;
-    /** Geography label lookups resolved by the parent form. */
     countyLabel?: string | null;
     constituencyLabel?: string | null;
     wardLabel?: string | null;
     locationLabel?: string | null;
-}
-
-function reqLabel(text: string) {
-    return (
-        <>
-            {text} <span className="text-destructive">*</span>
-        </>
-    );
 }
 
 export function ReviewTab({
@@ -38,6 +29,10 @@ export function ReviewTab({
     const isSchool = options.is_school_level;
     const isTertiary = options.is_tertiary_level;
 
+    /* ---------------------------------------------------------------------- */
+    /* Option lookups                                                         */
+    /* ---------------------------------------------------------------------- */
+
     const genderOption =
         options.genders.find((g) => g.value === data.gender) ?? null;
     const statusOption =
@@ -49,10 +44,26 @@ export function ReviewTab({
     const yearOption =
         options.academic_years.find((y) => y.value === data.academic_year_id) ??
         null;
+    const curriculumOption =
+        (options.curricula ?? []).find((c) => c.value === data.curriculum_id) ??
+        null;
+
+    const availablePathways = (options.pathways ?? []).filter(
+        (p) =>
+            p.curriculum_id === null || p.curriculum_id === data.curriculum_id,
+    );
+
+    const pathwayOption =
+        availablePathways.find((p) => p.value === data.pathway_id) ?? null;
+
     const programmeOption =
         options.programmes.find((p) => p.value === data.programme_id) ?? null;
     const courseOption =
         options.courses.find((c) => c.value === data.course_id) ?? null;
+
+    /* ---------------------------------------------------------------------- */
+    /* Derived values                                                         */
+    /* ---------------------------------------------------------------------- */
 
     const fullName = [data.first_name, data.middle_name, data.last_name]
         .filter(Boolean)
@@ -63,8 +74,17 @@ export function ReviewTab({
         (guardian) => guardian.is_primary_contact,
     );
 
+    const showPathway = isSchool && curriculumOption?.requires_pathway === true;
+
+    const resolvedCounty = data.county_label ?? countyLabel ?? "—";
+    const resolvedConstituency =
+        data.constituency_label ?? constituencyLabel ?? "—";
+    const resolvedWard = data.ward_label ?? wardLabel ?? "—";
+    const resolvedLocation = data.location_label ?? locationLabel ?? "—";
+
     return (
         <>
+            {/* ── Student details ─────────────────────────────────────────── */}
             <FormSection
                 icon={BadgeCheck}
                 title="Student details"
@@ -76,11 +96,31 @@ export function ReviewTab({
                     label="Admission no."
                     value={data.admission_number || "—"}
                 />
+                <ReviewRow
+                    label="Admission date"
+                    value={data.admission_date || "—"}
+                />
                 <ReviewRow label="Email" value={data.email || "—"} />
                 <ReviewRow label="Phone" value={data.phone || "—"} />
                 <ReviewRow
                     label="Gender"
                     value={genderOption?.label ?? "Not specified"}
+                />
+                <ReviewRow
+                    label="Date of birth"
+                    value={data.date_of_birth || "—"}
+                />
+                <ReviewRow
+                    label="Nationality"
+                    value={data.nationality || "—"}
+                />
+                <ReviewRow
+                    label="Citizenship"
+                    value={data.citizenship || "—"}
+                />
+                <ReviewRow
+                    label="Residential address"
+                    value={data.residential_address || "—"}
                 />
                 <ReviewRow
                     label="Student status"
@@ -90,50 +130,74 @@ export function ReviewTab({
                         </Badge>
                     }
                 />
-
-                <ReviewRow label="County" value={countyLabel ?? "—"} />
-                <ReviewRow
-                    label="Constituency"
-                    value={constituencyLabel ?? "—"}
-                />
-                <ReviewRow label="Ward" value={wardLabel ?? "—"} />
-                <ReviewRow label="Location" value={locationLabel ?? "—"} />
-
-                {isSchool && (
-                    <>
-                        <ReviewRow
-                            label="Academic year"
-                            value={yearOption?.label ?? "—"}
-                        />
-                        <ReviewRow
-                            label="Class"
-                            value={classOption?.label ?? "—"}
-                        />
-                        <ReviewRow
-                            label="Stream"
-                            value={streamOption?.label ?? "—"}
-                        />
-                    </>
-                )}
-
-                {isTertiary && (
-                    <>
-                        <ReviewRow
-                            label="Academic year"
-                            value={yearOption?.label ?? "—"}
-                        />
-                        <ReviewRow
-                            label="Programme"
-                            value={programmeOption?.label ?? "—"}
-                        />
-                        <ReviewRow
-                            label="Course"
-                            value={courseOption?.label ?? "—"}
-                        />
-                    </>
-                )}
             </FormSection>
 
+            {/* ── Enrolment ───────────────────────────────────────────────── */}
+            {(isSchool || isTertiary) && (
+                <FormSection
+                    icon={BadgeCheck}
+                    title={isSchool ? "Class enrolment" : "Programme enrolment"}
+                    description="Confirm enrolment details"
+                    contentClassName="sm:grid-cols-2 xl:grid-cols-3"
+                >
+                    <ReviewRow
+                        label="Academic year"
+                        value={yearOption?.label ?? "—"}
+                    />
+
+                    {isSchool && (
+                        <>
+                            <ReviewRow
+                                label="Class"
+                                value={classOption?.label ?? "—"}
+                            />
+                            <ReviewRow
+                                label="Stream"
+                                value={streamOption?.label ?? "—"}
+                            />
+                            <ReviewRow
+                                label="Curriculum"
+                                value={curriculumOption?.label ?? "—"}
+                            />
+
+                            {showPathway && (
+                                <ReviewRow
+                                    label="Pathway"
+                                    value={pathwayOption?.label ?? "—"}
+                                />
+                            )}
+                        </>
+                    )}
+
+                    {isTertiary && (
+                        <>
+                            <ReviewRow
+                                label="Programme"
+                                value={programmeOption?.label ?? "—"}
+                            />
+                            <ReviewRow
+                                label="Course"
+                                value={courseOption?.label ?? "—"}
+                            />
+                        </>
+                    )}
+                </FormSection>
+            )}
+
+            {/* ── Location ────────────────────────────────────────────────── */}
+            <FormSection
+                icon={BadgeCheck}
+                title="Location"
+                description="Optional geography"
+                contentClassName="sm:grid-cols-2 xl:grid-cols-3"
+            >
+                <ReviewRow label="County" value={resolvedCounty} />
+                <ReviewRow label="Constituency" value={resolvedConstituency} />
+                <ReviewRow label="Ward" value={resolvedWard} />
+                <ReviewRow label="Location" value={resolvedLocation} />
+            </FormSection>
+
+            {/* ── Guardians ───────────────────────────────────────────────── */}
             <FormSection
                 icon={Users}
                 title="Parents & guardians"
@@ -179,10 +243,32 @@ export function ReviewTab({
                                         {guardian.phone}
                                     </p>
                                 )}
+                                {guardian.alternative_phone && (
+                                    <p className="flex items-center gap-2">
+                                        <Phone className="h-3.5 w-3.5" />
+                                        {guardian.alternative_phone}
+                                    </p>
+                                )}
                                 {guardian.email && (
                                     <p className="flex items-center gap-2 break-all">
                                         <Mail className="h-3.5 w-3.5" />
                                         {guardian.email}
+                                    </p>
+                                )}
+                                {guardian.occupation && (
+                                    <p className="text-xs text-muted-foreground">
+                                        Occupation:{" "}
+                                        <span className="text-foreground">
+                                            {guardian.occupation}
+                                        </span>
+                                    </p>
+                                )}
+                                {guardian.residential_address && (
+                                    <p className="text-xs text-muted-foreground">
+                                        Address:{" "}
+                                        <span className="text-foreground">
+                                            {guardian.residential_address}
+                                        </span>
                                     </p>
                                 )}
                             </div>
@@ -211,6 +297,7 @@ export function ReviewTab({
                 )}
             </FormSection>
 
+            {/* ── Final confirmation ──────────────────────────────────────── */}
             <FormSection
                 icon={Calendar}
                 title="Final confirmation"

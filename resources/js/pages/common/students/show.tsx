@@ -1,24 +1,26 @@
 import { Head, Link, router, usePage } from "@inertiajs/react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+    Banknote,
     Calendar,
     CheckCircle2,
+    ClipboardCheck,
+    GraduationCap,
     Info,
     Loader2,
     Mail,
     Pencil,
     Phone,
+    Receipt,
     School,
     ShieldCheck,
     Trash2,
     User as UserIcon,
     UserCog,
-    XCircle,
-    GraduationCap,
-    ClipboardCheck,
+    Users,
     Wallet,
-    Banknote,
-    Receipt,
+    XCircle,
+    type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -26,6 +28,9 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { StatsCards, type StatCardData } from "@/components/stats-cards";
 import { ProfileTab } from "@/components/partials/student/tabs/profile-tab";
+import { GuardiansTab } from "@/components/partials/student/tabs/guardians-tab";
+import { EnrolmentHistoryTab } from "@/components/partials/student/tabs/enrolment-history-tab";
+import { SubjectsTab } from "@/components/partials/student/tabs/subjects-tab";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,10 +56,20 @@ import {
 } from "@/routes/students";
 
 import type { Student } from "@/types/student";
+import { FeesTab } from "@/components/partials/student/tabs/fees-tab";
+import { UnitsTab } from "@/components/partials/student/tabs/units-tab";
+import { ExamsTab } from "@/components/partials/student/tabs/exams-tab";
 
 const easeOut = [0.16, 1, 0.3, 1] as const;
 
-type ShowTab = "profile" | "activity" | "assessments" | "fees";
+type ShowTab =
+    | "profile"
+    | "guardians"
+    | "enrolment"
+    | "subjects"
+    | "units"
+    | "exams"
+    | "fees";
 
 interface Props {
     student: Student;
@@ -86,6 +101,8 @@ export default function StudentShow({
 
     const displayName = student.name?.trim() || "Unnamed student";
     const isActive = student.student_status === "active";
+    const isSchool = student.is_school_level;
+    const isTertiary = student.is_tertiary_level;
 
     useEffect(() => {
         const message = flash?.toast;
@@ -96,7 +113,6 @@ export default function StudentShow({
             } else {
                 toast.success(message.message);
             }
-
             return;
         }
 
@@ -153,7 +169,7 @@ export default function StudentShow({
             },
         ];
 
-        if (student.is_school_level) {
+        if (isSchool) {
             cards.push({
                 id: "class",
                 label: "Class",
@@ -165,7 +181,7 @@ export default function StudentShow({
             });
         }
 
-        if (student.is_tertiary_level) {
+        if (isTertiary) {
             cards.push({
                 id: "programme",
                 label: "Programme",
@@ -225,33 +241,44 @@ export default function StudentShow({
         );
 
         return cards;
-    }, [student, isActive]);
+    }, [student, isActive, isSchool, isTertiary]);
 
-    const tabs = useMemo(
-        () => [
-            {
-                id: "profile" as const,
-                label: "Profile",
-                icon: UserIcon,
-            },
-            {
-                id: "assessments" as const,
-                label: "Assessments",
-                icon: ClipboardCheck,
-            },
-            {
-                id: "fees" as const,
-                label: "Fees",
-                icon: Receipt,
-            },
-            {
-                id: "activity" as const,
-                label: "Activity",
-                icon: Info,
-            },
-        ],
-        [],
-    );
+    /* ---------------------------------------------------------------------- */
+    /* Tabs — dynamic based on institution level                              */
+    /* ---------------------------------------------------------------------- */
+
+    const tabs = useMemo<
+        { id: ShowTab; label: string; icon: LucideIcon }[]
+    >(() => {
+        const base: { id: ShowTab; label: string; icon: LucideIcon }[] = [
+            { id: "profile", label: "Profile", icon: UserIcon },
+            { id: "guardians", label: "Guardians", icon: Users },
+            { id: "enrolment", label: "Enrolment history", icon: School },
+        ];
+
+        if (isSchool) {
+            base.push({
+                id: "subjects",
+                label: "Subjects",
+                icon: GraduationCap,
+            });
+        }
+
+        if (isTertiary) {
+            base.push({
+                id: "units",
+                label: "Units",
+                icon: UserCog,
+            });
+        }
+
+        base.push(
+            { id: "exams", label: "Exams", icon: ClipboardCheck },
+            { id: "fees", label: "Fees", icon: Receipt },
+        );
+
+        return base;
+    }, [isSchool, isTertiary]);
 
     return (
         <>
@@ -362,14 +389,9 @@ export default function StudentShow({
                 <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                        duration: 0.4,
-                        delay: 0.2,
-                        ease: easeOut,
-                    }}
+                    transition={{ duration: 0.4, delay: 0.2, ease: easeOut }}
                     className="rounded-xl border bg-card shadow-sm"
                 >
-                    {/* Tabs */}
                     <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b px-3">
                         {tabs.map((item) => {
                             const Icon = item.icon;
@@ -406,7 +428,6 @@ export default function StudentShow({
                         })}
                     </div>
 
-                    {/* Tab content */}
                     <div className="p-4 md:p-5">
                         <AnimatePresence mode="wait">
                             <motion.div
@@ -414,120 +435,42 @@ export default function StudentShow({
                                 initial={{ opacity: 0, y: 6 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0, y: -6 }}
-                                transition={{
-                                    duration: 0.15,
-                                    ease: easeOut,
-                                }}
+                                transition={{ duration: 0.15, ease: easeOut }}
                             >
                                 {tab === "profile" && (
                                     <ProfileTab student={student} />
                                 )}
 
-                                {tab === "activity" && (
-                                    <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                                        <Info className="h-8 w-8 text-muted-foreground/50" />
-                                        <p className="text-sm font-medium">
-                                            No recent activity
-                                        </p>
-                                        <p className="max-w-sm text-xs text-muted-foreground">
-                                            Student activity will appear here
-                                            once activity tracking is connected.
-                                        </p>
-                                    </div>
+                                {tab === "guardians" && (
+                                    <GuardiansTab student={student} />
                                 )}
 
-                                {tab === "assessments" && (
-                                    <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-                                        <div className="rounded-full bg-muted p-4">
-                                            <ClipboardCheck className="h-7 w-7 text-muted-foreground" />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <p className="text-sm font-semibold">
-                                                No assessment records
-                                            </p>
-                                            <p className="mx-auto max-w-sm text-xs text-muted-foreground">
-                                                Assessment results, grades and
-                                                academic performance will appear
-                                                here once assessment records are
-                                                available.
-                                            </p>
-                                        </div>
-                                    </div>
+                                {tab === "enrolment" && (
+                                    <EnrolmentHistoryTab student={student} />
+                                )}
+
+                                {tab === "subjects" && isSchool && (
+                                    <SubjectsTab student={student} />
+                                )}
+
+                                {tab === "units" && isTertiary && (
+                                    <UnitsTab student={student} />
+                                )}
+
+                                {tab === "exams" && (
+                                    <ExamsTab student={student} />
                                 )}
 
                                 {tab === "fees" && (
-                                    <div className="space-y-4">
-                                        <div className="grid gap-3 sm:grid-cols-3">
-                                            {[
-                                                {
-                                                    label: "Total fees",
-                                                    value: "KES 0",
-                                                    description:
-                                                        "Total fees charged",
-                                                    icon: Wallet,
-                                                },
-                                                {
-                                                    label: "Amount paid",
-                                                    value: "KES 0",
-                                                    description:
-                                                        "Total payments received",
-                                                    icon: Banknote,
-                                                },
-                                                {
-                                                    label: "Outstanding arrears",
-                                                    value: "KES 0",
-                                                    description:
-                                                        "Unpaid balance requiring payment",
-                                                    icon: Receipt,
-                                                },
-                                            ].map((item) => {
-                                                const Icon = item.icon;
-
-                                                return (
-                                                    <div
-                                                        key={item.label}
-                                                        className="rounded-lg border bg-background p-4"
-                                                    >
-                                                        <div className="flex items-center justify-between">
-                                                            <p className="text-xs font-medium text-muted-foreground">
-                                                                {item.label}
-                                                            </p>
-                                                            <Icon className="h-4 w-4 text-muted-foreground" />
-                                                        </div>
-                                                        <p className="mt-2 text-xl font-semibold tracking-tight">
-                                                            {item.value}
-                                                        </p>
-                                                        <p className="mt-1 text-xs text-muted-foreground">
-                                                            {item.description}
-                                                        </p>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-
-                                        <div className="flex flex-col items-center justify-center gap-2 border-t py-10 text-center">
-                                            <Info className="h-7 w-7 text-muted-foreground/50" />
-                                            <p className="text-sm font-medium">
-                                                No fee transactions
-                                            </p>
-                                            <p className="max-w-sm text-xs text-muted-foreground">
-                                                Fee invoices, payments and
-                                                outstanding balances will appear
-                                                here once financial records are
-                                                available.
-                                            </p>
-                                        </div>
-                                    </div>
+                                    <FeesTab student={student} />
                                 )}
                             </motion.div>
                         </AnimatePresence>
                     </div>
                 </motion.div>
 
-                {/* Information */}
                 <div className="flex items-start gap-2 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-
                     <span>
                         Student identity and account information is managed
                         through the user account. Student-specific information,
@@ -537,7 +480,6 @@ export default function StudentShow({
                 </div>
             </div>
 
-            {/* Delete confirmation */}
             <AlertDialog
                 open={deleteOpen}
                 onOpenChange={(open) => {
@@ -586,10 +528,7 @@ export default function StudentShow({
 
 StudentShow.layout = (props: Props) => ({
     breadcrumbs: [
-        {
-            title: "Students",
-            href: studentsIndex().url,
-        },
+        { title: "Students", href: studentsIndex().url },
         {
             title: props.student?.name ?? "Student",
             href: props.student?.id

@@ -85,6 +85,12 @@ class Student extends Model
         return $this->hasMany(StudentProgrammeEnrolment::class);
     }
 
+    // Exam marks (per exam)
+    public function examMarks(): HasMany
+    {
+        return $this->hasMany(ExamMark::class);
+    }
+
     // ---------------------------------------------------------------------
     // Scopes
     // ---------------------------------------------------------------------

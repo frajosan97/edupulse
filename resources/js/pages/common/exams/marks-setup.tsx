@@ -216,7 +216,7 @@ export default function MarksSetup({
         <>
             <Head title={exam ? `Marks entry · ${exam.name}` : "Marks entry"} />
 
-            <div className="mx-auto w-full max-w-4xl space-y-5 p-4 md:p-6">
+            <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
                 <PageHeader
                     title="Marks Entry"
                     meta={
