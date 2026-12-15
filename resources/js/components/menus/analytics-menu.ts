@@ -1,11 +1,11 @@
 import {
+    Award,
     ChartNoAxesCombined,
     ClipboardList,
-    FilePenLine,
-    GraduationCap,
     FileBadge2,
+    FilePenLine,
     FileSpreadsheet,
-    Award,
+    GraduationCap,
 } from "lucide-react";
 
 import type { SidebarMenuGroup } from "./types";
@@ -24,6 +24,12 @@ export const analyticsMenu: SidebarMenuGroup[] = [
                 icon: ChartNoAxesCombined,
                 permission: "grading-systems.view",
             },
+            {
+                title: "Exams",
+                href: "/exams",
+                icon: ClipboardList,
+                permission: "examinations.view",
+            },
         ],
     },
 
@@ -31,33 +37,27 @@ export const analyticsMenu: SidebarMenuGroup[] = [
     // Primary & Secondary
     // ----------------------------------------------
     {
-        label: "Examination Management",
+        label: "Assessment",
         module: "analytics",
         institutionTypes: ["primary", "secondary"],
         items: [
             {
-                title: "Exams / Assessments",
-                href: "/assessments",
-                icon: ClipboardList,
-                permission: "assessments.view",
-            },
-            {
                 title: "Marks Entry",
                 href: "/marks-entry",
                 icon: FilePenLine,
-                permission: "marks-entry.view",
-            },
-            {
-                title: "Assessment Results",
-                href: "/results",
-                icon: GraduationCap,
-                permission: "results.view",
+                permission: "examinations.update",
             },
             {
                 title: "Report Cards",
                 href: "/report-cards",
                 icon: FileSpreadsheet,
                 permission: "report-cards.view",
+            },
+            {
+                title: "Results & Merit Lists",
+                href: "/results",
+                icon: GraduationCap,
+                permission: "results.view",
             },
         ],
     },
@@ -66,33 +66,27 @@ export const analyticsMenu: SidebarMenuGroup[] = [
     // College & University
     // ----------------------------------------------
     {
-        label: "Examination Management",
+        label: "Assessment",
         module: "analytics",
         institutionTypes: ["college", "university"],
         items: [
             {
-                title: "Course Assessments",
-                href: "/assessments",
-                icon: ClipboardList,
-                permission: "assessments.view",
-            },
-            {
                 title: "Marks Entry",
-                href: "/marks-entry",
+                href: "/exams",
                 icon: FilePenLine,
-                permission: "marks-entry.view",
+                permission: "examinations.update",
             },
             {
-                title: "Assessment Results",
-                href: "/results",
-                icon: GraduationCap,
+                title: "Transcripts",
+                href: "/transcripts",
+                icon: FileBadge2,
                 permission: "results.view",
             },
             {
-                title: "Transcripts & Certificates",
+                title: "Graduation & Certificates",
                 href: "/certificates",
                 icon: Award,
-                permission: "certificates.view",
+                permission: "results.view",
             },
         ],
     },

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Policies;
 
 use App\Models\Exam;
@@ -14,42 +16,26 @@ class ExamPolicy
 
     public function viewAny(User $user): bool
     {
-        return $user->hasPermissionTo('view_exams');
+        return $user->hasPermissionTo('examinations.view');
     }
     public function view(User $user, Exam $m): bool
     {
-        return $user->hasPermissionTo('view_exams');
+        return $user->hasPermissionTo('examinations.view');
     }
     public function create(User $user): bool
     {
-        return $user->hasPermissionTo('create_exams');
+        return $user->hasPermissionTo('examinations.create');
     }
     public function update(User $user, Exam $m): bool
     {
-        return $user->hasPermissionTo('edit_exams');
+        return $user->hasPermissionTo('examinations.update');
     }
     public function delete(User $user, Exam $m): bool
     {
-        return $user->hasPermissionTo('delete_exams');
+        return $user->hasPermissionTo('examinations.delete');
     }
-    public function restore(User $user, Exam $m): bool
+    public function publish(User $user, Exam $m): bool
     {
-        return $user->hasPermissionTo('restore_exams');
-    }
-    public function forceDelete(User $user, Exam $m): bool
-    {
-        return $user->hasPermissionTo('force_delete_exams');
-    }
-    public function deleteAny(User $user): bool
-    {
-        return $user->hasPermissionTo('delete_exams');
-    }
-    public function restoreAny(User $user): bool
-    {
-        return $user->hasPermissionTo('restore_exams');
-    }
-    public function forceDeleteAny(User $user): bool
-    {
-        return $user->hasPermissionTo('force_delete_exams');
+        return $user->hasPermissionTo('examinations.publish');
     }
 }

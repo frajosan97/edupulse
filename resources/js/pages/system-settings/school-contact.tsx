@@ -3,12 +3,14 @@ import { Head, router, usePage } from "@inertiajs/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     Contact,
+    Info,
     Loader2,
     Mail,
     Pencil,
     Phone,
     Plus,
     Star,
+    Tag,
     Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -200,6 +202,7 @@ export default function SchoolContactIndex({
                 key: "value",
                 label: "Value",
                 sortable: false,
+                icon: Info,
                 headerClassName: "w-[30%]",
 
                 cell: (contact) => (
@@ -213,6 +216,7 @@ export default function SchoolContactIndex({
                 key: "label",
                 label: "Label",
                 sortable: false,
+                icon: Tag,
                 headerClassName: "hidden w-[22%] md:table-cell",
                 className: "hidden md:table-cell",
 
@@ -227,6 +231,7 @@ export default function SchoolContactIndex({
                 key: "status",
                 label: "Status",
                 sortable: false,
+                icon: Star,
                 headerClassName: "w-[18%]",
 
                 cell: (contact) => (

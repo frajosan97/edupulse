@@ -1,17 +1,15 @@
-import { Head, Link, router, usePage } from "@inertiajs/react";
+import { Head, router, usePage } from "@inertiajs/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     Award,
     BadgeCheck,
     BarChart3,
     CheckCircle2,
-    Download,
     Hash,
     Layers,
     Loader2,
     Pencil,
     Plus,
-    RefreshCw,
     Trash2,
     XCircle,
 } from "lucide-react";
@@ -27,6 +25,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 import {
     AlertDialog,
@@ -41,10 +46,7 @@ import {
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-import {
-    index as gradingSystemsIndex,
-    show as gradingSystemsShow,
-} from "@/routes/grading-systems";
+import { index as gradingSystemsIndex } from "@/routes/grading-systems";
 import {
     index as gradingScalesIndex,
     destroy as gradingScalesDestroy,
@@ -67,22 +69,17 @@ import GradingClassificationDialog from "@/components/modals/tenant/grading-clas
 /* -------------------------------------------------------------------------- */
 
 interface ScaleFilters extends DataTableFilters {
-    grading_system_id: number | "";
+    grading_system_id: string;
     trashed: "" | "only" | "with";
 }
 
 interface ClassificationFilters extends DataTableFilters {
-    grading_system_id: number | "";
+    grading_system_id: string;
     trashed: "" | "only" | "with";
 }
 
 interface Props {
     gradingSystem: GradingSystem;
-    /**
-     * If your controller passes paginated data for the tabs, use these shapes.
-     * If it passes plain arrays (as before), wrap them client-side:
-     *   `asPaginated(scales)` — see helper below.
-     */
     scales: PaginatedData<GradingScale> | GradingScale[];
     classifications:
         | PaginatedData<GradingClassification>
@@ -132,6 +129,9 @@ const DEFAULT_CLASSIFICATION_FILTERS: ClassificationFilters = {
     per_page: 15,
 };
 
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -140,11 +140,6 @@ function formatNumber(n: number): string {
     return Number.isInteger(n) ? n.toString() : n.toFixed(2);
 }
 
-/**
- * Wrap a plain array as a PaginatedData-like object so DataTable
- * can render it when the controller passes flat arrays instead of
- * a paginator. Safe to call with an already-paginated object.
- */
 function asPaginated<T>(input: PaginatedData<T> | T[]): PaginatedData<T> {
     if (Array.isArray(input)) {
         return {
@@ -169,13 +164,23 @@ function asPaginated<T>(input: PaginatedData<T> | T[]): PaginatedData<T> {
     return input;
 }
 
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
+}
+
 function resolveScaleFilters(filters?: Partial<ScaleFilters>): ScaleFilters {
     return {
         search: filters?.search ?? "",
-        grading_system_id:
-            typeof filters?.grading_system_id === "number"
-                ? filters.grading_system_id
-                : "",
+        grading_system_id: filters?.grading_system_id
+            ? String(filters.grading_system_id)
+            : "",
         trashed:
             filters?.trashed === "only" || filters?.trashed === "with"
                 ? filters.trashed
@@ -194,10 +199,9 @@ function resolveClassificationFilters(
 ): ClassificationFilters {
     return {
         search: filters?.search ?? "",
-        grading_system_id:
-            typeof filters?.grading_system_id === "number"
-                ? filters.grading_system_id
-                : "",
+        grading_system_id: filters?.grading_system_id
+            ? String(filters.grading_system_id)
+            : "",
         trashed:
             filters?.trashed === "only" || filters?.trashed === "with"
                 ? filters.trashed
@@ -272,6 +276,59 @@ function DeletedBadge() {
         >
             Deleted
         </Badge>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* -------------------------------------------------------------------------- */
+
+interface TrashedFilterBarProps<
+    T extends DataTableFilters & { trashed?: "" | "only" | "with" },
+> {
+    filters: T;
+    routeAction: RouteAction;
+}
+
+function TrashedFilterBar<
+    T extends DataTableFilters & { trashed?: "" | "only" | "with" },
+>({ filters, routeAction }: TrashedFilterBarProps<T>) {
+    const apply = useCallback(
+        (patch: Partial<T>) => {
+            const next = compactParams({
+                ...filters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={filters.trashed || NONE}
+                onValueChange={(value) =>
+                    apply({
+                        trashed: value === NONE ? "" : value,
+                    } as Partial<T>)
+                }
+            >
+                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
     );
 }
 
@@ -635,8 +692,6 @@ export default function GradingSystemShow({
     /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
-    const pdfHref = `/grading-systems/${gradingSystem.id}/pdf`;
-
     return (
         <>
             <Head title={`${gradingSystem.name} · Grading System`} />
@@ -667,205 +722,220 @@ export default function GradingSystemShow({
                     backHref={gradingSystemsIndex().url}
                     onRefresh={handleRefresh}
                     isRefreshing={refreshing}
-                    actions={
-                        <>
-                            <Button
-                                asChild
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-muted-foreground"
-                            >
-                                <a
-                                    href={pdfHref}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    aria-label={`Download ${gradingSystem.name} PDF`}
-                                >
-                                    <Download className="h-4 w-4" />
-                                </a>
-                            </Button>
-                        </>
-                    }
                 />
 
-                <Tabs defaultValue="scales" className="w-full">
-                    <TabsList className="grid max-w-md grid-cols-2">
-                        <TabsTrigger value="scales" className="gap-2">
-                            <BarChart3 className="h-4 w-4" />
-                            Scales
-                            <Badge
-                                variant="secondary"
-                                className="ml-1 h-5 px-1.5 text-xs"
+                <div className="rounded-lg border bg-background">
+                    <Tabs defaultValue="scales" className="w-full">
+                        <TabsList className="m-3 grid max-w-md grid-cols-2">
+                            <TabsTrigger value="scales" className="gap-2">
+                                <BarChart3 className="h-4 w-4" />
+                                Scales
+                                <Badge
+                                    variant="secondary"
+                                    className="ml-1 h-5 px-1.5 text-xs"
+                                >
+                                    {scalesPaginator?.total ?? 0}
+                                </Badge>
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="classifications"
+                                className="gap-2"
                             >
-                                {scalesPaginator?.total ?? 0}
-                            </Badge>
-                        </TabsTrigger>
-                        <TabsTrigger value="classifications" className="gap-2">
-                            <Layers className="h-4 w-4" />
-                            Classifications
-                            <Badge
-                                variant="secondary"
-                                className="ml-1 h-5 px-1.5 text-xs"
-                            >
-                                {classificationsPaginator?.total ?? 0}
-                            </Badge>
-                        </TabsTrigger>
-                    </TabsList>
+                                <Layers className="h-4 w-4" />
+                                Classifications
+                                <Badge
+                                    variant="secondary"
+                                    className="ml-1 h-5 px-1.5 text-xs"
+                                >
+                                    {classificationsPaginator?.total ?? 0}
+                                </Badge>
+                            </TabsTrigger>
+                        </TabsList>
 
-                    {/* -------------------------- SCALES --------------------------- */}
-                    <TabsContent value="scales" className="mt-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <p className="text-sm text-muted-foreground">
-                                Score bands that map numeric scores to grades.
-                            </p>
-                            {can.createScale && (
-                                <Button size="sm" onClick={openCreateScale}>
-                                    <Plus className="mr-2 h-4 w-4" />
-                                    Add grade scale
-                                </Button>
-                            )}
-                        </div>
-
-                        <DataTable<GradingScale, ScaleFilters>
-                            paginator={scalesPaginator}
-                            filters={resolvedScaleFilters}
-                            columns={scaleColumns}
-                            routeAction={scaleRouteAction}
-                            rowKey={(s) => s.id}
-                            searchPlaceholder="Search by grade, label, or remark..."
-                            emptyIcon={BarChart3}
-                            emptyTitle="No scales yet"
-                            emptyDescription={
-                                hasActiveScaleFilters
-                                    ? "No scales match your current filters."
-                                    : "Add a grade scale to start mapping scores."
-                            }
-                            emptyAction={
-                                can.createScale && (
+                        {/* -------------------------- SCALES --------------------------- */}
+                        <TabsContent
+                            value="scales"
+                            className="mt-0 space-y-3 border-t p-4"
+                        >
+                            <div className="flex items-center justify-between">
+                                <p className="text-sm text-muted-foreground">
+                                    Score bands that map numeric scores to
+                                    grades.
+                                </p>
+                                {can.createScale && (
                                     <Button size="sm" onClick={openCreateScale}>
                                         <Plus className="mr-2 h-4 w-4" />
                                         Add grade scale
                                     </Button>
-                                )
-                            }
-                            actions={(s) => {
-                                if (s.deleted_at) return null;
+                                )}
+                            </div>
 
-                                return (
-                                    <>
-                                        {can.updateScale && (
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-8 w-8"
-                                                onClick={() => openEditScale(s)}
-                                                aria-label={`Edit ${s.grade}`}
-                                            >
-                                                <Pencil className="h-4 w-4" />
-                                            </Button>
-                                        )}
+                            <DataTable<GradingScale, ScaleFilters>
+                                paginator={scalesPaginator}
+                                filters={resolvedScaleFilters}
+                                columns={scaleColumns}
+                                routeAction={scaleRouteAction}
+                                rowKey={(s) => s.id}
+                                searchPlaceholder="Search by grade, label, or remark..."
+                                emptyIcon={BarChart3}
+                                emptyTitle="No scales yet"
+                                emptyDescription={
+                                    hasActiveScaleFilters
+                                        ? "No scales match your current filters."
+                                        : "Add a grade scale to start mapping scores."
+                                }
+                                emptyAction={
+                                    can.createScale && (
+                                        <Button
+                                            size="sm"
+                                            onClick={openCreateScale}
+                                        >
+                                            <Plus className="mr-2 h-4 w-4" />
+                                            Add grade scale
+                                        </Button>
+                                    )
+                                }
+                                toolbar={
+                                    <TrashedFilterBar<ScaleFilters>
+                                        filters={resolvedScaleFilters}
+                                        routeAction={scaleRouteAction}
+                                    />
+                                }
+                                actions={(s) => {
+                                    if (s.deleted_at) return null;
 
-                                        {can.deleteScale && (
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                                onClick={() =>
-                                                    setDeleteTarget({
-                                                        kind: "scale",
-                                                        item: s,
-                                                    })
-                                                }
-                                                aria-label={`Delete ${s.grade}`}
-                                            >
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                        )}
-                                    </>
-                                );
-                            }}
-                        />
-                    </TabsContent>
+                                    return (
+                                        <>
+                                            {can.updateScale && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8"
+                                                    onClick={() =>
+                                                        openEditScale(s)
+                                                    }
+                                                    aria-label={`Edit ${s.grade}`}
+                                                >
+                                                    <Pencil className="h-4 w-4" />
+                                                </Button>
+                                            )}
 
-                    {/* ---------------------- CLASSIFICATIONS ---------------------- */}
-                    <TabsContent
-                        value="classifications"
-                        className="mt-4 space-y-3"
-                    >
-                        <div className="flex items-center justify-between">
-                            <p className="text-sm text-muted-foreground">
-                                Value ranges used to classify results (e.g.
-                                First Class).
-                            </p>
-                            {can.createClassification && (
-                                <Button size="sm" onClick={openCreateClass}>
-                                    <Plus className="mr-2 h-4 w-4" />
-                                    Add classification
-                                </Button>
-                            )}
-                        </div>
+                                            {can.deleteScale && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                    onClick={() =>
+                                                        setDeleteTarget({
+                                                            kind: "scale",
+                                                            item: s,
+                                                        })
+                                                    }
+                                                    aria-label={`Delete ${s.grade}`}
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                            )}
+                                        </>
+                                    );
+                                }}
+                            />
+                        </TabsContent>
 
-                        <DataTable<GradingClassification, ClassificationFilters>
-                            paginator={classificationsPaginator}
-                            filters={resolvedClassificationFilters}
-                            columns={classificationColumns}
-                            routeAction={classificationRouteAction}
-                            rowKey={(c) => c.id}
-                            searchPlaceholder="Search by name or description..."
-                            emptyIcon={Layers}
-                            emptyTitle="No classifications yet"
-                            emptyDescription={
-                                hasActiveClassificationFilters
-                                    ? "No classifications match your current filters."
-                                    : "Add a classification to map values to result bands."
-                            }
-                            emptyAction={
-                                can.createClassification && (
+                        {/* ---------------------- CLASSIFICATIONS ---------------------- */}
+                        <TabsContent
+                            value="classifications"
+                            className="mt-0 space-y-3 border-t p-4"
+                        >
+                            <div className="flex items-center justify-between">
+                                <p className="text-sm text-muted-foreground">
+                                    Value ranges used to classify results (e.g.
+                                    First Class).
+                                </p>
+                                {can.createClassification && (
                                     <Button size="sm" onClick={openCreateClass}>
                                         <Plus className="mr-2 h-4 w-4" />
                                         Add classification
                                     </Button>
-                                )
-                            }
-                            actions={(c) => {
-                                if (c.deleted_at) return null;
+                                )}
+                            </div>
 
-                                return (
-                                    <>
-                                        {can.updateClassification && (
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-8 w-8"
-                                                onClick={() => openEditClass(c)}
-                                                aria-label={`Edit ${c.name}`}
-                                            >
-                                                <Pencil className="h-4 w-4" />
-                                            </Button>
-                                        )}
+                            <DataTable<
+                                GradingClassification,
+                                ClassificationFilters
+                            >
+                                paginator={classificationsPaginator}
+                                filters={resolvedClassificationFilters}
+                                columns={classificationColumns}
+                                routeAction={classificationRouteAction}
+                                rowKey={(c) => c.id}
+                                searchPlaceholder="Search by name or description..."
+                                emptyIcon={Layers}
+                                emptyTitle="No classifications yet"
+                                emptyDescription={
+                                    hasActiveClassificationFilters
+                                        ? "No classifications match your current filters."
+                                        : "Add a classification to map values to result bands."
+                                }
+                                emptyAction={
+                                    can.createClassification && (
+                                        <Button
+                                            size="sm"
+                                            onClick={openCreateClass}
+                                        >
+                                            <Plus className="mr-2 h-4 w-4" />
+                                            Add classification
+                                        </Button>
+                                    )
+                                }
+                                toolbar={
+                                    <TrashedFilterBar<ClassificationFilters>
+                                        filters={resolvedClassificationFilters}
+                                        routeAction={classificationRouteAction}
+                                    />
+                                }
+                                actions={(c) => {
+                                    if (c.deleted_at) return null;
 
-                                        {can.deleteClassification && (
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                                onClick={() =>
-                                                    setDeleteTarget({
-                                                        kind: "classification",
-                                                        item: c,
-                                                    })
-                                                }
-                                                aria-label={`Delete ${c.name}`}
-                                            >
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                        )}
-                                    </>
-                                );
-                            }}
-                        />
-                    </TabsContent>
-                </Tabs>
+                                    return (
+                                        <>
+                                            {can.updateClassification && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8"
+                                                    onClick={() =>
+                                                        openEditClass(c)
+                                                    }
+                                                    aria-label={`Edit ${c.name}`}
+                                                >
+                                                    <Pencil className="h-4 w-4" />
+                                                </Button>
+                                            )}
+
+                                            {can.deleteClassification && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                    onClick={() =>
+                                                        setDeleteTarget({
+                                                            kind: "classification",
+                                                            item: c,
+                                                        })
+                                                    }
+                                                    aria-label={`Delete ${c.name}`}
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                            )}
+                                        </>
+                                    );
+                                }}
+                            />
+                        </TabsContent>
+                    </Tabs>
+                </div>
             </div>
 
             <GradingScaleDialog

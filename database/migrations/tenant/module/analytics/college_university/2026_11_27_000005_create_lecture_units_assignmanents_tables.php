@@ -8,11 +8,11 @@ return new class extends Migration {
     public function up(): void
     {
         /*
-|--------------------------------------------------------------------------
-| Units
-|--------------------------------------------------------------------------
-| Units can belong directly to a programme or to a course.
-*/
+        |--------------------------------------------------------------------------
+        | Units
+        |--------------------------------------------------------------------------
+        | Units can belong directly to a programme or to a course.
+        */
 
         Schema::create('units', function (Blueprint $table) {
             $table->id();

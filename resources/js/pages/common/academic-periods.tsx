@@ -31,6 +31,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 import {
     AlertDialog,
@@ -150,6 +157,9 @@ const DEFAULT_FILTERS: AcademicPeriodFilters = {
     per_page: 10,
 };
 
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
 /* -------------------------------------------------------------------------- */
 /* Filters                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -163,7 +173,9 @@ function resolveFilters(
     return {
         search: filters?.search ?? "",
 
-        academic_year_id: filters?.academic_year_id ?? "",
+        academic_year_id: filters?.academic_year_id
+            ? String(filters.academic_year_id)
+            : "",
 
         period_type: PERIOD_TYPES.includes(periodType as AcademicPeriodType)
             ? (periodType as AcademicPeriodType)
@@ -192,6 +204,17 @@ function resolveFilters(
 
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -256,6 +279,108 @@ function DeletedBadge() {
         >
             Deleted
         </Badge>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* -------------------------------------------------------------------------- */
+
+interface AcademicPeriodFilterBarProps {
+    filters: AcademicPeriodFilters;
+    academicYears: AcademicYearOption[];
+    routeAction: RouteAction;
+}
+
+function AcademicPeriodFilterBar({
+    filters,
+    academicYears,
+    routeAction,
+}: AcademicPeriodFilterBarProps) {
+    const apply = useCallback(
+        (patch: Partial<AcademicPeriodFilters>) => {
+            const next = compactParams({
+                ...filters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={filters.academic_year_id || NONE}
+                onValueChange={(value) =>
+                    apply({ academic_year_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
+                    <CalendarRange className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <SelectValue placeholder="All academic years" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All academic years</SelectItem>
+                    {academicYears.map((year) => (
+                        <SelectItem key={year.id} value={String(year.id)}>
+                            {year.name} ({year.code})
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={filters.period_type || NONE}
+                onValueChange={(value) =>
+                    apply({
+                        period_type:
+                            value === NONE ? "" : (value as AcademicPeriodType),
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-44">
+                    <SelectValue placeholder="All types" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All types</SelectItem>
+                    {PERIOD_TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                            {PERIOD_TYPE_LABELS[type]}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={filters.status || NONE}
+                onValueChange={(value) =>
+                    apply({
+                        status:
+                            value === NONE
+                                ? ""
+                                : (value as AcademicPeriodStatus),
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-44">
+                    <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All statuses</SelectItem>
+                    {STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                            {STATUS_CONFIG[status].label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
     );
 }
 
@@ -610,6 +735,13 @@ export default function AcademicPeriodIndex({
                                 Add Academic Period
                             </Button>
                         )
+                    }
+                    toolbar={
+                        <AcademicPeriodFilterBar
+                            filters={resolvedFilters}
+                            academicYears={academicYears}
+                            routeAction={routeAction}
+                        />
                     }
                     actions={(academicPeriod) => {
                         if (academicPeriod.deleted_at) return null;

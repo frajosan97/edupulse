@@ -2,11 +2,15 @@
 import { Head, router, usePage } from "@inertiajs/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+    AlignLeft,
+    FileImage,
     Image as ImageIcon,
     Images,
     Loader2,
     Pencil,
     Plus,
+    Ruler,
+    Tags,
     Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +19,13 @@ import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -47,6 +58,9 @@ import { SchoolImageDialog } from "@/components/modals/tenant/settings/school-im
 
 type SchoolImageTableFilters = SchoolImageFilters & DataTableFilters;
 
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -60,6 +74,130 @@ const formatBytes = (bytes: number | null): string => {
     const i = Math.floor(Math.log(bytes) / Math.log(1024));
     return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 };
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* -------------------------------------------------------------------------- */
+
+interface SchoolImageFilterBarProps {
+    filters: SchoolImageTableFilters;
+    routeAction: RouteAction;
+}
+
+function SchoolImageFilterBar({
+    filters,
+    routeAction,
+}: SchoolImageFilterBarProps) {
+    const apply = useCallback(
+        (patch: Partial<SchoolImageTableFilters>) => {
+            const next = compactParams({
+                ...filters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={filters.image_type || NONE}
+                onValueChange={(value) =>
+                    apply({
+                        image_type: value === NONE ? "" : (value as ImageType),
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-[160px] border-border bg-muted/50">
+                    <SelectValue placeholder="All types" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All types</SelectItem>
+                    {IMAGE_TYPE_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={
+                    filters.is_active === "" || filters.is_active === undefined
+                        ? NONE
+                        : filters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    apply({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={
+                    filters.is_public === "" || filters.is_public === undefined
+                        ? NONE
+                        : filters.is_public
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    apply({
+                        is_public:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
+                    <SelectValue placeholder="Visibility" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any visibility</SelectItem>
+                    <SelectItem value="true">Public</SelectItem>
+                    <SelectItem value="false">Private</SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
+    );
+}
 
 /* -------------------------------------------------------------------------- */
 /* Page                                                                       */
@@ -140,6 +278,19 @@ export default function SchoolImageIndex({
     );
 
     /* ---------------------------------------------------------------------- */
+    /* Normalized filters                                                     */
+    /* ---------------------------------------------------------------------- */
+
+    const resolvedFilters = useMemo<SchoolImageTableFilters>(
+        () => ({
+            ...(filters ?? {}),
+            sort: filters?.sort ?? "",
+            dir: filters?.dir ?? "asc",
+        }),
+        [filters],
+    );
+
+    /* ---------------------------------------------------------------------- */
     /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
 
@@ -172,6 +323,7 @@ export default function SchoolImageIndex({
                 key: "image_type",
                 label: "Type",
                 sortable: false,
+                icon: Tags,
                 headerClassName: "w-[16%]",
 
                 cell: (image) => (
@@ -185,6 +337,7 @@ export default function SchoolImageIndex({
                 key: "alt_text",
                 label: "Alt / Caption",
                 sortable: false,
+                icon: AlignLeft,
                 headerClassName: "hidden w-[26%] md:table-cell",
                 className: "hidden md:table-cell",
 
@@ -206,6 +359,7 @@ export default function SchoolImageIndex({
                 key: "dimensions",
                 label: "Dimensions",
                 sortable: false,
+                icon: Ruler,
                 headerClassName: "hidden w-[16%] lg:table-cell",
                 className: "hidden lg:table-cell",
 
@@ -225,6 +379,7 @@ export default function SchoolImageIndex({
                 key: "status",
                 label: "Status",
                 sortable: false,
+                icon: FileImage,
                 headerClassName: "w-[18%]",
 
                 cell: (image) => (
@@ -273,7 +428,7 @@ export default function SchoolImageIndex({
 
                 <DataTable<SchoolImage, SchoolImageTableFilters>
                     paginator={images}
-                    filters={{ ...filters, sort: "", dir: "asc" }}
+                    filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
                     rowKey={(image) => image.id}
@@ -286,6 +441,12 @@ export default function SchoolImageIndex({
                             <Plus className="mr-2 h-4 w-4" />
                             Add image
                         </Button>
+                    }
+                    toolbar={
+                        <SchoolImageFilterBar
+                            filters={resolvedFilters}
+                            routeAction={routeAction}
+                        />
                     }
                     actions={(image) => (
                         <>

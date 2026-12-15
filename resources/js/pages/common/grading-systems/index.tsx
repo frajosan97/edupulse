@@ -24,6 +24,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 import {
     AlertDialog,
@@ -87,6 +94,9 @@ const DEFAULT_FILTERS: GradingSystemFilters = {
     per_page: 15,
 };
 
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
 const TYPES: GradingSystemType[] = ["844", "cbc", "gpa"];
 
 const TYPE_LABEL: Record<GradingSystemType, string> = {
@@ -110,9 +120,13 @@ function resolveFilters(
             ? (type as GradingSystemType)
             : "",
         is_active:
-            typeof filters?.is_active === "boolean" ? filters.is_active : "",
+            filters?.is_active === true || filters?.is_active === false
+                ? filters.is_active
+                : "",
         is_default:
-            typeof filters?.is_default === "boolean" ? filters.is_default : "",
+            filters?.is_default === true || filters?.is_default === false
+                ? filters.is_default
+                : "",
         trashed:
             filters?.trashed === "only" || filters?.trashed === "with"
                 ? filters.trashed
@@ -124,6 +138,17 @@ function resolveFilters(
                 : DEFAULT_FILTERS.dir,
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -178,6 +203,120 @@ function DeletedBadge() {
         >
             Deleted
         </Badge>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* -------------------------------------------------------------------------- */
+
+interface GradingSystemFilterBarProps {
+    filters: GradingSystemFilters;
+    routeAction: RouteAction;
+}
+
+function GradingSystemFilterBar({
+    filters,
+    routeAction,
+}: GradingSystemFilterBarProps) {
+    const apply = useCallback(
+        (patch: Partial<GradingSystemFilters>) => {
+            const next = compactParams({
+                ...filters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={filters.type || NONE}
+                onValueChange={(value) =>
+                    apply({
+                        type:
+                            value === NONE ? "" : (value as GradingSystemType),
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
+                    <SelectValue placeholder="All types" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All types</SelectItem>
+                    {TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                            {TYPE_LABEL[type]}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={
+                    filters.is_active === ""
+                        ? NONE
+                        : filters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    apply({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={
+                    filters.is_default === ""
+                        ? NONE
+                        : filters.is_default
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    apply({
+                        is_default:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
+                    <SelectValue placeholder="Default?" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any</SelectItem>
+                    <SelectItem value="true">Default only</SelectItem>
+                    <SelectItem value="false">Non-default</SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
     );
 }
 
@@ -438,6 +577,12 @@ export default function GradingSystemIndex({
                                 System
                             </Button>
                         )
+                    }
+                    toolbar={
+                        <GradingSystemFilterBar
+                            filters={resolvedFilters}
+                            routeAction={routeAction}
+                        />
                     }
                     actions={(s) => {
                         if (s.deleted_at) return null;

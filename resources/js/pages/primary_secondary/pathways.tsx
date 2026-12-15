@@ -21,6 +21,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 import {
     AlertDialog,
@@ -42,8 +49,12 @@ import type { CurriculumRef } from "@/types/curriculum";
 import type { PaginatedData } from "@/types";
 import PathwayDialog from "@/components/modals/tenant/pathway-dialog";
 
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
 interface PathwayFilters extends DataTableFilters {
-    curriculum_id: number | "";
+    curriculum_id: string;
     is_active: "" | boolean;
 }
 
@@ -56,6 +67,10 @@ interface Props {
 
 type QueryParams = Record<string, string | number | boolean>;
 
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
 const DEFAULT_FILTERS: PathwayFilters = {
     search: "",
     curriculum_id: "",
@@ -65,15 +80,23 @@ const DEFAULT_FILTERS: PathwayFilters = {
     per_page: 10,
 };
 
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
 function resolveFilters(filters?: Partial<PathwayFilters>): PathwayFilters {
     return {
         search: filters?.search ?? "",
-        curriculum_id:
-            typeof filters?.curriculum_id === "number"
-                ? filters.curriculum_id
-                : "",
+        curriculum_id: filters?.curriculum_id
+            ? String(filters.curriculum_id)
+            : "",
         is_active:
-            typeof filters?.is_active === "boolean" ? filters.is_active : "",
+            filters?.is_active === true || filters?.is_active === false
+                ? filters.is_active
+                : "",
         sort: filters?.sort || DEFAULT_FILTERS.sort,
         dir:
             filters?.dir === "asc" || filters?.dir === "desc"
@@ -81,6 +104,17 @@ function resolveFilters(filters?: Partial<PathwayFilters>): PathwayFilters {
                 : DEFAULT_FILTERS.dir,
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 function ActiveBadge({ active }: { active: boolean }) {
@@ -100,6 +134,95 @@ function ActiveBadge({ active }: { active: boolean }) {
         </Badge>
     );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* -------------------------------------------------------------------------- */
+
+interface PathwayFilterBarProps {
+    filters: PathwayFilters;
+    curricula: CurriculumRef[];
+    routeAction: RouteAction;
+}
+
+function PathwayFilterBar({
+    filters,
+    curricula,
+    routeAction,
+}: PathwayFilterBarProps) {
+    const apply = useCallback(
+        (patch: Partial<PathwayFilters>) => {
+            const next = compactParams({
+                ...filters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={filters.curriculum_id || NONE}
+                onValueChange={(value) =>
+                    apply({ curriculum_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
+                    <Layers className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <SelectValue placeholder="All curricula" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All curricula</SelectItem>
+                    {curricula.map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                            {c.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={
+                    filters.is_active === ""
+                        ? NONE
+                        : filters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    apply({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-40">
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
 
 export default function PathwayIndex({
     pathways,
@@ -232,7 +355,7 @@ export default function PathwayIndex({
 
     const hasActiveFilters = Boolean(
         resolvedFilters.search ||
-        resolvedFilters.curriculum_id !== "" ||
+        resolvedFilters.curriculum_id ||
         resolvedFilters.is_active !== "",
     );
 
@@ -281,6 +404,13 @@ export default function PathwayIndex({
                                 <Plus className="mr-2 h-4 w-4" /> Add Pathway
                             </Button>
                         )
+                    }
+                    toolbar={
+                        <PathwayFilterBar
+                            filters={resolvedFilters}
+                            curricula={curricula}
+                            routeAction={routeAction}
+                        />
                     }
                     actions={(p) => (
                         <>

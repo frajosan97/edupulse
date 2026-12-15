@@ -50,6 +50,40 @@ enum InstitutionType: string
     }
 
     /**
+     * Whether this institution type uses classes.
+     */
+    public function usesClasses(): bool
+    {
+        return $this === self::Primary || $this === self::Secondary;
+    }
+
+    /**
+     * The markable type string used by exam mark items for this
+     * institution type: "subject" for primary/secondary, "unit"
+     * for college/university.
+     */
+    public function markableType(): string
+    {
+        return match ($this) {
+            self::Primary, self::Secondary => 'subject',
+            self::College, self::University => 'unit',
+        };
+    }
+
+    /**
+     * The scope types valid for this institution type.
+     *
+     * @return array<int, string>
+     */
+    public function allowedScopeTypes(): array
+    {
+        return match ($this) {
+            self::Primary, self::Secondary => ['subject', 'class'],
+            self::College, self::University => ['unit', 'programme', 'course', 'department'],
+        };
+    }
+
+    /**
      * @return array<int, array{value: string, label: string}>
      */
     public static function options(): array

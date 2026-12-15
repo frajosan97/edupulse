@@ -9,6 +9,7 @@ import {
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
+    RefreshCcw,
     Search,
     X,
 } from "lucide-react";
@@ -317,8 +318,8 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                     onClick={clearFilters}
                                     className="h-9 text-muted-foreground"
                                 >
-                                    <X className="mr-1.5 h-3.5 w-3.5" />
-                                    Clear
+                                    {/* <X className="h-3.5 w-3.5" /> */}
+                                    <RefreshCcw className="h-3.5 w-3.5" />
                                 </Button>
                             </motion.div>
                         )}

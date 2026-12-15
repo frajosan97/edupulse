@@ -23,6 +23,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 import {
     AlertDialog,
@@ -46,9 +53,13 @@ import type { Stream } from "@/types/stream";
 import type { PaginatedData } from "@/types";
 import ClassStreamDialog from "@/components/modals/tenant/class-stream-dialog";
 
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
 interface ClassStreamFilters extends DataTableFilters {
-    class_id: number | "";
-    stream_id: number | "";
+    class_id: string;
+    stream_id: string;
     is_active: "" | boolean;
 }
 
@@ -62,6 +73,10 @@ interface Props {
 
 type QueryParams = Record<string, string | number | boolean>;
 
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
 const DEFAULT_FILTERS: ClassStreamFilters = {
     search: "",
     class_id: "",
@@ -72,16 +87,24 @@ const DEFAULT_FILTERS: ClassStreamFilters = {
     per_page: 10,
 };
 
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
 function resolveFilters(
     filters?: Partial<ClassStreamFilters>,
 ): ClassStreamFilters {
     return {
         search: filters?.search ?? "",
-        class_id: typeof filters?.class_id === "number" ? filters.class_id : "",
-        stream_id:
-            typeof filters?.stream_id === "number" ? filters.stream_id : "",
+        class_id: filters?.class_id ? String(filters.class_id) : "",
+        stream_id: filters?.stream_id ? String(filters.stream_id) : "",
         is_active:
-            typeof filters?.is_active === "boolean" ? filters.is_active : "",
+            filters?.is_active === true || filters?.is_active === false
+                ? filters.is_active
+                : "",
         sort: filters?.sort || DEFAULT_FILTERS.sort,
         dir:
             filters?.dir === "asc" || filters?.dir === "desc"
@@ -89,6 +112,17 @@ function resolveFilters(
                 : DEFAULT_FILTERS.dir,
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 function ActiveBadge({ active }: { active: boolean }) {
@@ -108,6 +142,95 @@ function ActiveBadge({ active }: { active: boolean }) {
         </Badge>
     );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* -------------------------------------------------------------------------- */
+
+interface ClassStreamFilterBarProps {
+    filters: ClassStreamFilters;
+    streams: Stream[];
+    routeAction: RouteAction;
+}
+
+function ClassStreamFilterBar({
+    filters,
+    streams,
+    routeAction,
+}: ClassStreamFilterBarProps) {
+    const apply = useCallback(
+        (patch: Partial<ClassStreamFilters>) => {
+            const next = compactParams({
+                ...filters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={filters.stream_id || NONE}
+                onValueChange={(value) =>
+                    apply({ stream_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
+                    <Users className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <SelectValue placeholder="All streams" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All streams</SelectItem>
+                    {streams.map((s) => (
+                        <SelectItem key={s.id} value={String(s.id)}>
+                            {s.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={
+                    filters.is_active === ""
+                        ? NONE
+                        : filters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    apply({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-40">
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
 
 export default function ClassStreamIndex({
     classStreams,
@@ -263,8 +386,8 @@ export default function ClassStreamIndex({
 
     const hasActiveFilters = Boolean(
         resolvedFilters.search ||
-        resolvedFilters.class_id !== "" ||
-        resolvedFilters.stream_id !== "" ||
+        resolvedFilters.class_id ||
+        resolvedFilters.stream_id ||
         resolvedFilters.is_active !== "",
     );
 
@@ -315,6 +438,13 @@ export default function ClassStreamIndex({
                                 Stream
                             </Button>
                         )
+                    }
+                    toolbar={
+                        <ClassStreamFilterBar
+                            filters={resolvedFilters}
+                            streams={streams}
+                            routeAction={routeAction}
+                        />
                     }
                     actions={(cs) => (
                         <>

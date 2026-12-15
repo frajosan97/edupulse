@@ -31,6 +31,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 import {
     AlertDialog,
@@ -101,6 +108,9 @@ const DEFAULT_FILTERS: AcademicYearFilters = {
     per_page: 10,
 };
 
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
 const STATUS_CONFIG: Record<AcademicYearStatus, StatusConfig> = {
     active: {
         label: "Active",
@@ -157,6 +167,17 @@ function resolveFilters(
 
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -221,6 +242,62 @@ function DeletedBadge() {
         >
             Deleted
         </Badge>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* -------------------------------------------------------------------------- */
+
+interface AcademicYearFilterBarProps {
+    filters: AcademicYearFilters;
+    routeAction: RouteAction;
+}
+
+function AcademicYearFilterBar({
+    filters,
+    routeAction,
+}: AcademicYearFilterBarProps) {
+    const apply = useCallback(
+        (patch: Partial<AcademicYearFilters>) => {
+            const next = compactParams({
+                ...filters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={filters.status || NONE}
+                onValueChange={(value) =>
+                    apply({
+                        status:
+                            value === NONE ? "" : (value as AcademicYearStatus),
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-44">
+                    <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All statuses</SelectItem>
+                    {STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                            {STATUS_CONFIG[status].label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
     );
 }
 
@@ -526,6 +603,12 @@ export default function AcademicYearIndex({
                                 Add Academic Year
                             </Button>
                         )
+                    }
+                    toolbar={
+                        <AcademicYearFilterBar
+                            filters={resolvedFilters}
+                            routeAction={routeAction}
+                        />
                     }
                     actions={(academicYear) => {
                         if (academicYear.deleted_at) return null;

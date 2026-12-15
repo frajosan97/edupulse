@@ -21,6 +21,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 import {
     AlertDialog,
@@ -44,10 +51,13 @@ import type { GradingSystemRef } from "@/types/class-model";
 import type { PaginatedData } from "@/types";
 import SubjectDialog from "@/components/modals/tenant/subject-dialog";
 
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
 interface SubjectFilters extends DataTableFilters {
-    curriculum_id: number | "";
-    pathway_id: number | "";
-    grading_system_id: number | "";
+    curriculum_id: string;
+    pathway_id: string;
     type: "" | "core" | "elective";
     is_active: "" | boolean;
     trashed: "" | "only" | "with";
@@ -70,11 +80,14 @@ interface Props {
 
 type QueryParams = Record<string, string | number | boolean>;
 
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
 const DEFAULT_FILTERS: SubjectFilters = {
     search: "",
     curriculum_id: "",
     pathway_id: "",
-    grading_system_id: "",
     type: "",
     is_active: "",
     trashed: "",
@@ -83,25 +96,28 @@ const DEFAULT_FILTERS: SubjectFilters = {
     per_page: 10,
 };
 
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
 function resolveFilters(filters?: Partial<SubjectFilters>): SubjectFilters {
     return {
         search: filters?.search ?? "",
-        curriculum_id:
-            typeof filters?.curriculum_id === "number"
-                ? filters.curriculum_id
-                : "",
-        pathway_id:
-            typeof filters?.pathway_id === "number" ? filters.pathway_id : "",
-        grading_system_id:
-            typeof filters?.grading_system_id === "number"
-                ? filters.grading_system_id
-                : "",
+        curriculum_id: filters?.curriculum_id
+            ? String(filters.curriculum_id)
+            : "",
+        pathway_id: filters?.pathway_id ? String(filters.pathway_id) : "",
         type:
             filters?.type === "core" || filters?.type === "elective"
                 ? filters.type
                 : "",
         is_active:
-            typeof filters?.is_active === "boolean" ? filters.is_active : "",
+            filters?.is_active === true || filters?.is_active === false
+                ? filters.is_active
+                : "",
         trashed:
             filters?.trashed === "only" || filters?.trashed === "with"
                 ? filters.trashed
@@ -113,6 +129,17 @@ function resolveFilters(filters?: Partial<SubjectFilters>): SubjectFilters {
                 : DEFAULT_FILTERS.dir,
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 function ActiveBadge({ active }: { active: boolean }) {
@@ -147,6 +174,136 @@ function TypeBadge({ type }: { type: "core" | "elective" }) {
         </Badge>
     );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* -------------------------------------------------------------------------- */
+
+interface SubjectFilterBarProps {
+    filters: SubjectFilters;
+    curricula: CurriculumRef[];
+    pathways: Pathway[];
+    routeAction: RouteAction;
+}
+
+function SubjectFilterBar({
+    filters,
+    curricula,
+    pathways,
+    routeAction,
+}: SubjectFilterBarProps) {
+    const apply = useCallback(
+        (patch: Partial<SubjectFilters>) => {
+            const next = compactParams({
+                ...filters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex items-center gap-2">
+            <Select
+                value={filters.curriculum_id || NONE}
+                onValueChange={(value) =>
+                    apply({ curriculum_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
+                    <SelectValue placeholder="Curriculum" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All curricula</SelectItem>
+                    {curricula.map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                            {c.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={filters.pathway_id || NONE}
+                onValueChange={(value) =>
+                    apply({ pathway_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
+                    <SelectValue placeholder="Pathway" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All pathways</SelectItem>
+                    {pathways.map((p) => (
+                        <SelectItem key={p.id} value={String(p.id)}>
+                            {p.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={filters.type || NONE}
+                onValueChange={(value) =>
+                    apply({
+                        type:
+                            value === NONE
+                                ? ""
+                                : (value as "core" | "elective"),
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-[120px] border-border bg-muted/50">
+                    <SelectValue placeholder="Type" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any type</SelectItem>
+                    <SelectItem value="core">Core</SelectItem>
+                    <SelectItem value="elective">Elective</SelectItem>
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={
+                    filters.is_active === ""
+                        ? NONE
+                        : filters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    apply({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-[120px] border-border bg-muted/50">
+                    <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
 
 export default function SubjectIndex({
     subjects,
@@ -297,9 +454,8 @@ export default function SubjectIndex({
 
     const hasActiveFilters = Boolean(
         resolvedFilters.search ||
-        resolvedFilters.curriculum_id !== "" ||
-        resolvedFilters.pathway_id !== "" ||
-        resolvedFilters.grading_system_id !== "" ||
+        resolvedFilters.curriculum_id ||
+        resolvedFilters.pathway_id ||
         resolvedFilters.type ||
         resolvedFilters.is_active !== "" ||
         resolvedFilters.trashed,
@@ -350,6 +506,14 @@ export default function SubjectIndex({
                                 <Plus className="mr-2 h-4 w-4" /> Add Subject
                             </Button>
                         )
+                    }
+                    toolbar={
+                        <SubjectFilterBar
+                            filters={resolvedFilters}
+                            curricula={curricula}
+                            pathways={pathways}
+                            routeAction={routeAction}
+                        />
                     }
                     actions={(s) => {
                         if (s.deleted_at) return null;
