@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
-import { StatsCards, type StatCardData } from "@/components/stats-cards";
+import { StatsCards, type StatCardData } from "@/components/stats-card";
 import { ProfileTab } from "@/components/partials/student/tabs/profile-tab";
 import { SubjectsTab } from "@/components/partials/student/tabs/subjects-tab";
 import { UnitsTab } from "@/components/partials/student/tabs/units-tab";

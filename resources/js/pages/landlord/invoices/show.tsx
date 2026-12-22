@@ -27,7 +27,7 @@ import {
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
-import { StatsCards, type StatCardData } from "@/components/stats-cards";
+import { StatsCards, type StatCardData } from "@/components/stats-card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";

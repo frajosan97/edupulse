@@ -30,7 +30,7 @@ import {
     CardHeader,
     CardTitle,
 } from "@/components/ui/card";
-import { StatsCards, type StatCardData } from "@/components/stats-cards";
+import { StatsCards, type StatCardData } from "@/components/stats-card";
 import { cn, formatCurrency } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/empty-state";
 

@@ -28,7 +28,7 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
-import { StatsCards, type StatCardData } from "@/components/stats-cards";
+import { StatsCards, type StatCardData } from "@/components/stats-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 

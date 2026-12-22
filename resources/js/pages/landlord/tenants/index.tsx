@@ -51,7 +51,7 @@ import type {
     TenantStatus,
 } from "@/types";
 
-import { cn, formatNumber } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 import {
     index as tenantsIndex,

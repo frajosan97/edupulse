@@ -16,7 +16,7 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
-import { StatsCards } from "@/components/stats-cards";
+import { StatsCards } from "@/components/stats-card";
 import { cn } from "@/lib/utils";
 
 import type { EnrolledUnit, Student } from "@/types/student";

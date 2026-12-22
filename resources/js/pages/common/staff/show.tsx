@@ -43,7 +43,7 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-import { StatsCards, type StatCardData } from "@/components/stats-cards";
+import { StatsCards, type StatCardData } from "@/components/stats-card";
 
 import { ProfileTab } from "@/components/partials/staff/tabs/profile-tab";
 // Uncomment as you implement each tab partial + counter:

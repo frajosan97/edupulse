@@ -1,37 +1,45 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\SoftDeletes;
 
 class PaymentAllocation extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory;
 
     protected $fillable = [
         'payment_id',
-        'invoice_id',
-        'invoice_item_id',
+        'fee_invoice_id',
         'amount',
+        'allocated_at',
+        'allocated_by',
     ];
 
-    protected $casts = [
-        'amount' => 'decimal:2'
-    ];
+    protected function casts(): array
+    {
+        return [
+            'amount' => 'decimal:2',
+            'allocated_at' => 'datetime',
+        ];
+    }
 
     public function payment(): BelongsTo
     {
         return $this->belongsTo(Payment::class);
     }
+
     public function invoice(): BelongsTo
     {
-        return $this->belongsTo(Invoice::class);
+        return $this->belongsTo(FeeInvoice::class, 'fee_invoice_id');
     }
-    public function invoiceItem(): BelongsTo
+
+    public function allocator(): BelongsTo
     {
-        return $this->belongsTo(InvoiceItem::class);
+        return $this->belongsTo(User::class, 'allocated_by');
     }
 }

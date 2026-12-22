@@ -32,7 +32,7 @@ import type {
 } from "@/types/data-table";
 
 import { PageHeader } from "@/components/page-header";
-import { StatsCards, type StatCardData } from "@/components/stats-cards";
+import { StatsCards, type StatCardData } from "@/components/stats-card";
 
 import { Button } from "@/components/ui/button";
 
