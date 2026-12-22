@@ -37,6 +37,7 @@ class UserSeeder extends Seeder
             email: 'admin@' . $primaryDomain->domain,
             phone: $tenant->phone,
             attributes: [
+                'username' => 'admin',
                 'first_name' => 'System',
                 'last_name' => 'Admin',
                 'password' => $plainPassword,
@@ -93,9 +94,10 @@ class UserSeeder extends Seeder
             app(SmsService::class)->sendSms(
                 (string) $adminUser->phone,
                 sprintf(
-                    "Welcome to %s!\nYour account has been created.\nUrl: %s\nEmail: %s\nPassword: %s",
+                    "Welcome to %s!\nYour account has been created.\nUrl: %s\nUsername: %s\nEmail: %s\nPassword: %s",
                     $tenantName,
                     $accessUrl,
+                    $adminUser->username,
                     $adminUser->email,
                     $plainPassword
                 ),

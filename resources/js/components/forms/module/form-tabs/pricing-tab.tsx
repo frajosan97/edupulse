@@ -1,11 +1,16 @@
+// resources/js/components/modules/form-tabs/pricing-tab.tsx
 import { CircleDollarSign, Sparkles, Users } from "lucide-react";
 
-import SectionHeading from "@/components/section-heading";
 import { Field } from "@/components/input-form-field";
 import { Input } from "@/components/ui/input";
+import { FormSection } from "@/components/forms";
 import { formatCurrency } from "@/lib/utils";
 
 import type { ModuleForm } from "@/types/module";
+
+/* -------------------------------------------------------------------------- */
+/*                                   Types                                    */
+/* -------------------------------------------------------------------------- */
 
 type PricingTabData = Pick<
     ModuleForm,
@@ -18,18 +23,32 @@ interface Props {
     setData: <K extends keyof ModuleForm>(key: K, value: ModuleForm[K]) => void;
 }
 
+/* -------------------------------------------------------------------------- */
+/*                                  Helpers                                   */
+/* -------------------------------------------------------------------------- */
+
+function reqLabel(text: string) {
+    return (
+        <>
+            {text} <span className="text-destructive">*</span>
+        </>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                 Component                                  */
+/* -------------------------------------------------------------------------- */
+
 export function PricingTab({ data, errors, setData }: Props) {
     return (
-        <div className="rounded-xl border bg-card p-4 sm:p-5">
-            <SectionHeading
+        <>
+            <FormSection
                 icon={CircleDollarSign}
                 title="Annual Pricing"
                 description="Configure the annual base price and additional student charges."
-            />
-
-            <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+            >
                 <Field
-                    label="Annual base price"
+                    label={reqLabel("Annual base price")}
                     hint="Annual charge covering the included number of students."
                     error={errors.base_price}
                 >
@@ -51,12 +70,13 @@ export function PricingTab({ data, errors, setData }: Props) {
                                 )
                             }
                             className="pl-9"
+                            required
                         />
                     </div>
                 </Field>
 
                 <Field
-                    label="Included students"
+                    label={reqLabel("Included students")}
                     hint="Number of active students covered by the annual base price."
                     error={errors.included_students}
                 >
@@ -81,12 +101,13 @@ export function PricingTab({ data, errors, setData }: Props) {
                                 )
                             }
                             className="pl-9"
+                            required
                         />
                     </div>
                 </Field>
 
                 <Field
-                    label="Annual price per additional student"
+                    label={reqLabel("Annual price per additional student")}
                     hint="Annual charge for each active student above the included limit."
                     error={errors.per_student_price}
                 >
@@ -108,6 +129,7 @@ export function PricingTab({ data, errors, setData }: Props) {
                                 )
                             }
                             className="pl-9"
+                            required
                         />
                     </div>
                 </Field>
@@ -138,9 +160,10 @@ export function PricingTab({ data, errors, setData }: Props) {
                         />
                     </div>
                 </Field>
-            </div>
+            </FormSection>
 
-            <div className="mt-5 rounded-lg border bg-muted/30 p-3.5">
+            {/* Pricing preview — a sibling block, outside FormSection's grid */}
+            <div className="mt-4 rounded-lg border bg-muted/30 p-3.5">
                 <div className="flex items-center justify-between gap-3">
                     <div>
                         <p className="text-sm font-medium">
@@ -190,6 +213,6 @@ export function PricingTab({ data, errors, setData }: Props) {
                         </p>
                     )}
             </div>
-        </div>
+        </>
     );
 }

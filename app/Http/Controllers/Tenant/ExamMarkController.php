@@ -15,6 +15,7 @@ use App\Models\ClassStream;
 use App\Models\Course;
 use App\Models\Exam;
 use App\Models\ExamMark;
+use App\Models\ExamMarkItem;
 use App\Models\Programme;
 use App\Models\SchoolProfile;
 use App\Models\Student;
@@ -23,8 +24,10 @@ use App\Models\Unit;
 use App\Services\Tenant\ExamMarkService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 
 class ExamMarkController extends Controller
@@ -78,39 +81,53 @@ class ExamMarkController extends Controller
         ];
 
         if ($institutionType->usesClasses()) {
-            $options['classes'] = ClassModel::query()
-                ->orderBy('name')
-                ->get(['id', 'name', 'code', 'curriculum_id']);
+            $classTable = (new ClassModel)->getTable();
 
-            $options['classStreams'] = ClassStream::query()
-                ->with('stream:id,name,code')
-                ->active()
-                ->orderBy('class_id')
-                ->get(['id', 'class_id', 'stream_id'])
-                ->map(fn($cs) => [
-                    'id' => $cs->id,
-                    'class_id' => $cs->class_id,
-                    'stream_id' => $cs->stream_id,
-                    'name' => $cs->stream?->name ?? '—',
-                    'code' => $cs->stream?->code,
-                ])
-                ->values();
+            $options['classes'] = Schema::hasTable($classTable)
+                ? ClassModel::query()
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'code', 'curriculum_id'])
+                : collect();
 
-            $options['subjects'] = Subject::query()
-                ->orderBy('name')
-                ->get(['id', 'name', 'code', 'curriculum_id']);
+            $streamTable = (new ClassStream)->getTable();
+
+            $options['classStreams'] = Schema::hasTable($streamTable)
+                ? ClassStream::query()
+                    ->with('stream:id,name,code')
+                    ->active()
+                    ->orderBy('class_id')
+                    ->get(['id', 'class_id', 'stream_id'])
+                    ->map(fn($cs) => [
+                        'id' => $cs->id,
+                        'class_id' => $cs->class_id,
+                        'stream_id' => $cs->stream_id,
+                        'name' => $cs->stream?->name ?? '—',
+                        'code' => $cs->stream?->code,
+                    ])
+                    ->values()
+                : collect();
+
+            $options['subjects'] = Schema::hasTable((new Subject)->getTable())
+                ? Subject::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'code', 'curriculum_id'])
+                : collect();
         } else {
-            $options['programmes'] = Programme::query()
-                ->orderBy('name')
-                ->get(['id', 'name', 'code']);
+            $options['programmes'] = Schema::hasTable((new Programme)->getTable())
+                ? Programme::query()->orderBy('name')->get(['id', 'name', 'code'])
+                : collect();
 
-            $options['courses'] = Course::query()
-                ->orderBy('name')
-                ->get(['id', 'name', 'code']);
+            $options['courses'] = Schema::hasTable((new Course)->getTable())
+                ? Course::query()->orderBy('name')->get(['id', 'name', 'code'])
+                : collect();
 
-            $options['units'] = Unit::query()
-                ->orderBy('name')
-                ->get(['id', 'name', 'code']);
+            $options['units'] = Schema::hasTable((new Unit)->getTable())
+                ? Unit::query()
+                    ->active()
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'code', 'programme_id', 'course_id'])
+                : collect();
         }
 
         $canEnter = $exam !== null
@@ -139,22 +156,31 @@ class ExamMarkController extends Controller
 
         $data = $request->validated();
         $institutionType = SchoolProfile::institutionType();
+        $markableType = $institutionType->markableType();
+
+        $markable = $this->marks->resolveMarkable($data);
+
+        if (!$markable) {
+            throw new NotFoundHttpException(
+                $institutionType->usesClasses()
+                ? __('No active subject could be resolved for this class.')
+                : __('No active unit could be resolved for this programme/course.')
+            );
+        }
 
         $students = $this->gridStudents($institutionType, $data);
 
         $existing = ExamMark::query()
             ->where('exam_id', $exam->id)
             ->whereIn('student_id', $students->pluck('id'))
-            ->with('items')
+            ->with(['items.components'])
             ->get()
             ->keyBy('student_id');
 
-        // Resolution is delegated to the service.
-        $markable = $this->marks->resolveMarkable($data);
         $context = $this->marks->resolveContext($data);
         $gradingSystem = $this->marks->resolveGradingSystem($exam, $markable, $context);
 
-        $markableId = $markable?->id;
+        $markableId = $markable->id;
 
         return Inertia::render('common/exams/marks-entry', [
             'exam' => [
@@ -178,22 +204,57 @@ class ExamMarkController extends Controller
                 'id' => $m->id,
                 'student_id' => $m->student_id,
                 'status' => $m->status,
+                'grade' => $m->grade,
+                'grade_label' => $m->grade_label,
+                'percentage' => $m->percentage,
+                'total_score' => $m->total_score,
+                'maximum_score' => $m->maximum_score,
                 'items' => $m->items
-                    ->filter(fn($i) => $i->markable_id === $markableId)
+                    ->filter(
+                        fn($i) =>
+                            $i->markable_id === $markableId
+                            && $i->markable_type === $markableType
+                    )
                     ->map(fn($i) => [
                         'id' => $i->id,
                         'markable_type' => $i->markable_type,
                         'markable_id' => $i->markable_id,
                         'score' => $i->score,
                         'maximum_score' => $i->maximum_score,
-                        'grade' => $i->grade ?? null,
-                        'remarks' => $i->remarks ?? null,
+                        'percentage' => $i->percentage,
+                        'grade' => $i->grade,
+                        'grade_label' => $i->grade_label,
+                        'remarks' => $i->remarks,
+                        'components' => $i->components
+                            ->map(fn($c) => [
+                                'id' => $c->id,
+                                'component' => $c->component,
+                                'name' => $c->name,
+                                'score' => $c->score,
+                                'maximum_score' => $c->maximum_score,
+                                'percentage' => $c->percentage,
+                                'grade' => $c->grade,
+                                'grade_label' => $c->grade_label,
+                                'remarks' => $c->remarks,
+                                'status' => $c->status,
+                                'display_order' => $c->display_order,
+                                'is_active' => $c->is_active,
+                            ])
+                            ->values()
+                            ->all(),
                     ])
                     ->values()
                     ->all(),
             ])->values(),
-            'markables' => $markable ? [$markable] : [],
-            'markableType' => $institutionType->markableType(),
+            'markables' => [
+                [
+                    'id' => $markable->id,
+                    'name' => $markable->name,
+                    'code' => $markable->code ?? null,
+                ]
+            ],
+            'components' => $this->resolveComponents($exam, $markableType, $markableId),
+            'markableType' => $markableType,
             'can' => [
                 'enter' => $request->user()->can('update', $exam),
             ],
@@ -225,10 +286,52 @@ class ExamMarkController extends Controller
         }
     }
 
-    /**
-     * Build the student query for the grid — scoped to the class/
-     * stream or programme/course, with active users only.
-     */
+    private function resolveComponents(Exam $exam, string $markableType, ?int $markableId): array
+    {
+        if (!Schema::hasTable((new ExamMarkItem)->getTable())) {
+            return [
+                [
+                    'component' => 'score',
+                    'name' => 'Score',
+                    'maximum_score' => 100.0,
+                    'display_order' => 0,
+                ]
+            ];
+        }
+
+        $item = ExamMarkItem::query()
+            ->whereHas('examMark', fn($q) => $q->where('exam_id', $exam->id))
+            ->when($markableType && $markableId, function ($q) use ($markableType, $markableId) {
+                $q->where('markable_type', $markableType)
+                    ->where('markable_id', $markableId);
+            })
+            ->with(['components' => fn($q) => $q->active()->ordered()])
+            ->first();
+
+        $components = ($item?->components ?? collect())
+            ->map(fn($c) => [
+                'component' => $c->component,
+                'name' => $c->name ?: $c->component,
+                'maximum_score' => (float) $c->maximum_score,
+                'display_order' => (int) $c->display_order,
+            ])
+            ->values()
+            ->all();
+
+        if ($components !== []) {
+            return $components;
+        }
+
+        return [
+            [
+                'component' => 'score',
+                'name' => 'Score',
+                'maximum_score' => 100.0,
+                'display_order' => 0,
+            ]
+        ];
+    }
+
     private function gridStudents(InstitutionType $institutionType, array $data)
     {
         $query = Student::query()
@@ -244,15 +347,23 @@ class ExamMarkController extends Controller
                     $cq->where('class_stream_id', $data['class_stream_id']);
                 }
             });
+
+            if (!empty($data['subject_id'])) {
+                $query->whereHas('studentSubjects', function ($sq) use ($data) {
+                    $sq->where('student_subjects.subject_id', $data['subject_id'])
+                        ->where('student_subjects.status', 'active');
+                });
+            }
         } else {
             $query->whereHas('programmeEnrolments', function ($pq) use ($data) {
                 $pq->where('programme_id', $data['programme_id'])
                     ->whereIn('status', ['enrolled', 'deferred']);
             });
 
-            if (!empty($data['course_id'])) {
-                $query->whereHas('courseEnrolments', function ($cq) use ($data) {
-                    $cq->where('course_id', $data['course_id']);
+            if (!empty($data['unit_id'])) {
+                $query->whereHas('studentUnits', function ($uq) use ($data) {
+                    $uq->where('student_units.unit_id', $data['unit_id'])
+                        ->whereIn('student_units.status', ['registered', 'deferred']);
                 });
             }
         }

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class Stream extends Model
 {
@@ -47,6 +48,56 @@ class Stream extends Model
         return [
             'is_active' => 'boolean',
         ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Boot
+    |--------------------------------------------------------------------------
+    */
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $stream): void {
+            if (blank($stream->code)) {
+                $stream->code = static::generateCode($stream);
+            }
+        });
+
+        static::updating(function (self $stream): void {
+            if (blank($stream->code)) {
+                $stream->code = static::generateCode($stream);
+            }
+        });
+    }
+
+    /**
+     * Generate a unique stream code from the stream name.
+     *
+     * Format: {NAME_SLUG}
+     *   e.g.  NORTH   /   SOUTH   /   EAST
+     *
+     * Collisions get a numeric suffix:
+     *   NORTH-2, NORTH-3, …
+     */
+    public static function generateCode(self $stream): string
+    {
+        $base = Str::upper(Str::slug((string) $stream->name, '-')) ?: 'STREAM';
+
+        $candidate = $base;
+        $suffix = 1;
+
+        while (
+            static::query()
+                ->where('code', $candidate)
+                ->when($stream->exists, fn($q) => $q->whereKeyNot($stream->getKey()))
+                ->exists()
+        ) {
+            $suffix++;
+            $candidate = "{$base}-{$suffix}";
+        }
+
+        return $candidate;
     }
 
     /*

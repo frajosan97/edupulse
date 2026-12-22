@@ -1,47 +1,93 @@
 import { Head } from "@inertiajs/react";
-import { Save, Eye, RotateCcw } from "lucide-react";
+import { BadgeCheck, Eye, Palette, RotateCcw, Type } from "lucide-react";
+import { useCallback, useMemo, useRef } from "react";
 
 import { Field } from "@/components/input-form-field";
-import Section from "@/components/section";
 import { PageHeader } from "@/components/page-header";
+
+import {
+    FormFooter,
+    FormSection,
+    TabbedForm,
+    useTabbedForm,
+    type FormTab,
+} from "@/components/forms";
 
 import { index as schoolThemeIndex } from "@/routes/school-themes";
 import type { SchoolThemeEditProps } from "@/types/school-theme";
 
-import { useSchoolThemeForm } from "@/hooks/use-school-theme-form";
+import {
+    SCHOOL_THEME_DEFAULTS,
+    useSchoolThemeForm,
+} from "@/hooks/use-school-theme-form";
+
 import {
     useColorHoverPreview,
     type HoverableField,
 } from "@/hooks/use-color-hover-preview";
+
 import { useLiveTheme } from "@/hooks/use-live-theme";
 import { useColorField } from "@/hooks/use-color-field";
 
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
+type TabKey = "details" | "colors" | "typography" | "preview";
+
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
 const inputClass =
-    "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60";
+    "w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60";
+
+const TABS: FormTab<TabKey>[] = [
+    {
+        key: "details",
+        label: "Details",
+        description: "Theme name",
+        icon: BadgeCheck,
+    },
+    {
+        key: "colors",
+        label: "Colors",
+        description: "Color palette",
+        icon: Palette,
+    },
+    {
+        key: "typography",
+        label: "Typography",
+        description: "Font family",
+        icon: Type,
+    },
+    {
+        key: "preview",
+        label: "Preview",
+        description: "Live preview",
+        icon: Eye,
+    },
+];
 
 const COLOR_FIELDS: {
     field: HoverableField;
     label: string;
     description: string;
-    fallback: string;
 }[] = [
     {
         field: "primary_color",
-        label: "Primary",
-        description: "Buttons, links, and primary actions.",
-        fallback: "#3b82f6",
+        label: "Primary color",
+        description: "Buttons, links and primary actions.",
     },
     {
         field: "secondary_color",
-        label: "Secondary",
+        label: "Secondary color",
         description: "Supporting surfaces and secondary actions.",
-        fallback: "#1e40af",
     },
     {
         field: "accent_color",
-        label: "Accent",
-        description: "Highlights, badges, and emphasis.",
-        fallback: "#f59e0b",
+        label: "Accent color",
+        description: "Highlights, badges and emphasis.",
     },
 ];
 
@@ -55,252 +101,397 @@ const FONT_OPTIONS = [
     { value: "Montserrat, sans-serif", label: "Montserrat" },
     { value: "Nunito, sans-serif", label: "Nunito" },
     { value: "Source Sans 3, sans-serif", label: "Source Sans" },
-    { value: "Merriweather, serif", label: "Merriweather (serif)" },
-    { value: "Georgia, serif", label: "Georgia (serif)" },
+    { value: "Merriweather, serif", label: "Merriweather" },
+    { value: "Georgia, serif", label: "Georgia" },
     { value: "ui-monospace, monospace", label: "Monospace" },
 ];
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
 
 export default function SchoolThemeEdit({ theme }: SchoolThemeEditProps) {
     const { data, setData, processing, errors, isDirty, submit } =
         useSchoolThemeForm(theme);
+
     const { hoveredField, bind } = useColorHoverPreview();
+
     const live = useLiveTheme(data, hoveredField);
+
+    const submittedOnce = useRef(false);
+
+    const err = errors as Record<string, string | undefined>;
+
+    /* ---------------------------------------------------------------------- */
+    /* Validation                                                             */
+    /* ---------------------------------------------------------------------- */
+
+    const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(
+        () => ({
+            details: Boolean(err.name),
+
+            colors: Boolean(
+                err.primary_color || err.secondary_color || err.accent_color,
+            ),
+
+            typography: Boolean(err.font_family),
+
+            preview: false,
+        }),
+        [err],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Tabs                                                                   */
+    /* ---------------------------------------------------------------------- */
+
+    const [tab, setTab] = useTabbedForm(
+        TABS,
+        "details",
+        errorMap,
+        processing,
+        submittedOnce,
+    );
+
+    const currentIndex = TABS.findIndex((item) => item.key === tab);
+
+    const isFirst = currentIndex === 0;
+    const isLast = currentIndex === TABS.length - 1;
+
+    const goPrevious = useCallback(() => {
+        if (processing || isFirst) return;
+
+        setTab(TABS[currentIndex - 1].key);
+    }, [processing, isFirst, currentIndex, setTab]);
+
+    const goNext = useCallback(() => {
+        if (processing || isLast) return;
+
+        setTab(TABS[currentIndex + 1].key);
+    }, [processing, isLast, currentIndex, setTab]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Submission                                                             */
+    /* ---------------------------------------------------------------------- */
+
+    const handleSubmit = useCallback(() => {
+        if (processing) return;
+
+        submittedOnce.current = true;
+
+        submit();
+    }, [processing, submit]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Render                                                                 */
+    /* ---------------------------------------------------------------------- */
 
     return (
         <>
             <Head title="School Theme" />
 
-            <form
-                onSubmit={submit}
-                className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-6"
-            >
+            <div className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-6">
                 <PageHeader
                     title="School Theme"
-                    description={
-                        isDirty
-                            ? "You have unsaved changes."
-                            : "Customize your institution's colors and typography."
+                    icon={
+                        <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20">
+                            <Palette className="size-6" />
+                        </div>
                     }
-                    actions={
-                        <button
-                            type="submit"
-                            disabled={processing || !isDirty}
-                            className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                            <Save className="size-4" />
-                            {processing ? "Saving..." : "Save changes"}
-                        </button>
+                    meta={
+                        <p className="text-sm text-muted-foreground">
+                            {isDirty
+                                ? "You have unsaved changes."
+                                : "Customize your institution's colors and typography."}
+                        </p>
                     }
+                    backHref={schoolThemeIndex().url}
                 />
 
-                <Section
-                    title="Theme Details"
-                    description="A name to identify this theme."
-                    size="xs"
-                    className="p-5 sm:p-6"
-                >
-                    <Field
-                        label="Theme name"
-                        error={errors.name}
-                        className="md:col-span-2"
-                    >
-                        <input
-                            required
-                            className={inputClass}
-                            value={data.name}
-                            onChange={(e) => setData("name", e.target.value)}
-                            placeholder="e.g. Ocean Blue"
+                <TabbedForm
+                    tabs={TABS}
+                    active={tab}
+                    onSelect={setTab}
+                    errorMap={errorMap}
+                    onSubmit={handleSubmit}
+                    footer={
+                        <FormFooter
+                            currentIndex={currentIndex}
+                            totalTabs={TABS.length}
+                            isFirst={isFirst}
+                            isLast={isLast}
+                            processing={processing}
+                            submitLabel="Save changes"
+                            processingLabel="Saving..."
+                            onPrevious={goPrevious}
+                            onNext={goNext}
+                            onSubmit={handleSubmit}
                         />
-                    </Field>
-                </Section>
-
-                <div className="grid gap-6 lg:grid-cols-5">
-                    <div className="lg:col-span-3">
-                        <Section
-                            title="Color Palette"
-                            description="Click a swatch to edit; hover to preview."
-                            size="xs"
-                            className="p-5 sm:p-6"
-                        >
-                            <div className="space-y-4 md:col-span-2">
-                                {COLOR_FIELDS.map(
-                                    ({
-                                        field,
-                                        label,
-                                        description,
-                                        fallback,
-                                    }) => (
-                                        <ColorCard
-                                            key={field}
-                                            field={field}
-                                            label={label}
-                                            description={description}
-                                            fallback={fallback}
-                                            value={data[field]}
-                                            serverError={errors[field]}
-                                            setData={setData}
-                                            hoverBind={bind(field)}
-                                        />
-                                    ),
-                                )}
-                            </div>
-                        </Section>
-                    </div>
-
-                    <div className="lg:col-span-2">
-                        <Section
-                            title="Live Preview"
-                            description={
-                                hoveredField
-                                    ? "Previewing — move away to exit."
-                                    : "Updates as you change colors."
-                            }
-                            size="xs"
-                            className="p-5 sm:p-6"
-                        >
-                            <ThemePreview live={live} />
-                            <p className="mt-3 flex items-center gap-1.5 text-[11px] text-muted-foreground md:col-span-2">
-                                <Eye className="size-3.5" />
-                                Hover a color card to preview it live.
-                            </p>
-                        </Section>
-                    </div>
-                </div>
-
-                <Section
-                    title="Typography"
-                    description="Typeface used across your school's portal."
-                    size="xs"
-                    className="p-5 sm:p-6"
+                    }
                 >
-                    <Field
-                        label="Font family"
-                        error={errors.font_family}
-                        className="md:col-span-2"
-                    >
-                        <div className="space-y-2">
-                            <select
-                                className={inputClass}
-                                value={data.font_family}
-                                onChange={(e) =>
-                                    setData("font_family", e.target.value)
-                                }
-                                style={{
-                                    fontFamily: data.font_family || undefined,
-                                }}
-                            >
-                                {FONT_OPTIONS.map((option) => (
-                                    <option
-                                        key={option.value}
-                                        value={option.value}
-                                        style={{ fontFamily: option.value }}
-                                    >
-                                        {option.label}
-                                    </option>
-                                ))}
-                            </select>
+                    {/* DETAILS */}
 
-                            <div
-                                className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
-                                style={{
-                                    fontFamily: data.font_family || undefined,
-                                }}
-                            >
-                                The quick brown fox jumps over the lazy dog.
+                    {tab === "details" && (
+                        <FormSection
+                            icon={BadgeCheck}
+                            title="Theme details"
+                            description="Give your theme a recognizable name."
+                        >
+                            <div className="sm:col-span-2">
+                                <Field label="Theme name" error={err.name}>
+                                    <input
+                                        type="text"
+                                        name="name"
+                                        required
+                                        autoComplete="off"
+                                        maxLength={100}
+                                        className={inputClass}
+                                        value={data.name}
+                                        disabled={processing}
+                                        onChange={(event) =>
+                                            setData("name", event.target.value)
+                                        }
+                                        placeholder="e.g. Ocean Blue"
+                                    />
+                                </Field>
                             </div>
-                        </div>
-                    </Field>
-                </Section>
-            </form>
+                        </FormSection>
+                    )}
+
+                    {/* COLORS */}
+
+                    {tab === "colors" && (
+                        <FormSection
+                            icon={Palette}
+                            title="Color palette"
+                            description="Configure your institution's brand colors."
+                        >
+                            <div className="space-y-4 sm:col-span-2">
+                                {COLOR_FIELDS.map((item) => (
+                                    <ColorCard
+                                        key={item.field}
+                                        field={item.field}
+                                        label={item.label}
+                                        description={item.description}
+                                        value={data[item.field]}
+                                        serverError={err[item.field]}
+                                        setData={(field, value) =>
+                                            setData(field, value)
+                                        }
+                                        hoverBind={bind(item.field)}
+                                        disabled={processing}
+                                    />
+                                ))}
+                            </div>
+                        </FormSection>
+                    )}
+
+                    {/* TYPOGRAPHY */}
+
+                    {tab === "typography" && (
+                        <FormSection
+                            icon={Type}
+                            title="Typography"
+                            description="Choose the typeface used throughout your institution's portal."
+                        >
+                            <div className="sm:col-span-2">
+                                <Field
+                                    label="Font family"
+                                    error={err.font_family}
+                                >
+                                    <div className="space-y-3">
+                                        <select
+                                            name="font_family"
+                                            className={inputClass}
+                                            value={data.font_family}
+                                            disabled={processing}
+                                            onChange={(event) =>
+                                                setData(
+                                                    "font_family",
+                                                    event.target.value,
+                                                )
+                                            }
+                                            style={{
+                                                fontFamily:
+                                                    data.font_family ||
+                                                    undefined,
+                                            }}
+                                        >
+                                            {FONT_OPTIONS.map((option) => (
+                                                <option
+                                                    key={option.value}
+                                                    value={option.value}
+                                                    style={{
+                                                        fontFamily:
+                                                            option.value,
+                                                    }}
+                                                >
+                                                    {option.label}
+                                                </option>
+                                            ))}
+                                        </select>
+
+                                        <div
+                                            className="rounded-xl border bg-muted/30 p-4"
+                                            style={{
+                                                fontFamily:
+                                                    data.font_family ||
+                                                    undefined,
+                                            }}
+                                        >
+                                            <p className="mb-1 text-xs text-muted-foreground">
+                                                Typography preview
+                                            </p>
+
+                                            <p className="text-lg font-semibold">
+                                                The quick brown fox jumps over
+                                                the lazy dog.
+                                            </p>
+
+                                            <p className="mt-2 text-sm text-muted-foreground">
+                                                0123456789 —
+                                                ABCDEFGHIJKLMNOPQRSTUVWXYZ
+                                            </p>
+                                        </div>
+                                    </div>
+                                </Field>
+                            </div>
+                        </FormSection>
+                    )}
+
+                    {/* PREVIEW */}
+
+                    {tab === "preview" && (
+                        <FormSection
+                            icon={Eye}
+                            title="Live theme preview"
+                            description="See how your selected colors will look in your school portal."
+                        >
+                            <div className="sm:col-span-2">
+                                <ThemePreview live={live} />
+
+                                <p className="mt-3 text-xs text-muted-foreground">
+                                    Changes are previewed automatically. Save
+                                    changes to apply them permanently.
+                                </p>
+                            </div>
+                        </FormSection>
+                    )}
+                </TabbedForm>
+            </div>
         </>
     );
 }
 
-/* -------------------- presentational subcomponents -------------------- */
+/* -------------------------------------------------------------------------- */
+/* Color Card                                                                 */
+/* -------------------------------------------------------------------------- */
 
 function ColorCard({
     field,
     label,
     description,
-    fallback,
     value,
     serverError,
     setData,
     hoverBind,
+    disabled,
 }: {
     field: HoverableField;
     label: string;
     description: string;
-    fallback: string;
     value: string;
     serverError?: string;
-    setData: (field: any, value: string) => void;
-    hoverBind: { onMouseEnter: () => void; onMouseLeave: () => void };
+    setData: (field: HoverableField, value: string) => void;
+    hoverBind: {
+        onMouseEnter: () => void;
+        onMouseLeave: () => void;
+    };
+    disabled: boolean;
 }) {
-    const c = useColorField(field, value, fallback, setData);
-    const error = c.clientError ?? serverError;
+    const color = useColorField(
+        field,
+        value,
+        SCHOOL_THEME_DEFAULTS[field],
+        setData,
+    );
+
+    const error = color.clientError ?? serverError;
 
     return (
         <Field label={label} error={error}>
             <div
-                className="rounded-xl border bg-card p-3 transition hover:border-primary/40"
+                className="rounded-xl border bg-card p-4 transition-colors hover:border-primary/40"
                 {...hoverBind}
             >
-                <div className="flex items-center gap-3">
-                    {/* Swatch opens native picker (always 6-digit hex) */}
+                <div className="flex items-start gap-3">
                     <label
-                        className="group relative size-11 shrink-0 cursor-pointer overflow-hidden rounded-lg border shadow-sm ring-1 ring-black/5"
-                        title={`Pick ${label.toLowerCase()} color`}
+                        className="relative mt-0.5 size-11 shrink-0 cursor-pointer overflow-hidden rounded-lg border shadow-sm ring-1 ring-black/5"
+                        title={`Choose ${label.toLowerCase()}`}
                     >
                         <span
                             className="absolute inset-0"
-                            style={{ backgroundColor: c.cssColor }}
+                            style={{
+                                backgroundColor: color.cssColor,
+                            }}
                         />
+
                         <input
                             type="color"
-                            value={c.cssColor}
-                            onChange={(e) =>
-                                setData(field, e.target.value.toUpperCase())
+                            value={color.cssColor}
+                            disabled={disabled}
+                            onChange={(event) =>
+                                setData(field, event.target.value.toUpperCase())
                             }
-                            className="absolute inset-0 cursor-pointer opacity-0"
+                            className="absolute inset-0 size-full cursor-pointer opacity-0"
                             aria-label={`${label} color picker`}
                         />
                     </label>
 
-                    <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex items-center gap-2">
                             <input
-                                className={`${inputClass} font-mono text-xs uppercase`}
+                                type="text"
+                                name={field}
+                                className={`${inputClass} min-w-0 font-mono text-xs uppercase`}
                                 value={value}
-                                onChange={(e) => c.setRaw(e.target.value)}
-                                onBlur={(e) => c.normalize(e.target.value)}
-                                placeholder="#3b82f6"
+                                disabled={disabled}
+                                onChange={(event) =>
+                                    color.setRaw(event.target.value)
+                                }
+                                onBlur={(event) =>
+                                    color.normalize(event.target.value)
+                                }
+                                placeholder={SCHOOL_THEME_DEFAULTS[field]}
                                 maxLength={7}
                                 spellCheck={false}
-                                aria-label={`${label} hex value`}
+                                aria-label={`${label} hexadecimal value`}
                             />
-                            {/* Auto-contrast chip */}
+
                             <span
-                                className="shrink-0 rounded-md px-2 py-1 font-mono text-[11px] font-medium ring-1 ring-black/10"
+                                className="hidden shrink-0 rounded-md px-2 py-2 font-mono text-xs font-semibold ring-1 ring-black/10 sm:inline-flex"
                                 style={{
-                                    backgroundColor: c.cssColor,
-                                    color: c.foreground,
+                                    backgroundColor: color.cssColor,
+                                    color: color.foreground,
                                 }}
-                                title="Auto-contrast foreground"
+                                title="Automatic text contrast"
                             >
                                 Aa
                             </span>
+
                             <button
                                 type="button"
-                                onClick={c.reset}
-                                className="inline-flex size-7 items-center justify-center rounded text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                                title="Reset to default"
+                                disabled={disabled}
+                                onClick={color.reset}
+                                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                                title="Reset to institutional default"
+                                aria-label={`Reset ${label}`}
                             >
-                                <RotateCcw className="size-3.5" />
+                                <RotateCcw className="size-4" />
                             </button>
                         </div>
 
-                        <p className="text-[11px] leading-tight text-muted-foreground">
+                        <p className="text-xs leading-relaxed text-muted-foreground">
                             {description}
                         </p>
                     </div>
@@ -310,16 +501,20 @@ function ColorCard({
     );
 }
 
+/* -------------------------------------------------------------------------- */
+/* Theme Preview                                                              */
+/* -------------------------------------------------------------------------- */
+
 function ThemePreview({ live }: { live: ReturnType<typeof useLiveTheme> }) {
     const { colors, foregrounds, wrapperStyle } = live;
 
     return (
         <div
-            className="overflow-hidden rounded-xl border shadow-sm md:col-span-2"
+            className="overflow-hidden rounded-xl border shadow-sm"
             style={wrapperStyle}
         >
             <div
-                className="flex items-center gap-2 border-b px-3 py-2"
+                className="flex items-center gap-2 border-b px-4 py-3"
                 style={{
                     backgroundColor: colors.primary,
                     borderColor: colors.secondary,
@@ -327,61 +522,73 @@ function ThemePreview({ live }: { live: ReturnType<typeof useLiveTheme> }) {
                 }}
             >
                 <span
-                    className="size-2 rounded-full"
-                    style={{ backgroundColor: colors.accent }}
+                    className="size-2.5 rounded-full"
+                    style={{
+                        backgroundColor: colors.accent,
+                    }}
                 />
-                <span className="text-xs font-semibold">School Portal</span>
+
+                <span className="text-sm font-semibold">School Portal</span>
+
+                <span className="ml-auto text-xs opacity-80">Dashboard</span>
             </div>
 
-            <div className="space-y-3 p-4">
-                <p className="text-sm font-medium">Welcome back, Alex</p>
-                <p className="text-xs opacity-70">
-                    Here's what's happening in your institution today.
-                </p>
+            <div className="space-y-4 p-4 sm:p-5">
+                <div>
+                    <p className="text-base font-semibold">
+                        Welcome back, Alex
+                    </p>
+
+                    <p className="mt-1 text-xs opacity-70">
+                        Here's what's happening in your institution today.
+                    </p>
+                </div>
 
                 <div className="flex flex-wrap gap-2">
-                    <span
-                        className="inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium shadow-sm"
-                        style={{
-                            backgroundColor: colors.primary,
-                            color: foregrounds.primary,
-                        }}
-                    >
-                        Primary
-                    </span>
-                    <span
-                        className="inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium shadow-sm"
-                        style={{
-                            backgroundColor: colors.secondary,
-                            color: foregrounds.secondary,
-                        }}
-                    >
-                        Secondary
-                    </span>
-                    <span
-                        className="inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium shadow-sm"
-                        style={{
-                            backgroundColor: colors.accent,
-                            color: foregrounds.accent,
-                        }}
-                    >
-                        Accent
-                    </span>
+                    {[
+                        {
+                            label: "Primary",
+                            background: colors.primary,
+                            foreground: foregrounds.primary,
+                        },
+                        {
+                            label: "Secondary",
+                            background: colors.secondary,
+                            foreground: foregrounds.secondary,
+                        },
+                        {
+                            label: "Accent",
+                            background: colors.accent,
+                            foreground: foregrounds.accent,
+                        },
+                    ].map((item) => (
+                        <span
+                            key={item.label}
+                            className="rounded-lg px-3 py-2 text-xs font-medium shadow-sm"
+                            style={{
+                                backgroundColor: item.background,
+                                color: item.foreground,
+                            }}
+                        >
+                            {item.label}
+                        </span>
+                    ))}
                 </div>
 
                 <div
-                    className="rounded-lg border p-3"
+                    className="rounded-xl border p-4"
                     style={{
                         borderColor: colors.secondary,
                         backgroundColor: colors.background,
                     }}
                 >
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold">
+                        <span className="text-sm font-semibold">
                             Attendance
                         </span>
+
                         <span
-                            className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                            className="rounded-full px-2.5 py-1 text-xs font-semibold"
                             style={{
                                 backgroundColor: colors.accent,
                                 color: foregrounds.accent,
@@ -390,9 +597,10 @@ function ThemePreview({ live }: { live: ReturnType<typeof useLiveTheme> }) {
                             98%
                         </span>
                     </div>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/10">
+
+                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-black/10">
                         <div
-                            className="h-full rounded-full"
+                            className="h-full rounded-full transition-all"
                             style={{
                                 width: "98%",
                                 backgroundColor: colors.primary,
@@ -403,19 +611,28 @@ function ThemePreview({ live }: { live: ReturnType<typeof useLiveTheme> }) {
 
                 <button
                     type="button"
-                    className="w-full rounded-md px-3 py-2 text-xs font-medium shadow-sm transition hover:opacity-90"
+                    className="w-full rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:opacity-90"
                     style={{
                         backgroundColor: colors.primary,
                         color: foregrounds.primary,
                     }}
                 >
-                    Primary action
+                    View dashboard
                 </button>
             </div>
         </div>
     );
 }
 
+/* -------------------------------------------------------------------------- */
+/* Layout                                                                     */
+/* -------------------------------------------------------------------------- */
+
 SchoolThemeEdit.layout = {
-    breadcrumbs: [{ title: "School Theme", href: schoolThemeIndex().url }],
+    breadcrumbs: [
+        {
+            title: "School Theme",
+            href: schoolThemeIndex().url,
+        },
+    ],
 };

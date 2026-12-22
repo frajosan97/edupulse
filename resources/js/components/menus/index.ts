@@ -12,9 +12,10 @@ import { eLearningMenu } from "./e-learning-menu";
 import { accommodationMenu } from "./accommodation-menu";
 import { payrollMenu } from "./payroll-menu";
 import { administrationMenu } from "./administration-menu";
+import { studentMenu } from "./student-menu";
 
 export type { SidebarMenuGroup } from "./types";
-export { landlordNavItems };
+export { landlordNavItems, studentMenu };
 
 export const tenantMenuGroups: SidebarMenuGroup[] = [
     // Core

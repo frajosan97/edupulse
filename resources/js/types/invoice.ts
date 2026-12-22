@@ -1,7 +1,7 @@
 // resources/js/types/invoice.ts
 
-import { InertiaFormProps } from "@inertiajs/react";
-import { InvoiceStatus } from "./enums";
+import type { InertiaFormProps } from "@inertiajs/react";
+import type { InvoiceStatus } from "./enums";
 import type { Payment } from "./payment";
 
 /* -------------------------------------------------------------------------- */
@@ -27,6 +27,8 @@ export interface InvoiceItem {
     description: string;
     quantity: number;
     unit_price: number;
+    discount_amount?: number;
+    tax_rate?: number;
     total: number;
     module?: InvoiceItemModuleRef | null;
     created_at: string | null;
@@ -36,6 +38,8 @@ export interface InvoiceTenantRef {
     id: number;
     name: string;
     email?: string | null;
+    phone?: string | null;
+    address?: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -49,6 +53,9 @@ export interface Invoice {
 
     invoice_date: string | null;
     due_date: string | null;
+
+    period_start: string | null;
+    period_end: string | null;
 
     currency: string;
 
@@ -64,6 +71,7 @@ export interface Invoice {
 
     status: InvoiceStatus;
     notes: string | null;
+    description?: string | null;
 
     tenant?: InvoiceTenantRef | null;
     items?: InvoiceItem[];
@@ -102,3 +110,17 @@ export interface InvoiceFormData {
 
 export type SetDataFn<T extends Record<string, any> = InvoiceFormData> =
     InertiaFormProps<T>["setData"];
+
+/* -------------------------------------------------------------------------- */
+/* Shared form option types                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Module option passed to the Items tab select.
+ * `base_price` can arrive as a string from Laravel decimal casts.
+ */
+export interface ModuleOption {
+    id: number;
+    name: string;
+    base_price?: string | number | null;
+}

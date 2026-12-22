@@ -356,6 +356,13 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     /**
      * Migration paths for every module assigned to this tenant.
      *
+     * Ordering contract (do not reorder — grouped steps MUST run
+     * before type-specific steps):
+     *
+     *   1. module:{name}                     — base, mandatory
+     *   2. module:{name}/{group}             — grouped, optional
+     *   3. module:{name}/{institution_type}  — type-specific, optional
+     *
      * For each module we return up to three paths, so the runner can
      * pick whichever folder exists on disk:
      *
@@ -388,15 +395,15 @@ class Tenant extends BaseTenant implements TenantWithDatabase
                 mb_strtolower($name),
             );
 
-            // Base — mandatory (no slash in the label).
+            // 1. Base — mandatory (no slash in the label).
             $paths["module:{$name}"] = $base;
 
-            // Grouped — optional (label contains a slash).
-            // e.g. module:analytics/primary_secondary
+            // 2. Grouped — optional (label contains a slash).
+            //    e.g. module:analytics/primary_secondary
             $paths["module:{$name}/{$group}"] = "{$base}/{$group}";
 
-            // Per-type — optional.
-            // e.g. module:analytics/secondary
+            // 3. Per-type — optional (label contains a slash).
+            //    e.g. module:analytics/secondary
             if (is_string($type) && $type !== '') {
                 $paths["module:{$name}/{$type}"] = "{$base}/{$type}";
             }
@@ -408,13 +415,16 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     /**
      * Every migration step for this tenant.
      *
-     * Order:
+     * Ordering contract (do not reorder):
      *   1. tenant                            — mandatory
      *   2. common ({group})                  — mandatory
-     *   3. common/{type}                     — optional
+     *   3. common/{type}                     — optional (type-specific)
      *   4. module:{name} (base)              — mandatory
-     *   5. module:{name}/{group}             — optional
-     *   6. module:{name}/{type}              — optional
+     *   5. module:{name}/{group}             — optional (grouped)
+     *   6. module:{name}/{type}              — optional (type-specific)
+     *
+     * Grouped steps always run before type-specific steps, for both
+     * the common migrations and every module.
      *
      * @return array<string, string>
      */
@@ -448,19 +458,15 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     /**
      * A step is mandatory when its label has no slash.
      *
-     *   tenant                            → true
-     *   common                            → true
-     *   common/secondary                  → false (optional)
-     *   module:analytics                  → true
+     *   tenant                             → true
+     *   common                             → true
+     *   common/secondary                   → false (optional)
+     *   module:analytics                   → true
      *   module:analytics/primary_secondary → false (optional)
-     *   module:analytics/secondary        → false (optional)
+     *   module:analytics/secondary         → false (optional)
      */
     public function isMandatoryMigrationStep(string $label): bool
     {
-        if (!str_starts_with($label, 'module:')) {
-            return substr_count($label, '/') === 0;
-        }
-
         return substr_count($label, '/') === 0;
     }
 

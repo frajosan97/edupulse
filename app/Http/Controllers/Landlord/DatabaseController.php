@@ -319,21 +319,6 @@ class DatabaseController extends Controller
             && ($database['database_status'] ?? null) === 'available';
     }
 
-    protected function resolveTenantInstitutionLevel(Tenant $tenant): ?string
-    {
-        $level = $tenant->institution_type
-            ?? ($tenant->data['institution_type'] ?? null);
-
-        if (
-            !is_string($level)
-            || !in_array($level, \App\Models\User::INSTITUTION_LEVELS, true)
-        ) {
-            return null;
-        }
-
-        return $level;
-    }
-
     protected function sanitizeTenantKey(Tenant $tenant): string
     {
         return preg_replace(
@@ -408,36 +393,44 @@ class DatabaseController extends Controller
             );
             $columnSql = implode(', ', $quotedColumns);
 
-            $orderBy = $columns[0];
+            // Order by the first column only when it is safe to do so.
+            // Prefer a primary key column if the schema exposes one;
+            // otherwise omit ordering to avoid failures on non-indexed
+            // or non-scalar first columns.
+            $orderBy = $this->resolveOrderColumn($schema, $tableName, $columns);
 
-            DB::table($tableName)
-                ->orderBy($orderBy)
-                ->chunk(500, function ($records) use (&$sql, $columns, $quotedTable, $columnSql, $pdo): void {
-                    foreach ($records as $record) {
-                        $values = [];
+            $query = $connection->table($tableName);
 
-                        foreach ($columns as $column) {
-                            $value = $record->{$column};
+            if ($orderBy !== null) {
+                $query->orderBy($orderBy);
+            }
 
-                            if ($value === null) {
-                                $values[] = 'NULL';
-                            } elseif (is_bool($value)) {
-                                $values[] = $value ? '1' : '0';
-                            } elseif (is_int($value) || is_float($value)) {
-                                $values[] = (string) $value;
-                            } else {
-                                $values[] = $pdo->quote((string) $value);
-                            }
+            $query->chunk(500, function ($records) use (&$sql, $columns, $quotedTable, $columnSql, $pdo): void {
+                foreach ($records as $record) {
+                    $values = [];
+
+                    foreach ($columns as $column) {
+                        $value = $record->{$column};
+
+                        if ($value === null) {
+                            $values[] = 'NULL';
+                        } elseif (is_bool($value)) {
+                            $values[] = $value ? '1' : '0';
+                        } elseif (is_int($value) || is_float($value)) {
+                            $values[] = (string) $value;
+                        } else {
+                            $values[] = $pdo->quote((string) $value);
                         }
-
-                        $sql[] = sprintf(
-                            'INSERT INTO %s (%s) VALUES (%s);',
-                            $quotedTable,
-                            $columnSql,
-                            implode(', ', $values)
-                        );
                     }
-                });
+
+                    $sql[] = sprintf(
+                        'INSERT INTO %s (%s) VALUES (%s);',
+                        $quotedTable,
+                        $columnSql,
+                        implode(', ', $values)
+                    );
+                }
+            });
 
             $sql[] = '';
         }
@@ -446,5 +439,35 @@ class DatabaseController extends Controller
         $sql[] = '';
 
         return implode("\n", $sql);
+    }
+
+    /**
+     * Resolve a safe column to order rows by when streaming a table.
+     *
+     * Returns the first primary-key column if the schema exposes one,
+     * otherwise the first column, otherwise null (no ordering).
+     */
+    protected function resolveOrderColumn(
+        \Illuminate\Database\Schema\Builder $schema,
+        string $tableName,
+        array $columns
+    ): ?string {
+        try {
+            $indexes = $schema->getIndexes($tableName);
+
+            foreach ($indexes as $index) {
+                if (($index['primary'] ?? false) === true && !empty($index['columns'])) {
+                    $primary = $index['columns'][0];
+
+                    if (in_array($primary, $columns, true)) {
+                        return $primary;
+                    }
+                }
+            }
+        } catch (Throwable) {
+            // Schema introspection is best-effort; fall through.
+        }
+
+        return $columns[0] ?? null;
     }
 }

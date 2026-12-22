@@ -41,6 +41,8 @@ final readonly class StudentData
         public ?int $class_id,
         public ?int $class_stream_id,
         public ?int $academic_year_id,
+        public ?int $curriculum_id,
+        public ?int $pathway_id,
 
         // tertiary branch (college/university)
         public ?int $programme_id,
@@ -82,6 +84,8 @@ final readonly class StudentData
             class_id: self::nullableInt($request->input('class_id')),
             class_stream_id: self::nullableInt($request->input('class_stream_id')),
             academic_year_id: self::nullableInt($request->input('academic_year_id')),
+            curriculum_id: self::nullableInt($request->input('curriculum_id')),
+            pathway_id: self::nullableInt($request->input('pathway_id')),
 
             programme_id: self::nullableInt($request->input('programme_id')),
             course_id: self::nullableInt($request->input('course_id')),

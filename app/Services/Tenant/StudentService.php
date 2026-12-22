@@ -27,6 +27,7 @@ use App\Models\Subject;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Ward;
+use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -236,13 +237,14 @@ class StudentService
             // 1. User identity
             /** @var User $user */
             $user = User::query()->create([
+                'username' => $data->admission_number,
                 'first_name' => $data->first_name,
                 'middle_name' => $data->middle_name,
                 'last_name' => $data->last_name,
-                'email' => $data->email,
+                'email' => $this->generateStudentEmail($data),
                 'phone' => $data->phone,
                 'gender' => $data->gender,
-                'status' => User::STATUS_PENDING,
+                'status' => User::STATUS_ACTIVE,
                 'password' => $plainPassword,
                 'password_changed' => false,
 
@@ -252,9 +254,13 @@ class StudentService
                 'location_id' => $data->location_id,
             ]);
 
+            // 2. Mark student verified
+            $user->markEmailAsVerified();
+
+            // 3. Assign student role
             $user->assignRole(User::ROLE_STUDENT);
 
-            // 2. Student profile
+            // 4. Student profile
             /** @var Student $student */
             $student = $user->student()->create([
                 'admission_number' => $data->admission_number,
@@ -266,14 +272,14 @@ class StudentService
                 'student_status' => $data->student_status,
             ]);
 
-            // 3. Institution-specific enrolment
+            // 5. Institution-specific enrolment
             if ($this->isSchoolLevel($level)) {
                 $this->createClassEnrolment($student, $data);
             } elseif ($this->isTertiaryLevel($level)) {
                 $this->createProgrammeEnrolment($student, $data);
             }
 
-            // 4. Guardians
+            // 6. Guardians
             if ($data->guardians !== []) {
                 $this->syncGuardians($student, $data->guardians);
             }
@@ -299,19 +305,25 @@ class StudentService
         $this->assertValidUpdateInputs($level, $data);
 
         return DB::transaction(function () use ($student, $data, $level): Student {
-            // 1. User identity
-            $student->user?->update(collect($data)->only([
+            // 1. User identity (email is system-managed and never updated;
+            //    username stays in sync with the admission number)
+            $userPayload = collect($data)->only([
                 'first_name',
                 'middle_name',
                 'last_name',
-                'email',
                 'phone',
                 'gender',
                 'county_id',
                 'constituency_id',
                 'ward_id',
                 'location_id',
-            ])->all());
+            ])->all();
+
+            if (!empty($data['admission_number'])) {
+                $userPayload['username'] = $data['admission_number'];
+            }
+
+            $student->user?->update($userPayload);
 
             // 2. Student profile
             $student->update(collect($data)->only([
@@ -395,12 +407,14 @@ class StudentService
 
                 /** @var User $user */
                 $user = User::query()->create([
+                    'username' => $this->generateGuardianUsername($payload),
                     'first_name' => $payload['first_name'] ?? '',
                     'middle_name' => $payload['middle_name'] ?? null,
                     'last_name' => $payload['last_name'] ?? '',
                     'email' => $email,
                     'phone' => $payload['phone'] ?? null,
-                    'status' => User::STATUS_PENDING,
+                    'status' => User::STATUS_ACTIVE,
+                    'email_verified_at' => Carbon::now(),
                     'password' => Str::password(12),
                     'password_changed' => false,
                 ]);
@@ -446,6 +460,60 @@ class StudentService
         ) ?: 'guardian';
 
         $domain = 'guardian.local';
+        $candidate = "{$base}@{$domain}";
+        $i = 1;
+
+        while (User::query()->where('email', $candidate)->exists()) {
+            $candidate = "{$base}{$i}@{$domain}";
+            $i++;
+        }
+
+        return $candidate;
+    }
+
+    /**
+     * Generate a unique username for a guardian, based on their name.
+     */
+    private function generateGuardianUsername(array $payload): string
+    {
+        $base = Str::slug(
+            trim(($payload['first_name'] ?? '') . ' ' . ($payload['last_name'] ?? '')),
+            '.',
+        ) ?: 'guardian';
+
+        $candidate = $base;
+        $i = 1;
+
+        while (User::query()->where('username', $candidate)->exists()) {
+            $candidate = "{$base}{$i}";
+            $i++;
+        }
+
+        return $candidate;
+    }
+
+    /**
+     * Generate a system-managed email for a student.
+     *
+     * Prefers the admission number as the local part (guaranteed unique,
+     * meaningful for the institution) and falls back to a name slug when
+     * the admission number is missing.
+     */
+    private function generateStudentEmail(StudentData $data): string
+    {
+        $admissionNumber = trim((string) ($data->admission_number ?? ''));
+
+        if ($admissionNumber !== '') {
+            // Normalize to a safe local-part: lowercase alphanumerics + dots/dashes.
+            $base = Str::slug($admissionNumber, '.') ?: 'student';
+        } else {
+            $base = Str::slug(
+                trim(($data->first_name ?? '') . ' ' . ($data->last_name ?? '')),
+                '.',
+            ) ?: 'student';
+        }
+
+        $domain = 'student.local';
         $candidate = "{$base}@{$domain}";
         $i = 1;
 
@@ -709,7 +777,7 @@ class StudentService
                 'academic_year_id' => $data['academic_year_id'] ?? null,
                 'class_id' => $data['class_id'] ?? null,
                 'class_stream_id' => $data['class_stream_id'] ?? null,
-                'pathway_id' => $data['pathway_id'] ?? null,
+                'pathway_id' => $this->normalizeNullableInt($data['pathway_id'] ?? null),
                 'enrolment_date' => now()->toDateString(),
                 'status' => 'enrolled',
             ]);
@@ -722,10 +790,8 @@ class StudentService
             ])->all());
         }
 
-        $this->syncClassSubjects(
-            $enrolment,
-            isset($data['pathway_id']) ? (int) $data['pathway_id'] : null,
-        );
+        // Reload so the class/curriculum reflects any change before syncing.
+        $enrolment->load('class.curriculum');
     }
 
     /**
@@ -735,30 +801,33 @@ class StudentService
      * Idempotent: existing rows whose subject is still valid are kept (their
      * status/selected_at preserved); stale rows are deleted; missing rows
      * are created.
+     *
+     * @param  int|null  $pathwayId  Explicit pathway from the request. When
+     *                               null, the enrolment's stored pathway is used.
      */
     private function syncClassSubjects(
         StudentClassEnrolment $enrolment,
-        ?int $pathwayId,
+        ?int $pathwayId = null,
     ): void {
-        $curriculumId = $enrolment->class?->curriculum_id;
+        $enrolment->loadMissing('class.curriculum');
+
+        $class = $enrolment->class;
+        $curriculumId = $class?->curriculum_id;
 
         if (!$curriculumId) {
             // No curriculum configured → leave existing subjects untouched.
             return;
         }
 
+        // Fall back to the enrolment's stored pathway when none was supplied.
+        $pathwayId ??= $enrolment->pathway_id;
+
+        // CBC curricula require a pathway; only then do we filter
+        // pathway-scoped subjects out of the sync.
+        $requiresPathway = strcasecmp((string) $class->curriculum?->code, 'CBC') === 0;
+
         $subjectIds = Subject::query()
-            ->where('is_active', true)
-            ->where(function ($q) use ($curriculumId) {
-                $q->where('curriculum_id', $curriculumId)
-                    ->orWhereNull('curriculum_id');
-            })
-            ->when($pathwayId !== null, function ($q) use ($pathwayId) {
-                $q->where(function ($q) use ($pathwayId) {
-                    $q->where('pathway_id', $pathwayId)
-                        ->orWhereNull('pathway_id');
-                });
-            })
+            ->forSchoolSync($curriculumId, $pathwayId, $requiresPathway)
             ->pluck('id')
             ->all();
 
@@ -773,13 +842,20 @@ class StudentService
                 ->delete();
         }
 
-        foreach ($toAdd as $subjectId) {
-            StudentSubject::create([
-                'student_class_enrolment_id' => $enrolment->id,
-                'subject_id' => $subjectId,
-                'status' => 'active',
-                'selected_at' => now()->toDateString(),
-            ]);
+        if ($toAdd !== []) {
+            $now = now();
+
+            StudentSubject::query()->insert(array_map(
+                fn(int $subjectId): array => [
+                    'student_class_enrolment_id' => $enrolment->id,
+                    'subject_id' => $subjectId,
+                    'status' => 'active',
+                    'selected_at' => $now->toDateString(),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+                $toAdd,
+            ));
         }
     }
 
@@ -855,12 +931,31 @@ class StudentService
                 );
             }
 
+            $class = ClassModel::query()
+                ->with('curriculum:id,code')
+                ->find($data->class_id);
+
+            if (!$class) {
+                throw new InvalidArgumentException(
+                    'The selected class does not exist.'
+                );
+            }
+
+            // If the request carries an explicit curriculum, it must match
+            // the curriculum attached to the selected class.
+            if (
+                $data->curriculum_id !== null
+                && $class->curriculum_id !== $data->curriculum_id
+            ) {
+                throw new InvalidArgumentException(
+                    'The selected curriculum does not match the selected class.'
+                );
+            }
+
             // Pathway requirement: if the class's curriculum requires one,
             // it must be provided.
-            $class = ClassModel::query()->with('curriculum:id,code')->find($data->class_id);
-
             if (
-                $class && strcasecmp((string) $class->curriculum?->code, 'CBC') === 0
+                strcasecmp((string) $class->curriculum?->code, 'CBC') === 0
                 && $data->pathway_id === null
             ) {
                 throw new InvalidArgumentException(
@@ -916,6 +1011,38 @@ class StudentService
                 );
             }
 
+            // Validate class / curriculum / pathway consistency when the
+            // request carries a class_id.
+            if (!empty($data['class_id'])) {
+                $class = ClassModel::query()
+                    ->with('curriculum:id,code')
+                    ->find($data['class_id']);
+
+                if (!$class) {
+                    throw new InvalidArgumentException(
+                        'The selected class does not exist.'
+                    );
+                }
+
+                if (
+                    !empty($data['curriculum_id'])
+                    && $class->curriculum_id !== (int) $data['curriculum_id']
+                ) {
+                    throw new InvalidArgumentException(
+                        'The selected curriculum does not match the selected class.'
+                    );
+                }
+
+                if (
+                    strcasecmp((string) $class->curriculum?->code, 'CBC') === 0
+                    && empty($data['pathway_id'])
+                ) {
+                    throw new InvalidArgumentException(
+                        'A pathway is required for CBC classes.'
+                    );
+                }
+            }
+
             return;
         }
 
@@ -940,5 +1067,22 @@ class StudentService
         }
 
         throw new InvalidArgumentException("Unknown institution level `{$level}`.");
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+     | Helpers
+     | ──────────────────────────────────────────────────────────────────── */
+
+    /**
+     * Normalize a request value that may be an int, a numeric string,
+     * an empty string, or null — into a nullable int.
+     */
+    private function normalizeNullableInt(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return (int) $value;
     }
 }

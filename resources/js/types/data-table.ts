@@ -1,9 +1,8 @@
-// resources/js/types/data-table.ts
+
 import type { ComponentType, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { Paginator } from "@/types/paginator";
 
-/** Base filter shape every DataTable expects. */
 export interface DataTableFilters {
     search: string;
     sort: string;
@@ -12,16 +11,14 @@ export interface DataTableFilters {
     [key: string]: string | number | boolean | undefined;
 }
 
-/** Optional convenience shape for simple pages. */
 export interface SimpleFilters {
     search?: string;
     status?: string;
 }
 
-/** A single column definition. */
 export interface DataTableColumn<T> {
     key: string;
-    label: string;
+    label: ReactNode;
     cell: (row: T) => ReactNode;
     sortable?: boolean;
     icon?: LucideIcon;
@@ -29,12 +26,16 @@ export interface DataTableColumn<T> {
     className?: string;
 }
 
-/** A Wayfinder-style route action: has a `.url(params)` builder. */
 export interface RouteAction {
     url: (params?: Record<string, unknown>) => string;
 }
 
-/** Props for `<DataTable />`. */
+export interface DataTableSelection<T> {
+    selectedRowKeys: Array<string | number>;
+    onChange: (keys: Array<string | number>) => void;
+    isRowSelectable?: (row: T) => boolean;
+}
+
 export interface DataTableProps<
     T,
     F extends DataTableFilters = DataTableFilters,
@@ -59,4 +60,7 @@ export interface DataTableProps<
     defaultDir?: "asc" | "desc";
     onChange?: (patch: Partial<F> & Record<string, unknown>) => void;
     onPageChange?: (page: number) => void;
+
+    /** Optional controlled row selection. */
+    selection?: DataTableSelection<T>;
 }

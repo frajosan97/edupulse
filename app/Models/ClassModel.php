@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class ClassModel extends Model
 {
@@ -58,6 +59,66 @@ class ClassModel extends Model
             'level_order' => 'integer',
             'is_active' => 'boolean',
         ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Boot
+    |--------------------------------------------------------------------------
+    */
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $class): void {
+            if (blank($class->code)) {
+                $class->code = static::generateCode($class);
+            }
+        });
+
+        static::updating(function (self $class): void {
+            // Never allow an empty code to slip through on update either.
+            if (blank($class->code)) {
+                $class->code = static::generateCode($class);
+            }
+        });
+    }
+
+    /**
+     * Generate a unique class code from the curriculum + class name.
+     *
+     * Format: {CURRICULUM_CODE}-{CLASS_SLUG}
+     *   e.g.  CBC-GRADE-1   /  KCSE-FORM-4
+     *
+     * If the base code already exists, a numeric suffix is appended:
+     *   CBC-GRADE-1-2, CBC-GRADE-1-3, …
+     */
+    public static function generateCode(self $class): string
+    {
+        $curriculumCode = $class->curriculum?->code
+            ?? Curriculum::query()->whereKey($class->curriculum_id)->value('code');
+
+        $prefix = $curriculumCode
+            ? Str::upper(Str::slug((string) $curriculumCode, ''))
+            : 'CLS';
+
+        $nameSlug = Str::upper(Str::slug((string) $class->name, '-'));
+
+        $base = trim("{$prefix}-{$nameSlug}", '-') ?: 'CLS';
+
+        $candidate = $base;
+        $suffix = 1;
+
+        while (
+            static::query()
+                ->where('code', $candidate)
+                ->when($class->exists, fn($q) => $q->whereKeyNot($class->getKey()))
+                ->exists()
+        ) {
+            $suffix++;
+            $candidate = "{$base}-{$suffix}";
+        }
+
+        return $candidate;
     }
 
     /*

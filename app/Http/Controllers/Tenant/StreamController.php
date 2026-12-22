@@ -20,6 +20,8 @@ class StreamController extends Controller
 {
     public function index(Request $request): Response
     {
+        $this->authorize('viewAny', Stream::class);
+
         $filters = StreamFilters::fromRequest($request, Stream::SORTS);
 
         $query = Stream::query()
@@ -57,9 +59,11 @@ class StreamController extends Controller
 
             return redirect()->route('streams.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to create stream: ' . $exception->getMessage()),
+                'message' => __('Failed to create stream.'),
             ]);
 
             return back()->withInput();
@@ -84,6 +88,8 @@ class StreamController extends Controller
 
             return redirect()->route('streams.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to update stream.'),
@@ -107,6 +113,8 @@ class StreamController extends Controller
 
             return redirect()->route('streams.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to delete stream.'),

@@ -55,7 +55,7 @@ class SchoolController extends Controller
             ->ordered()
             ->get(['id', 'name', 'code']);
 
-        return Inertia::render('college_university/school', [
+        return Inertia::render('tertiary/school', [
             'schools' => $schools->through(
                 fn($school) =>
                     (new SchoolResource($school))->resolve()

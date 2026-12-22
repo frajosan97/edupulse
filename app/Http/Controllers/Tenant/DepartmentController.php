@@ -48,7 +48,7 @@ class DepartmentController extends Controller
         $showFaculties = in_array(DivisionLevel::Faculty, DivisionLevel::atOrBelow($highest), true);
         $showSchools = in_array(DivisionLevel::School, DivisionLevel::atOrBelow($highest), true);
 
-        return Inertia::render('college_university/department', [
+        return Inertia::render('tertiary/department', [
             'departments' => $departments->through(
                 fn($department) => (new DepartmentResource($department))->resolve()
             ),

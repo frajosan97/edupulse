@@ -18,8 +18,8 @@ import { Button } from "@/components/ui/button";
 interface ScrollableFormDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    title: string;
-    description?: string;
+    title: ReactNode;
+    description?: ReactNode;
     onSubmit: (event: FormEvent<HTMLFormElement>) => void;
     children: ReactNode;
     submitLabel?: string;

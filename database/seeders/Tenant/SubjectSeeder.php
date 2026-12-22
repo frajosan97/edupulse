@@ -15,19 +15,11 @@ class SubjectSeeder extends Seeder
 {
     public function run(): void
     {
-        if (!Schema::hasTable('subjects')) {
-            $this->command?->warn('Skipping SubjectSeeder: table `subjects` does not exist.');
-            return;
-        }
-
-        if (!Schema::hasTable('curricula')) {
-            $this->command?->warn('Skipping SubjectSeeder: table `curricula` does not exist.');
-            return;
-        }
-
-        if (!Schema::hasTable('pathways')) {
-            $this->command?->warn('Skipping SubjectSeeder: table `pathways` does not exist.');
-            return;
+        foreach (['subjects', 'curricula', 'pathways'] as $table) {
+            if (!Schema::hasTable($table)) {
+                $this->command?->warn("Skipping SubjectSeeder: table `{$table}` does not exist.");
+                return;
+            }
         }
 
         $curriculumIdByCode = Curriculum::query()->pluck('id', 'code')->all();
@@ -38,7 +30,6 @@ class SubjectSeeder extends Seeder
         }
 
         // Legacy id maps — kept so existing data fixtures line up.
-        // The codes here MUST match what CurriculumSeeder / PathwaySeeder create.
         $curriculumMap = [
             1 => '844',
             2 => 'CBC',
@@ -46,7 +37,7 @@ class SubjectSeeder extends Seeder
 
         $pathwayMap = [
             1 => 'STEM',
-            2 => 'ARTS',      // was 'ARTS-SPORTS' — PathwaySeeder creates 'ARTS'
+            2 => 'ARTS',
             3 => 'SOCIAL',
         ];
 
@@ -59,7 +50,7 @@ class SubjectSeeder extends Seeder
 
         $resolveCurriculum = function (?int $legacyId) use ($curriculumMap, $curriculumIdByCode): ?int {
             if (!$legacyId) {
-                return null;
+                return null; // null = applies to ALL curricula
             }
 
             $code = $curriculumMap[$legacyId] ?? null;
@@ -68,8 +59,8 @@ class SubjectSeeder extends Seeder
         };
 
         $resolvePathway = function (?int $legacyId, ?int $curriculumId) use ($pathwayMap, $pathwayIdByKey): ?int {
-            if (!$legacyId || !$curriculumId) {
-                return null;
+            if (!$legacyId) {
+                return null; // null = applies to ALL pathways (or no pathway)
             }
 
             $code = $pathwayMap[$legacyId] ?? null;
@@ -78,22 +69,37 @@ class SubjectSeeder extends Seeder
                 return null;
             }
 
-            return $pathwayIdByKey[$curriculumId . ':' . $code]->id ?? null;
+            // If curriculum is null (global subject), look up the pathway
+            // under whichever curriculum actually owns that pathway code.
+            if ($curriculumId !== null) {
+                return $pathwayIdByKey[$curriculumId . ':' . $code]->id ?? null;
+            }
+
+            foreach ($pathwayIdByKey as $key => $pathway) {
+                if (str_ends_with($key, ':' . $code)) {
+                    return $pathway->id;
+                }
+            }
+
+            return null;
         };
 
         // [name, code, short_name, legacy_curriculum_id, legacy_pathway_id, type, is_active]
+        //
+        //   legacy_curriculum_id = null  → curriculum_id = null (applies to ALL curricula)
+        //   legacy_pathway_id    = null  → pathway_id    = null (applies to ALL pathways)
         $rows = [
             ['Mathematics', '121', 'Math', 1, null, 'core', true],
-            ['English', '101', 'Eng', 1, null, 'core', true],
-            ['Kiswahili/KSL', '102', 'Kisw', 1, null, 'core', true],
-            ['Biology', '231', 'Bio', 1, 1, 'elective', true],
-            ['Physics', '232', 'Phy', 1, 1, 'elective', true],
-            ['Chemistry', '233', 'Chem', 1, 1, 'elective', true],
+            ['English', '101', 'Eng', null, null, 'core', true],
+            ['Kiswahili/KSL', '102', 'Kisw', null, null, 'core', true],
+            ['Biology', '231', 'Bio', null, 1, 'elective', true],
+            ['Physics', '232', 'Phy', null, 1, 'elective', true],
+            ['Chemistry', '233', 'Chem', null, 1, 'elective', true],
             ['History and Government', '311', 'Hist', 1, null, 'elective', true],
-            ['Geography', '312', 'Geo', 1, null, 'elective', true],
-            ['Christian Religious Education', '313', 'CRE', 1, 3, 'elective', true],
-            ['Agriculture', '443', 'Agri', 1, 1, 'elective', true],
-            ['Business Studies', '565', 'BS', 1, 3, 'elective', true],
+            ['Geography', '312', 'Geo', null, null, 'elective', true],
+            ['Christian Religious Education', '313', 'CRE', null, 3, 'elective', true],
+            ['Agriculture', '443', 'Agri', null, 1, 'elective', true],
+            ['Business Studies', '565', 'BS', null, 3, 'elective', true],
             ['Computer Studies', '451', 'Comp', 1, null, 'elective', true],
             ['History and Citizenship', '311-2', 'HC', 2, null, 'elective', true],
             ['Community Service Learning', '105', 'CSL', 2, null, 'core', true],
@@ -132,13 +138,6 @@ class SubjectSeeder extends Seeder
         DB::transaction(function () use ($rows, $defaults, $resolveCurriculum, $resolvePathway, &$skipped): void {
             foreach ($rows as [$name, $code, $short, $legacyCurriculum, $legacyPathway, $type, $active]) {
                 $curriculumId = $resolveCurriculum($legacyCurriculum);
-
-                // curriculum_id is required — skip rows we can't bind.
-                if ($curriculumId === null) {
-                    $skipped[] = "{$code} ({$name}) — no curriculum";
-                    continue;
-                }
-
                 $pathwayId = $resolvePathway($legacyPathway, $curriculumId);
 
                 $attributes = [
@@ -150,10 +149,14 @@ class SubjectSeeder extends Seeder
                     'is_active' => $active,
                 ];
 
-                Subject::updateOrCreate(
+                $subject = Subject::withTrashed()->updateOrCreate(
                     ['code' => $code],
                     array_merge($defaults, $attributes)
                 );
+
+                if ($subject->trashed()) {
+                    $subject->restore();
+                }
             }
         });
 

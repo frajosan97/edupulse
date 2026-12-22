@@ -1,7 +1,13 @@
 // resources/js/components/invoices/invoice-form.tsx
 import { Head, Link, useForm } from "@inertiajs/react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type FormEvent,
+} from "react";
 import { toast } from "sonner";
 import {
     CalendarClock,
@@ -16,7 +22,12 @@ import {
 import { PageHeader } from "@/components/page-header";
 import { FormErrors } from "@/components/form-errors";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import {
+    FormFooter,
+    TabbedForm,
+    useTabbedForm,
+    type FormTab,
+} from "@/components/forms";
 
 import {
     emptyLine,
@@ -51,10 +62,10 @@ import type { Tenant } from "@/types/tenant";
 
 type TabKey = "details" | "tenant" | "items" | "notes";
 
-interface ModuleOption {
+export interface ModuleOption {
     id: number;
     name: string;
-    base_price?: number | null;
+    base_price?: string | number | null;
 }
 
 interface Props {
@@ -69,19 +80,6 @@ type InvoiceLinePayload = Omit<InvoiceLineInput, "key">;
 type InvoicePayload = Omit<InvoiceFormData, "items"> & {
     items: InvoiceLinePayload[];
 };
-
-/* -------------------------------------------------------------------------- */
-/*                                 Constants                                  */
-/* -------------------------------------------------------------------------- */
-
-const easeOut = [0.16, 1, 0.3, 1] as const;
-
-const TABS = [
-    { key: "details", label: "Details", icon: CalendarClock },
-    { key: "tenant", label: "Bill To", icon: User },
-    { key: "items", label: "Items", icon: Package },
-    { key: "notes", label: "Notes", icon: FileText },
-] as const;
 
 /* -------------------------------------------------------------------------- */
 /*                                  Helpers                                   */
@@ -134,12 +132,16 @@ export function InvoiceForm({
             period_end: toDate(invoice?.period_end),
             currency: invoice?.currency ?? "KES",
             description: invoice?.description ?? null,
-            status: normalizeStatus(invoice?.status),
+            status: normalizeStatus(
+                invoice?.status,
+            ) as InvoiceFormData["status"],
             items:
                 invoice?.items && invoice.items.length > 0
                     ? invoice.items.map(lineFromModel)
                     : [emptyLine()],
         });
+
+    const submittedOnce = useRef(false);
 
     const [tab, setTab] = useState<TabKey>("details");
 
@@ -152,6 +154,40 @@ export function InvoiceForm({
         const targetId = String(data.tenant_id ?? "");
         return tenants.find((t) => String(t.id) === targetId) ?? null;
     }, [tenants, data.tenant_id]);
+
+    /* ---------------------------------------------------------------------- */
+    /*                                 Tabs                                   */
+    /* ---------------------------------------------------------------------- */
+
+    const tabs = useMemo<FormTab<TabKey>[]>(
+        () => [
+            {
+                key: "details",
+                label: "Details",
+                description: "Number, dates & currency",
+                icon: CalendarClock,
+            },
+            {
+                key: "tenant",
+                label: "Bill To",
+                description: "Select the tenant",
+                icon: User,
+            },
+            {
+                key: "items",
+                label: "Items",
+                description: "Line items & pricing",
+                icon: Package,
+            },
+            {
+                key: "notes",
+                label: "Notes",
+                description: "Period & description",
+                icon: FileText,
+            },
+        ],
+        [],
+    );
 
     /* ---------------------------------------------------------------------- */
     /*                         Validation notifications                       */
@@ -173,74 +209,100 @@ export function InvoiceForm({
     /*                       Validation tab navigation                        */
     /* ---------------------------------------------------------------------- */
 
-    useEffect(() => {
+    const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(() => {
         const keys = Object.keys(err);
-        if (keys.length === 0) return;
+        const has = (fields: string[]) =>
+            fields.some((field) => keys.includes(field));
 
-        const firstInvalidTab = keys
-            .map(tabForError)
-            .find((target): target is TabKey => target !== null);
-
-        if (firstInvalidTab) setTab(firstInvalidTab);
+        return {
+            details: has([
+                "invoice_number",
+                "status",
+                "invoice_date",
+                "due_date",
+                "currency",
+            ]),
+            tenant: has(["tenant_id"]),
+            items: keys.some(
+                (key) => key === "items" || key.startsWith("items."),
+            ),
+            notes: has(["period_start", "period_end", "description"]),
+        };
     }, [err]);
+
+    const [activeTab, setActiveTab] = useTabbedForm(
+        tabs,
+        "details",
+        errorMap,
+        processing,
+        submittedOnce,
+    );
+
+    useEffect(() => {
+        setTab(activeTab);
+    }, [activeTab]);
 
     /* ---------------------------------------------------------------------- */
     /*                                 Submit                                 */
     /* ---------------------------------------------------------------------- */
 
-    const submit = (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        if (processing) return;
+    const submit = useCallback(
+        (event: FormEvent<HTMLFormElement>) => {
+            event.preventDefault();
+            if (processing) return;
 
-        if (!data.tenant_id) {
-            setTab("tenant");
-            toast.error("Please select a tenant.");
-            return;
-        }
+            submittedOnce.current = true;
 
-        const hasValid = data.items.some(
-            (i) => i.description.trim() && i.quantity > 0,
-        );
-        if (!hasValid) {
-            setTab("items");
-            toast.error("Add at least one valid line item.");
-            return;
-        }
+            if (!data.tenant_id) {
+                setActiveTab("tenant");
+                toast.error("Please select a tenant.");
+                return;
+            }
 
-        const payload: InvoicePayload = {
-            ...data,
-            items: data.items.map(({ key, ...rest }) => rest),
-        };
+            const hasValid = data.items.some(
+                (i) => i.description.trim() && i.quantity > 0,
+            );
+            if (!hasValid) {
+                setActiveTab("items");
+                toast.error("Add at least one valid line item.");
+                return;
+            }
 
-        const options = {
-            preserveScroll: true,
-            data: payload as Partial<InvoiceFormData>,
-            onSuccess: () => {
-                if (!isEdit) {
-                    reset();
-                    setTab("details");
-                }
-            },
-        };
+            const payload: InvoicePayload = {
+                ...data,
+                items: data.items.map(({ key, ...rest }) => rest),
+            };
 
-        if (isEdit && invoice) {
-            put(invoicesUpdate(invoice.id).url, options as never);
-        } else {
-            post(invoicesStore().url, options as never);
-        }
-    };
+            const options = {
+                preserveScroll: true,
+                data: payload as Partial<InvoiceFormData>,
+                onSuccess: () => {
+                    if (!isEdit) {
+                        reset();
+                    }
+                },
+            };
+
+            if (isEdit && invoice) {
+                put(invoicesUpdate(invoice.id).url, options as never);
+            } else {
+                post(invoicesStore().url, options as never);
+            }
+        },
+        [processing, data, isEdit, invoice, put, post, reset, setActiveTab],
+    );
 
     /* ---------------------------------------------------------------------- */
     /*                                  Reset                                 */
     /* ---------------------------------------------------------------------- */
 
-    const resetForm = () => {
+    const resetForm = useCallback(() => {
         if (processing) return;
 
         reset();
-        setTab("details");
+        setActiveTab("details");
         toast.info("Form reset.");
-    };
+    }, [processing, reset, setActiveTab]);
 
     /* ---------------------------------------------------------------------- */
     /*                              Tab Content                               */
@@ -313,121 +375,55 @@ export function InvoiceForm({
                     backHref={invoicesIndex().url}
                 />
 
-                <form onSubmit={submit} className="space-y-4" noValidate>
-                    <FormErrors errors={err} />
+                <FormErrors errors={err} />
 
-                    <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                        <div
-                            className="flex w-full flex-wrap items-center border-b px-3 pt-1"
-                            role="tablist"
-                            aria-label="Invoice form sections"
+                <TabbedForm
+                    tabs={tabs}
+                    active={activeTab}
+                    onSelect={setActiveTab}
+                    errorMap={errorMap}
+                    onSubmit={submit}
+                    footer={
+                        <FormFooter
+                            leftSlot={
+                                <>
+                                    Section{" "}
+                                    <span className="font-medium text-foreground">
+                                        {tabs.findIndex(
+                                            (t) => t.key === activeTab,
+                                        ) + 1}
+                                    </span>{" "}
+                                    of {tabs.length}
+                                </>
+                            }
                         >
-                            {TABS.map((item) => {
-                                const Icon = item.icon;
-                                const active = tab === item.key;
-                                const badgeCount =
-                                    item.key === "items"
-                                        ? data.items.length
-                                        : undefined;
+                            <Button variant="outline" size="sm" asChild>
+                                <Link href={invoicesIndex().url}>
+                                    <X className="mr-2 h-4 w-4" />
+                                    Cancel
+                                </Link>
+                            </Button>
 
-                                return (
-                                    <button
-                                        key={item.key}
-                                        id={`invoice-form-tab-${item.key}`}
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={active}
-                                        aria-controls={`invoice-form-panel-${item.key}`}
-                                        tabIndex={active ? 0 : -1}
-                                        onClick={() => setTab(item.key)}
-                                        className={cn(
-                                            "relative flex items-center gap-1.5 rounded-sm px-3 py-3 text-sm font-medium outline-none transition-colors focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary",
-                                            active
-                                                ? "text-foreground"
-                                                : "text-muted-foreground hover:text-foreground",
-                                        )}
-                                    >
-                                        <Icon className="size-3.5" />
-                                        {item.label}
-                                        {badgeCount !== undefined &&
-                                            badgeCount > 0 && (
-                                                <span className="ml-0.5 rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
-                                                    {badgeCount}
-                                                </span>
-                                            )}
-                                        {active && (
-                                            <motion.div
-                                                layoutId="invoice-form-tab-underline"
-                                                className="absolute inset-x-0 bottom-0 h-0.5 rounded-t-full bg-primary"
-                                                transition={{
-                                                    type: "spring",
-                                                    stiffness: 380,
-                                                    damping: 30,
-                                                }}
-                                            />
-                                        )}
-                                    </button>
-                                );
-                            })}
-                        </div>
-
-                        {TABS.map((item) => {
-                            const active = tab === item.key;
-
-                            return (
-                                <div
-                                    key={item.key}
-                                    id={`invoice-form-panel-${item.key}`}
-                                    role="tabpanel"
-                                    aria-labelledby={`invoice-form-tab-${item.key}`}
-                                    tabIndex={active ? 0 : -1}
-                                    hidden={!active}
-                                    className="p-5"
-                                >
-                                    {active && (
-                                        <AnimatePresence mode="wait">
-                                            <motion.div
-                                                key={item.key}
-                                                initial={{ opacity: 0, y: 6 }}
-                                                animate={{ opacity: 1, y: 0 }}
-                                                exit={{ opacity: 0, y: -6 }}
-                                                transition={{
-                                                    duration: 0.15,
-                                                    ease: easeOut,
-                                                }}
-                                            >
-                                                {renderTabContent(item.key)}
-                                            </motion.div>
-                                        </AnimatePresence>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-
-                    <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-                        <Button variant="outline" asChild>
-                            <Link href={invoicesIndex().url}>
-                                <X className="mr-2 h-4 w-4" />
-                                Cancel
-                            </Link>
-                        </Button>
-
-                        <div className="flex flex-col-reverse gap-2 sm:flex-row">
                             <Button
                                 type="button"
                                 variant="ghost"
+                                size="sm"
                                 onClick={resetForm}
                                 disabled={processing}
                             >
                                 Reset form
                             </Button>
 
-                            <Button type="submit" disabled={processing}>
+                            <Button
+                                type="submit"
+                                size="sm"
+                                disabled={processing}
+                                className="min-w-[150px]"
+                            >
                                 {processing ? (
                                     <>
                                         <Loader2 className="mr-1.5 size-4 animate-spin" />
-                                        Saving...
+                                        Saving…
                                     </>
                                 ) : (
                                     <>
@@ -438,9 +434,14 @@ export function InvoiceForm({
                                     </>
                                 )}
                             </Button>
-                        </div>
-                    </div>
-                </form>
+                        </FormFooter>
+                    }
+                >
+                    {activeTab === "details" && renderTabContent("details")}
+                    {activeTab === "tenant" && renderTabContent("tenant")}
+                    {activeTab === "items" && renderTabContent("items")}
+                    {activeTab === "notes" && renderTabContent("notes")}
+                </TabbedForm>
             </div>
         </>
     );

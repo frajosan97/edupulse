@@ -28,13 +28,11 @@ class SchoolTheme extends Model
         'css_variables',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'settings' => 'array',
-        ];
-    }
-
+    /**
+     * Default school theme values.
+     *
+     * These values are the backend source of truth.
+     */
     public const DEFAULTS = [
         'name' => 'Default Theme',
         'primary_color' => '#0071BC',
@@ -46,11 +44,11 @@ class SchoolTheme extends Model
         'settings' => [],
     ];
 
-    protected static function booted(): void
+    protected function casts(): array
     {
-        static::creating(function (self $theme): bool {
-            return !static::query()->exists();
-        });
+        return [
+            'settings' => 'array',
+        ];
     }
 
     /*
@@ -59,17 +57,24 @@ class SchoolTheme extends Model
     |--------------------------------------------------------------------------
     */
 
+    protected static function booted(): void
+    {
+        static::creating(function (self $theme): bool {
+            return !static::query()->exists();
+        });
+    }
+
     public static function getOrCreateSingleton(): self
     {
         return static::query()->firstOrCreate(
             [],
-            self::DEFAULTS
+            self::DEFAULTS,
         );
     }
 
     public static function default(): self
     {
-        return static::getOrCreateSingleton();
+        return self::getOrCreateSingleton();
     }
 
     /*
@@ -77,7 +82,7 @@ class SchoolTheme extends Model
     | Tenant CSS Variables
     |--------------------------------------------------------------------------
     |
-    | Only tenant branding is generated here.
+    | Only institution branding is generated here.
     | Global surfaces and light/dark appearance belong to app.css.
     |
     */
@@ -86,21 +91,21 @@ class SchoolTheme extends Model
     {
         $primary = $this->safeColor(
             $this->primary_color,
-            self::DEFAULTS['primary_color']
+            self::DEFAULTS['primary_color'],
         );
 
         $secondary = $this->safeColor(
             $this->secondary_color,
-            self::DEFAULTS['secondary_color']
+            self::DEFAULTS['secondary_color'],
         );
 
         $accent = $this->safeColor(
             $this->accent_color,
-            self::DEFAULTS['accent_color']
+            self::DEFAULTS['accent_color'],
         );
 
         $font = $this->safeFontFamily(
-            $this->font_family
+            $this->font_family,
         );
 
         $variables = [
@@ -174,7 +179,7 @@ class SchoolTheme extends Model
                 $hex[1],
                 $hex[1],
                 $hex[2],
-                $hex[2]
+                $hex[2],
             );
         }
 

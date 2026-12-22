@@ -1,12 +1,19 @@
 import { Head, router, usePage } from "@inertiajs/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ClipboardList, Loader2, Save, Users } from "lucide-react";
+import { ClipboardList, Loader2, Save, Settings2, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import PapersDialog, {
+    PaperConfig,
+} from "@/components/modals/tenant/papers-dialog";
+
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
 
 interface ExamBrief {
     id: number;
@@ -27,21 +34,43 @@ interface StudentRow {
     name: string;
 }
 
+interface ExistingMarkComponent {
+    id: number;
+    component: string;
+    name: string;
+    score: number | null;
+    maximum_score: number | null;
+    percentage?: number | null;
+    grade?: string | null;
+    grade_label?: string | null;
+    remarks?: string | null;
+    status: string;
+    display_order: number;
+    is_active: boolean;
+}
+
 interface ExistingMarkItem {
     id: number;
     markable_type: string;
     markable_id: number;
-    component: string;
     score: number | null;
     maximum_score: number | null;
+    percentage?: number | null;
     grade?: string | null;
+    grade_label?: string | null;
     remarks?: string | null;
+    components: ExistingMarkComponent[];
 }
 
 interface ExistingMark {
     id: number;
     student_id: number;
     status: string;
+    grade?: string | null;
+    grade_label?: string | null;
+    percentage?: number | null;
+    total_score?: number | null;
+    maximum_score?: number | null;
     items: ExistingMarkItem[];
 }
 
@@ -51,31 +80,51 @@ interface MarkableOption {
     code?: string;
 }
 
+interface ComponentPayload {
+    component: string;
+    name: string;
+    maximum_score: number;
+}
+
 interface Props {
     exam: ExamBrief;
     students: StudentRow[];
     existingMarks: ExistingMark[];
     markables: MarkableOption[];
-    components: string[];
+    components?: ComponentPayload[];
     markableType: string;
     can: { enter: boolean };
 }
 
+/** Only `score` is stored in the grid — `out_of` lives on the paper config. */
 interface CellState {
     score: string;
-    maximum_score: string;
-    remarks: string;
-    grade?: string | null;
 }
 
-type GridState = Record<number, Record<number, CellState>>;
+type GridState = Record<number, Record<string, CellState>>;
+
+const DEFAULT_OUT_OF = 100;
+
+const DEFAULT_PAPER: PaperConfig = {
+    key: "score",
+    name: "Score",
+    max_score: DEFAULT_OUT_OF,
+};
+
+function prettyName(key: string): string {
+    return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/* -------------------------------------------------------------------------- */
+/* MarksEntry                                                                 */
+/* -------------------------------------------------------------------------- */
 
 export default function MarksEntry({
     exam,
     students = [],
     existingMarks = [],
     markables = [],
-    components = [""],
+    components: incomingComponents = [],
     markableType,
     can,
 }: Props) {
@@ -106,59 +155,121 @@ export default function MarksEntry({
         }
     }, [flash?.toast?.message, flash?.toast?.type]);
 
-    const markable = markables[0] ?? null;
-    const isMultiComponent =
-        components.length > 1 ||
-        (components.length === 1 && components[0] !== "");
+    /* ---------------------------------------------------------------------- */
+    /* Saved grades per student — from the ITEM (per markable), not the mark  */
+    /* ---------------------------------------------------------------------- */
 
-    const componentIndex = useCallback(
-        (name: string): number => {
-            const idx = components.indexOf(name);
-            return idx >= 0 ? idx : 0;
-        },
-        [components],
-    );
+    const savedGrades = useMemo<
+        Record<number, { grade: string | null; label: string | null }>
+    >(() => {
+        const map: Record<
+            number,
+            { grade: string | null; label: string | null }
+        > = {};
 
-    // Grid state: [studentId][componentIndex] → cell
-    const initialGrid = useMemo<GridState>(() => {
-        const grid: GridState = {};
         for (const mark of existingMarks) {
-            grid[mark.student_id] = grid[mark.student_id] ?? {};
+            // The controller filters items[] to the current markable — so
+            // items[0] is the item we're displaying.
+            const item = mark.items?.[0];
+            map[mark.student_id] = {
+                grade: item?.grade ?? null,
+                label: item?.grade_label ?? null,
+            };
+        }
+
+        return map;
+    }, [existingMarks]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Papers — preferred source is the backend catalogue; fall back to       */
+    /* deriving from item.components.                                         */
+    /* ---------------------------------------------------------------------- */
+
+    const derivedPapers = useMemo<PaperConfig[]>(() => {
+        if (incomingComponents.length > 0) {
+            return incomingComponents.map((c) => ({
+                key: c.component,
+                name: c.name || prettyName(c.component),
+                max_score: Number(c.maximum_score) || DEFAULT_OUT_OF,
+            }));
+        }
+
+        const seen = new Map<string, PaperConfig>();
+
+        for (const mark of existingMarks) {
             for (const item of mark.items) {
-                const idx = componentIndex(item.component ?? "");
-                grid[mark.student_id][idx] = {
-                    score: item.score != null ? String(item.score) : "",
-                    maximum_score:
-                        item.maximum_score != null
-                            ? String(item.maximum_score)
-                            : "100",
-                    remarks: item.remarks ?? "",
-                    grade: item.grade ?? null,
-                };
+                for (const comp of item.components ?? []) {
+                    const key = (comp.component ?? "").trim();
+                    if (!key) continue;
+
+                    if (!seen.has(key)) {
+                        seen.set(key, {
+                            key,
+                            name: comp.name || prettyName(key),
+                            max_score:
+                                Number(comp.maximum_score) || DEFAULT_OUT_OF,
+                        });
+                    } else {
+                        const prev = seen.get(key)!;
+                        const m = Number(comp.maximum_score) || prev.max_score;
+                        if (m > prev.max_score) prev.max_score = m;
+                    }
+                }
             }
         }
+
+        if (seen.size === 0) return [{ ...DEFAULT_PAPER }];
+        return Array.from(seen.values());
+    }, [incomingComponents, existingMarks]);
+
+    const [papers, setPapers] = useState<PaperConfig[]>(derivedPapers);
+    const [papersOpen, setPapersOpen] = useState(false);
+
+    useEffect(() => {
+        setPapers(derivedPapers);
+    }, [derivedPapers]);
+
+    const markable = markables[0] ?? null;
+
+    /* ---------------------------------------------------------------------- */
+    /* Grid — keyed by paper key; values from item.components[].score         */
+    /* ---------------------------------------------------------------------- */
+
+    const initialGrid = useMemo<GridState>(() => {
+        const grid: GridState = {};
+
+        for (const mark of existingMarks) {
+            grid[mark.student_id] = grid[mark.student_id] ?? {};
+
+            for (const item of mark.items) {
+                for (const comp of item.components ?? []) {
+                    const key = (comp.component ?? "").trim();
+                    if (!key) continue;
+
+                    grid[mark.student_id][key] = {
+                        score: comp.score != null ? String(comp.score) : "",
+                    };
+                }
+            }
+        }
+
         return grid;
-    }, [existingMarks, componentIndex]);
+    }, [existingMarks]);
 
     const [grid, setGrid] = useState<GridState>(initialGrid);
     const [processing, setProcessing] = useState(false);
 
-    const setCell = useCallback(
-        (
-            studentId: number,
-            compIdx: number,
-            field: "score" | "maximum_score" | "remarks",
-            value: string,
-        ) => {
+    useEffect(() => {
+        setGrid(initialGrid);
+    }, [initialGrid]);
+
+    const setScore = useCallback(
+        (studentId: number, paperKey: string, value: string) => {
             setGrid((prev) => {
                 const next = { ...prev };
                 const studentRow = { ...(next[studentId] ?? {}) };
-                const current = studentRow[compIdx] ?? {
-                    score: "",
-                    maximum_score: "100",
-                    remarks: "",
-                };
-                studentRow[compIdx] = { ...current, [field]: value };
+                const current = studentRow[paperKey] ?? { score: "" };
+                studentRow[paperKey] = { ...current, score: value };
                 next[studentId] = studentRow;
                 return next;
             });
@@ -166,28 +277,57 @@ export default function MarksEntry({
         [],
     );
 
+    /**
+     * Overall percentage for the ITEM currently on screen — read from the
+     * item's own score / maximum_score, not the exam mark's.
+     *
+     * Falls back to a live preview (mean of the student's per-paper
+     * percentages) when the item hasn't been saved yet.
+     */
     const rowTotals = useCallback(
-        (studentId: number): { total: number; max: number; pct: string } => {
-            const row = grid[studentId] ?? {};
-            let total = 0;
-            let max = 0;
-            for (const cell of Object.values(row)) {
-                const s = cell.score === "" ? null : Number(cell.score);
-                const m =
-                    cell.maximum_score === ""
-                        ? null
-                        : Number(cell.maximum_score);
-                if (s !== null) total += s;
-                if (m !== null) max += m;
+        (studentId: number): { pct: string } => {
+            const mark = existingMarks.find((m) => m.student_id === studentId);
+            const item = mark?.items?.[0];
+
+            if (
+                item &&
+                item.score != null &&
+                item.maximum_score != null &&
+                item.maximum_score > 0
+            ) {
+                const pct = (item.score / item.maximum_score) * 100;
+                return { pct: `${pct.toFixed(1)}%` };
             }
-            return {
-                total,
-                max,
-                pct: max > 0 ? `${((total / max) * 100).toFixed(1)}%` : "—",
-            };
+
+            // Live preview from grid state.
+            const row = grid[studentId] ?? {};
+            const pcts: number[] = [];
+
+            for (const paper of papers) {
+                const cell = row[paper.key];
+                if (!cell) continue;
+                if (cell.score === "") continue;
+
+                const s = Number(cell.score);
+                const o = Number(paper.max_score);
+                if (!Number.isFinite(s) || !Number.isFinite(o) || o <= 0)
+                    continue;
+
+                const clamped = Math.max(0, Math.min(s, o));
+                pcts.push((clamped / o) * 100);
+            }
+
+            if (pcts.length === 0) return { pct: "—" };
+
+            const total = pcts.reduce((s, v) => s + v, 0);
+            return { pct: `${(total / pcts.length).toFixed(1)}%` };
         },
-        [grid],
+        [grid, papers, existingMarks],
     );
+
+    /* ---------------------------------------------------------------------- */
+    /* Submit                                                                 */
+    /* ---------------------------------------------------------------------- */
 
     const submit = useCallback(() => {
         if (processing || !markable) return;
@@ -199,25 +339,26 @@ export default function MarksEntry({
         for (const [studentIdStr, row] of Object.entries(grid)) {
             const items: any[] = [];
 
-            for (const [idxStr, cell] of Object.entries(row)) {
-                const idx = Number(idxStr);
-                const compName = components[idx] ?? "";
-                const score = cell.score === "" ? null : Number(cell.score);
-                const max =
-                    cell.maximum_score === ""
-                        ? null
-                        : Number(cell.maximum_score);
+            for (const paper of papers) {
+                const cell = row[paper.key];
+                if (!cell) continue;
+                if (cell.score === "") continue;
 
-                if (score === null && (cell.remarks ?? "") === "") continue;
+                const raw = Number(cell.score);
+                const max = Number(paper.max_score);
+
+                if (!Number.isFinite(raw) || !Number.isFinite(max) || max <= 0)
+                    continue;
+
+                const score = Math.max(0, Math.min(raw, max));
 
                 items.push({
                     markable_type: markableType,
                     markable_id: markable.id,
-                    component: compName,
+                    component: paper.key,
                     score,
-                    maximum_score: max ?? 100,
-                    status: score === null ? "pending" : "marked",
-                    remarks: cell.remarks || null,
+                    maximum_score: max,
+                    status: "marked",
                 });
             }
 
@@ -237,18 +378,32 @@ export default function MarksEntry({
             { marks },
             {
                 preserveScroll: true,
-                onSuccess: () => toast.success("Marks saved successfully."),
-                onError: () => toast.error("Failed to save marks."),
+                onSuccess: () => {},
+                onError: (errors) => {
+                    const first = Object.values(errors)[0];
+                    toast.error(
+                        (typeof first === "string" && first) ||
+                            "Failed to save marks.",
+                    );
+                },
                 onFinish: () => setProcessing(false),
             },
         );
-    }, [grid, exam.id, markable, markableType, components, processing]);
+    }, [grid, exam.id, markable, markableType, papers, processing]);
+
+    const inputsDisabled = processing || !can.enter;
+    const hasStudents = students.length > 0;
+    const actionsDisabled = !hasStudents || processing;
+
+    /* ---------------------------------------------------------------------- */
+    /* Render                                                                 */
+    /* ---------------------------------------------------------------------- */
 
     return (
         <>
             <Head title={`Marks · ${exam.name}`} />
 
-            <div className="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-6">
+            <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
                 <PageHeader
                     title={exam.name}
                     icon={
@@ -276,19 +431,33 @@ export default function MarksEntry({
                     backHref={`/exams/${exam.id}/marks/setup`}
                     actions={
                         can.enter && (
-                            <Button onClick={submit} disabled={processing}>
-                                {processing ? (
-                                    <>
-                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />{" "}
-                                        Saving...
-                                    </>
-                                ) : (
-                                    <>
-                                        <Save className="mr-2 h-4 w-4" /> Save
-                                        marks
-                                    </>
-                                )}
-                            </Button>
+                            <div className="flex gap-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setPapersOpen(true)}
+                                    disabled={actionsDisabled}
+                                >
+                                    <Settings2 className="mr-2 h-4 w-4" />
+                                    Configure papers
+                                </Button>
+                                <Button
+                                    onClick={submit}
+                                    disabled={actionsDisabled}
+                                >
+                                    {processing ? (
+                                        <>
+                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />{" "}
+                                            Saving...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Save className="mr-2 h-4 w-4" />{" "}
+                                            Save marks
+                                        </>
+                                    )}
+                                </Button>
+                            </div>
                         )
                     }
                 />
@@ -304,54 +473,30 @@ export default function MarksEntry({
                                     </div>
                                 </th>
 
-                                {isMultiComponent ? (
-                                    <>
-                                        {components.map((comp, idx) => (
-                                            <th
-                                                key={idx}
-                                                className="px-3 py-2 min-w-[150px]"
-                                            >
-                                                {comp || "Score"}
-                                            </th>
-                                        ))}
-                                        <th className="px-3 py-2 w-[110px]">
-                                            Total
-                                        </th>
-                                        <th className="px-3 py-2 w-[120px]">
-                                            %
-                                        </th>
-                                        <th className="px-3 py-2 w-[100px]">
-                                            Grade
-                                        </th>
-                                        <th className="px-3 py-2 min-w-[200px]">
-                                            Remarks
-                                        </th>
-                                    </>
-                                ) : (
-                                    <>
-                                        <th className="px-3 py-2 w-[110px]">
-                                            Marks
-                                        </th>
-                                        <th className="px-3 py-2 w-[110px]">
-                                            Out Of
-                                        </th>
-                                        <th className="px-3 py-2 w-[120px]">
-                                            Percentage
-                                        </th>
-                                        <th className="px-3 py-2 w-[100px]">
-                                            Grade
-                                        </th>
-                                        <th className="px-3 py-2 min-w-[200px]">
-                                            Remarks
-                                        </th>
-                                    </>
-                                )}
+                                {papers.map((paper) => (
+                                    <th
+                                        key={paper.key}
+                                        className="px-3 py-2 min-w-[140px] whitespace-nowrap"
+                                    >
+                                        <span>{paper.name}</span>
+                                        <span className="text-muted-foreground font-normal">
+                                            {" "}
+                                            / {paper.max_score}
+                                        </span>
+                                    </th>
+                                ))}
+
+                                <th className="px-3 py-2 w-[120px]">Overall</th>
+                                <th className="px-3 py-2 w-[100px]">Grade</th>
                             </tr>
                         </thead>
                         <tbody>
                             {students.map((st) => {
                                 const row = grid[st.id] ?? {};
                                 const totals = rowTotals(st.id);
+                                const saved = savedGrades[st.id];
+                                const grade = saved?.grade ?? null;
+                                const gradeLabel = saved?.label ?? null;
 
                                 return (
                                     <tr key={st.id} className="border-t">
@@ -364,188 +509,91 @@ export default function MarksEntry({
                                             </div>
                                         </td>
 
-                                        {isMultiComponent ? (
-                                            <>
-                                                {components.map((_, idx) => {
-                                                    const cell = row[idx];
-                                                    return (
-                                                        <td
-                                                            key={idx}
-                                                            className="px-2 py-1"
-                                                        >
-                                                            <Input
-                                                                type="number"
-                                                                step="any"
-                                                                min={0}
-                                                                value={
-                                                                    cell?.score ??
-                                                                    ""
-                                                                }
-                                                                onChange={(e) =>
-                                                                    setCell(
-                                                                        st.id,
-                                                                        idx,
-                                                                        "score",
-                                                                        e.target
-                                                                            .value,
-                                                                    )
-                                                                }
-                                                                className="h-8 text-sm"
-                                                                placeholder="—"
-                                                                disabled={
-                                                                    !can.enter
-                                                                }
-                                                            />
-                                                            <Input
-                                                                type="number"
-                                                                step="any"
-                                                                min={1}
-                                                                value={
-                                                                    cell?.maximum_score ??
-                                                                    "100"
-                                                                }
-                                                                onChange={(e) =>
-                                                                    setCell(
-                                                                        st.id,
-                                                                        idx,
-                                                                        "maximum_score",
-                                                                        e.target
-                                                                            .value,
-                                                                    )
-                                                                }
-                                                                className="mt-1 h-7 text-xs"
-                                                                disabled={
-                                                                    !can.enter
-                                                                }
-                                                            />
-                                                        </td>
-                                                    );
-                                                })}
-                                                <td className="px-3 py-2 text-sm tabular-nums text-muted-foreground">
-                                                    {totals.total}
-                                                    {totals.max > 0 && (
-                                                        <span className="text-xs">
-                                                            {" "}
-                                                            /{totals.max}
-                                                        </span>
-                                                    )}
-                                                </td>
-                                                <td className="px-3 py-2 text-sm tabular-nums text-muted-foreground">
-                                                    {totals.pct}
-                                                </td>
-                                                <td className="px-3 py-2">
-                                                    {row[0]?.grade ? (
-                                                        <Badge variant="outline">
-                                                            {row[0].grade}
-                                                        </Badge>
-                                                    ) : (
-                                                        <span className="text-xs text-muted-foreground">
-                                                            —
-                                                        </span>
-                                                    )}
-                                                </td>
-                                                <td className="px-2 py-1">
-                                                    <Input
-                                                        type="text"
-                                                        value={
-                                                            row[0]?.remarks ??
-                                                            ""
-                                                        }
-                                                        onChange={(e) =>
-                                                            setCell(
-                                                                st.id,
-                                                                0,
-                                                                "remarks",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        className="h-8 text-sm"
-                                                        placeholder="—"
-                                                        disabled={!can.enter}
-                                                    />
-                                                </td>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <td className="px-2 py-1">
+                                        {papers.map((paper) => {
+                                            const cell = row[paper.key];
+                                            const scoreVal = cell?.score ?? "";
+                                            const max = Number(paper.max_score);
+
+                                            return (
+                                                <td
+                                                    key={paper.key}
+                                                    className="px-2 py-1"
+                                                >
                                                     <Input
                                                         type="number"
                                                         step="any"
                                                         min={0}
-                                                        value={
-                                                            row[0]?.score ?? ""
-                                                        }
-                                                        onChange={(e) =>
-                                                            setCell(
+                                                        max={max}
+                                                        aria-label={`${st.name} ${paper.name} score out of ${max}`}
+                                                        value={scoreVal}
+                                                        onChange={(e) => {
+                                                            const v =
+                                                                e.target.value;
+
+                                                            if (v === "") {
+                                                                setScore(
+                                                                    st.id,
+                                                                    paper.key,
+                                                                    "",
+                                                                );
+                                                                return;
+                                                            }
+
+                                                            const n = Number(v);
+                                                            if (
+                                                                !Number.isFinite(
+                                                                    n,
+                                                                )
+                                                            ) {
+                                                                return;
+                                                            }
+
+                                                            const clamped =
+                                                                Math.max(
+                                                                    0,
+                                                                    Math.min(
+                                                                        n,
+                                                                        max,
+                                                                    ),
+                                                                );
+
+                                                            setScore(
                                                                 st.id,
-                                                                0,
-                                                                "score",
-                                                                e.target.value,
-                                                            )
+                                                                paper.key,
+                                                                String(clamped),
+                                                            );
+                                                        }}
+                                                        className="h-8 text-sm w-full"
+                                                        placeholder={`0 – ${max}`}
+                                                        disabled={
+                                                            inputsDisabled
                                                         }
-                                                        className="h-8 text-sm"
-                                                        placeholder="—"
-                                                        disabled={!can.enter}
                                                     />
                                                 </td>
-                                                <td className="px-2 py-1">
-                                                    <Input
-                                                        type="number"
-                                                        step="any"
-                                                        min={1}
-                                                        value={
-                                                            row[0]
-                                                                ?.maximum_score ??
-                                                            "100"
-                                                        }
-                                                        onChange={(e) =>
-                                                            setCell(
-                                                                st.id,
-                                                                0,
-                                                                "maximum_score",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        className="h-8 text-sm"
-                                                        disabled={!can.enter}
-                                                    />
-                                                </td>
-                                                <td className="px-3 py-2 text-sm tabular-nums text-muted-foreground">
-                                                    {totals.pct}
-                                                </td>
-                                                <td className="px-3 py-2">
-                                                    {row[0]?.grade ? (
-                                                        <Badge variant="outline">
-                                                            {row[0].grade}
-                                                        </Badge>
-                                                    ) : (
-                                                        <span className="text-xs text-muted-foreground">
-                                                            —
+                                            );
+                                        })}
+
+                                        <td className="px-3 py-2 text-sm tabular-nums text-muted-foreground">
+                                            {totals.pct}
+                                        </td>
+                                        <td className="px-3 py-2">
+                                            {grade ? (
+                                                <div className="flex items-center gap-1.5">
+                                                    <Badge variant="outline">
+                                                        {grade}
+                                                    </Badge>
+                                                    {gradeLabel && (
+                                                        <span className="text-[10px] text-muted-foreground">
+                                                            {gradeLabel}
                                                         </span>
                                                     )}
-                                                </td>
-                                                <td className="px-2 py-1">
-                                                    <Input
-                                                        type="text"
-                                                        value={
-                                                            row[0]?.remarks ??
-                                                            ""
-                                                        }
-                                                        onChange={(e) =>
-                                                            setCell(
-                                                                st.id,
-                                                                0,
-                                                                "remarks",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        className="h-8 text-sm"
-                                                        placeholder="—"
-                                                        disabled={!can.enter}
-                                                    />
-                                                </td>
-                                            </>
-                                        )}
+                                                </div>
+                                            ) : (
+                                                <span className="text-xs text-muted-foreground">
+                                                    —
+                                                </span>
+                                            )}
+                                        </td>
                                     </tr>
                                 );
                             })}
@@ -570,16 +618,23 @@ export default function MarksEntry({
                     <span>
                         {students.length} student(s)
                         {markable ? ` · ${markable.name}` : ""}
-                        {isMultiComponent
-                            ? ` · ${components.length} component(s)`
-                            : ""}
+                        {` · ${papers.length} paper(s)`}
                     </span>
                     <span>
                         Marks are saved lazily — only students with at least one
-                        score or remark get a row.
+                        score get a row.
                     </span>
                 </div>
             </div>
+
+            {hasStudents && (
+                <PapersDialog
+                    open={papersOpen}
+                    onOpenChange={setPapersOpen}
+                    initial={papers}
+                    onApply={(next: PaperConfig[]) => setPapers(next)}
+                />
+            )}
         </>
     );
 }

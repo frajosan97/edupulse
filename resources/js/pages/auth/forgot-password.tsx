@@ -1,25 +1,23 @@
 import { Form, Head } from "@inertiajs/react";
-import { useAppData } from "@/hooks/use-app-data";
-import InputError from "@/components/input-error";
-import SectionHeading from "@/components/section-heading";
-import TextLink from "@/components/text-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { login } from "@/routes";
 import { email } from "@/routes/password";
+import { useAppData } from "@/hooks/use-app-data";
 import { portalLabel } from "@/lib/portal-label";
+
+import InputError from "@/components/input-error";
+import SectionHeading from "@/components/section-heading";
+import TextLink from "@/components/text-link";
 
 export default function ForgotPassword({ status }: { status?: string }) {
     const { currentModule } = useAppData();
     const label = portalLabel(currentModule);
-    const isStudent = currentModule === "student";
 
-    const pageTitle = label ? `Reset password` : "Forgot password";
-    const description = isStudent
-        ? "Enter your admission or registration number to receive a password reset link."
-        : "Enter your email to receive a password reset link";
+    const pageTitle = "Reset password";
+    const description = "Enter your username to reset your account password.";
 
     return (
         <>
@@ -43,51 +41,30 @@ export default function ForgotPassword({ status }: { status?: string }) {
                     {({ processing, errors }) => (
                         <>
                             <div className="grid gap-2">
-                                {isStudent ? (
-                                    <>
-                                        <Label htmlFor="admission_number">
-                                            Admission / Registration Number
-                                        </Label>
-                                        <Input
-                                            id="admission_number"
-                                            type="text"
-                                            name="admission_number"
-                                            autoComplete="username"
-                                            autoFocus
-                                            placeholder="e.g. ADM/2024/001 or REG-12345"
-                                        />
-                                        <InputError
-                                            message={errors.admission_number}
-                                        />
-                                    </>
-                                ) : (
-                                    <>
-                                        <Label htmlFor="email">
-                                            Email address
-                                        </Label>
-                                        <Input
-                                            id="email"
-                                            type="email"
-                                            name="email"
-                                            autoComplete="off"
-                                            autoFocus
-                                            placeholder="email@example.com"
-                                        />
-                                        <InputError message={errors.email} />
-                                    </>
-                                )}
+                                <Label htmlFor="username">Username</Label>
+
+                                <Input
+                                    id="username"
+                                    type="text"
+                                    name="username"
+                                    autoComplete="username"
+                                    autoFocus
+                                    required
+                                    placeholder="Enter your username"
+                                />
+
+                                <InputError message={errors.username} />
                             </div>
 
                             <div className="my-6 flex items-center justify-start">
                                 <Button
+                                    type="submit"
                                     className="w-full"
                                     disabled={processing}
-                                    data-test="email-password-reset-link-button"
+                                    data-test="password-reset-link-button"
                                 >
                                     {processing && <Spinner />}
-                                    {isStudent
-                                        ? "Send password reset link"
-                                        : "Email password reset link"}
+                                    Send password reset instructions
                                 </Button>
                             </div>
                         </>
@@ -105,5 +82,5 @@ export default function ForgotPassword({ status }: { status?: string }) {
 
 ForgotPassword.layout = {
     title: "Forgot password",
-    description: "Enter your email to receive a password reset link",
+    description: "Enter your username to reset your password",
 };

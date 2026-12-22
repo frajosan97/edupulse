@@ -29,21 +29,12 @@ class UpdateClassModelRequest extends FormRequest
      */
     public function rules(): array
     {
-        /** @var ClassModel $class */
-        $class = $this->route('class');
-
-        $curriculumId = $this->input(
-            'curriculum_id',
-            $class->curriculum_id
-        );
-
         return [
             'curriculum_id' => [
                 'sometimes',
                 'integer',
                 Rule::exists('curricula', 'id'),
             ],
-
             'grading_system_id' => [
                 'sometimes',
                 'nullable',
@@ -52,31 +43,9 @@ class UpdateClassModelRequest extends FormRequest
                     ->whereNull('deleted_at'),
             ],
 
-            'name' => [
-                'sometimes',
-                'string',
-                'max:120',
-            ],
-
-            'code' => [
-                'sometimes',
-                'string',
-                'max:50',
-                Rule::unique('classes', 'code')
-                    ->where('curriculum_id', $curriculumId)
-                    ->ignore($class->id),
-            ],
-
-            'level_order' => [
-                'sometimes',
-                'integer',
-                'min:0',
-            ],
-
-            'is_active' => [
-                'sometimes',
-                'boolean',
-            ],
+            'name' => ['sometimes', 'string', 'max:120',],
+            'level_order' => ['sometimes', 'integer', 'min:0',],
+            'is_active' => ['sometimes', 'boolean',],
         ];
     }
 }

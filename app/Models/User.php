@@ -26,6 +26,7 @@ use Spatie\Permission\Traits\HasRoles;
 
 /**
  * @property int $id
+ * @property string $username
  * @property string $first_name
  * @property string|null $middle_name
  * @property string $last_name
@@ -69,6 +70,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property-read bool $is_finance
  */
 #[Fillable([
+    'username',
     'first_name',
     'middle_name',
     'last_name',
@@ -679,7 +681,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function scopeSearch($query, string $term)
     {
         return $query->where(function ($q) use ($term) {
-            $q->where('first_name', 'like', "%{$term}%")
+            $q->where('username', 'like', "%{$term}%")
+                ->orWhere('first_name', 'like', "%{$term}%")
                 ->orWhere('middle_name', 'like', "%{$term}%")
                 ->orWhere('last_name', 'like', "%{$term}%")
                 ->orWhere('name', 'like', "%{$term}%")

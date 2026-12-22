@@ -28,12 +28,11 @@ class UpdateStreamRequest extends FormRequest
         $stream = $this->route('stream');
 
         return [
-            'name' => ['sometimes', 'string', 'max:120'],
-            'code' => [
+            'name' => [
                 'sometimes',
                 'string',
-                'max:50',
-                Rule::unique('streams', 'code')->ignore($stream->id),
+                'max:120',
+                Rule::unique('streams', 'name')->ignore($stream->id),
             ],
             'is_active' => ['sometimes', 'boolean'],
         ];

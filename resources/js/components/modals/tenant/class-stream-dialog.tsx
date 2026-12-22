@@ -1,5 +1,5 @@
 import { useForm } from "@inertiajs/react";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import type { FormEvent } from "react";
 
 import { Input } from "@/components/ui/input";
@@ -80,7 +80,7 @@ export default function ClassStreamDialog({
 
     const updateField = useCallback(
         <K extends keyof FormData>(field: K, value: FormData[K]) => {
-            setData(field, value);
+            setData((currentData) => ({ ...currentData, [field]: value }));
             clearErrors(field);
         },
         [setData, clearErrors],
@@ -103,10 +103,28 @@ export default function ClassStreamDialog({
             put(classStreams.update.url(classStream.id), options);
             return;
         }
+
         post(classStreams.store.url(), options);
     };
 
     const formErrors = errors as FormErrors;
+
+    // Labels for the read-only edit view.
+    const selectedClassName = useMemo(
+        () =>
+            classStream?.class?.name ??
+            classes.find((c) => String(c.id) === data.class_id)?.name ??
+            "—",
+        [classStream, classes, data.class_id],
+    );
+
+    const selectedStreamName = useMemo(
+        () =>
+            classStream?.stream?.name ??
+            streams.find((s) => String(s.id) === data.stream_id)?.name ??
+            "—",
+        [classStream, streams, data.stream_id],
+    );
 
     return (
         <ScrollableFormDialog
@@ -124,7 +142,7 @@ export default function ClassStreamDialog({
             processingLabel={isEditing ? "Updating..." : "Creating..."}
             maxWidthClass="sm:max-w-lg"
         >
-            {!isEditing && (
+            {!isEditing ? (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
                         <Label htmlFor="class_id">
@@ -187,6 +205,30 @@ export default function ClassStreamDialog({
                             </p>
                         )}
                     </div>
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 gap-4 rounded-md border p-3 sm:grid-cols-2">
+                    <div>
+                        <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                            Class
+                        </Label>
+                        <p className="text-sm font-medium">
+                            {selectedClassName}
+                        </p>
+                    </div>
+                    <div>
+                        <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                            Stream
+                        </Label>
+                        <p className="text-sm font-medium">
+                            {selectedStreamName}
+                        </p>
+                    </div>
+                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                        The class/stream pairing cannot be changed after
+                        creation. Delete this record and create a new one if you
+                        need a different pairing.
+                    </p>
                 </div>
             )}
 

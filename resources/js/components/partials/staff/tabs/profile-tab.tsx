@@ -221,13 +221,6 @@ export function ProfileTab({
                     <DetailRow icon={Clock} label="Last Updated">
                         {formatDate(staff.updated_at)}
                     </DetailRow>
-                    {roleOptionLabels.length > 0 && (
-                        <DetailRow icon={ShieldCheck} label="Available Roles">
-                            <span className="text-muted-foreground">
-                                {roleOptionLabels.join(", ")}
-                            </span>
-                        </DetailRow>
-                    )}
                 </ProfileSection>
             </div>
         </div>

@@ -69,7 +69,7 @@ class UnitController extends Controller
             'code' => $c->code,
         ]);
 
-        return Inertia::render('college_university/unit', [
+        return Inertia::render('tertiary/unit', [
             'units' => $unitRows,
             'programmes' => $programmeOptions,
             'courses' => $courseOptions,

@@ -22,6 +22,8 @@ class ClassStreamController extends Controller
 {
     public function index(Request $request): Response
     {
+        $this->authorize('viewAny', ClassStream::class);
+
         $filters = ClassStreamFilters::fromRequest($request, ClassStream::SORTS);
 
         $query = ClassStream::query()
@@ -32,8 +34,14 @@ class ClassStreamController extends Controller
             ->paginate($filters->perPage)
             ->withQueryString();
 
-        $classes = ClassModel::query()->orderBy('name')->get(['id', 'name', 'code']);
-        $streams = Stream::query()->active()->orderBy('name')->get(['id', 'name', 'code']);
+        $classes = ClassModel::query()
+            ->orderBy('name')
+            ->get(['id', 'name', 'code']);
+
+        $streams = Stream::query()
+            ->active()
+            ->orderBy('name')
+            ->get(['id', 'name', 'code']);
 
         return Inertia::render('primary_secondary/class-streams', [
             'classStreams' => $classStreams->through(
@@ -64,9 +72,11 @@ class ClassStreamController extends Controller
 
             return redirect()->route('class-streams.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to create class stream: ' . $exception->getMessage()),
+                'message' => __('Failed to create class stream.'),
             ]);
 
             return back()->withInput();
@@ -91,6 +101,8 @@ class ClassStreamController extends Controller
 
             return redirect()->route('class-streams.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to update class stream.'),
@@ -114,6 +126,8 @@ class ClassStreamController extends Controller
 
             return redirect()->route('class-streams.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to delete class stream.'),

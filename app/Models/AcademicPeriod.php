@@ -60,10 +60,17 @@ class AcademicPeriod extends Model
     public const DEFAULT_PAGE_SIZE = 10;
     public const PAGE_SIZES = [10, 25, 50, 100];
 
+    public const CODE_PREFIX = 'AP-';
+    public const CODE_MAX_LENGTH = 50;
+
+    /**
+     * `code` is intentionally NOT fillable — it is owned by the backend
+     * and derived from the academic year + name. Clients cannot set it
+     * via mass assignment.
+     */
     protected $fillable = [
         'academic_year_id',
         'name',
-        'code',
         'period_type',
         'sequence',
         'start_date',
@@ -80,6 +87,153 @@ class AcademicPeriod extends Model
             'end_date' => 'date',
             'is_current' => 'boolean',
         ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Boot
+    |--------------------------------------------------------------------------
+    */
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $period): void {
+            if (blank($period->code)) {
+                $period->code = static::generateCode($period);
+            }
+        });
+
+        static::saving(function (self $period): void {
+            // Regenerate if code is blank, or if the fields the code is
+            // derived from changed AND the code wasn't manually overridden.
+            $derivedFieldsChanged = $period->isDirty(['name', 'sequence', 'period_type', 'academic_year_id']);
+
+            if (
+                blank($period->code)
+                || ($derivedFieldsChanged && $period->getOriginal('code') === $period->code)
+            ) {
+                $period->code = static::generateCode($period);
+            }
+        });
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Code generation
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Derive a stable, URL-safe code from the academic year code + period name.
+     *
+     * Examples (AY code = "AY-2025-2026"):
+     *   "Term 1"        -> "AP-2025-2026-T1"
+     *   "Semester 2"    -> "AP-2025-2026-S2"
+     *   "First Quarter" -> "AP-2025-2026-FQ"
+     *   ""              -> "AP-2025-2026-TERM-1"  (type + sequence fallback)
+     */
+    public static function generateCode(self $period): string
+    {
+        $yearCode = static::resolveYearCode($period);
+        $namePart = static::nameToCodePart((string) $period->name);
+
+        // Fallback: use period_type + sequence when name yields nothing
+        if ($namePart === '') {
+            $type = strtoupper((string) ($period->period_type ?: 'period'));
+            $namePart = $type . '-' . (string) ($period->sequence ?? 1);
+        }
+
+        $code = self::CODE_PREFIX . $yearCode . '-' . $namePart;
+
+        // Enforce max length — keep the prefix + year, trim from the name part.
+        if (strlen($code) > self::CODE_MAX_LENGTH) {
+            $code = substr($code, 0, self::CODE_MAX_LENGTH);
+            $code = rtrim($code, '-');
+        }
+
+        return static::ensureUniqueCode($code, $period);
+    }
+
+    /**
+     * The academic year part of the code, without the "AY-" prefix
+     * (the "AY-" is stripped so the final code reads "AP-2025-2026-...").
+     */
+    protected static function resolveYearCode(self $period): string
+    {
+        $year = $period->relationLoaded('academicYear')
+            ? $period->academicYear
+            : $period->academicYear()->first();
+
+        $yearCode = $year?->code ?? '';
+
+        // Strip the AY- prefix so the final code reads AP-2025-2026-T1,
+        // not AP-AY-2025-2026-T1.
+        if (str_starts_with($yearCode, AcademicYear::CODE_PREFIX)) {
+            $yearCode = substr($yearCode, strlen(AcademicYear::CODE_PREFIX));
+        }
+
+        return $yearCode !== '' ? $yearCode : 'YEAR';
+    }
+
+    /**
+     * Convert a period name into a compact code part.
+     *
+     *   "Term 1"         -> "T1"
+     *   "Semester 2"     -> "S2"
+     *   "First Quarter"  -> "FQ"
+     *   "Trimester 3"    -> "T3"
+     *   "Term One"       -> "TO"
+     */
+    protected static function nameToCodePart(string $name): string
+    {
+        $name = trim($name);
+
+        if ($name === '') {
+            return '';
+        }
+
+        // Split into words, keep the first letter of each word.
+        $words = preg_split('/\s+/', $name) ?: [];
+        $part = '';
+
+        foreach ($words as $word) {
+            // Strip anything that isn't alphanumeric
+            $word = preg_replace('/[^A-Za-z0-9]/', '', $word) ?? '';
+
+            if ($word === '') {
+                continue;
+            }
+
+            // If the word is purely numeric, keep the whole number (e.g. "1").
+            if (ctype_digit($word)) {
+                $part .= $word;
+            } else {
+                $part .= strtoupper($word[0]);
+            }
+        }
+
+        return $part;
+    }
+
+    /**
+     * Append a numeric suffix if the code is already taken.
+     * A DB unique constraint on `code` should still be the hard guarantee.
+     */
+    protected static function ensureUniqueCode(string $code, ?self $ignore = null): string
+    {
+        $base = $code;
+        $suffix = 1;
+
+        while (
+            static::query()
+                ->where('code', $code)
+                ->when($ignore?->exists, fn(Builder $q) => $q->whereKeyNot($ignore->getKey()))
+                ->exists()
+        ) {
+            $code = $base . '-' . $suffix++;
+        }
+
+        return $code;
     }
 
     /*
@@ -241,7 +395,7 @@ class AcademicPeriod extends Model
     }
 
     /**
-     * Human-readable label, e.g. "2026 - Term 1".
+     * Human-readable label, e.g. "AY-2025-2026 - Term 1".
      */
     public function getDisplayNameAttribute(): string
     {

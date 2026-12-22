@@ -8,13 +8,12 @@ import { store } from "@/routes/login";
 import { request } from "@/routes/password";
 import { LogIn } from "lucide-react";
 import { useAppData } from "@/hooks/use-app-data";
+import { portalLabel } from "@/lib/portal-label";
 
-import PasskeyVerify from "@/components/passkey-verify";
 import InputError from "@/components/input-error";
 import PasswordInput from "@/components/password-input";
 import TextLink from "@/components/text-link";
 import SectionHeading from "@/components/section-heading";
-import { portalLabel } from "@/lib/portal-label";
 
 type Props = {
     status?: string;
@@ -24,23 +23,15 @@ type Props = {
 export default function Login({ status, canResetPassword }: Props) {
     const { currentModule } = useAppData();
     const label = portalLabel(currentModule);
-    const isStudent = currentModule === "student";
 
     const pageTitle = label ? `${label} Login` : "Log in";
     const heading = label ? `${label} Login` : "Log in to your account";
-    const description = isStudent
-        ? "Sign in to the student portal with your admission or registration number and password."
-        : label
-          ? `Sign in to the ${label.toLowerCase()} portal with your email and password.`
-          : "Enter your email and password below to log in";
 
-    const identifierField = isStudent ? "admission_number" : "email";
+    const description = "Sign in using your username and password.";
 
     return (
         <>
             <Head title={pageTitle} />
-
-            {/* <PasskeyVerify /> */}
 
             <SectionHeading
                 title={heading}
@@ -58,48 +49,26 @@ export default function Login({ status, canResetPassword }: Props) {
                     <>
                         <div className="grid gap-6">
                             <div className="grid gap-2">
-                                {isStudent ? (
-                                    <>
-                                        <Label htmlFor="admission_number">
-                                            Admission / Registration Number
-                                        </Label>
-                                        <Input
-                                            id="admission_number"
-                                            type="text"
-                                            name="admission_number"
-                                            required
-                                            autoFocus
-                                            tabIndex={1}
-                                            autoComplete="username"
-                                            placeholder="e.g. ADM/2024/001 or REG-12345"
-                                        />
-                                        <InputError
-                                            message={errors.admission_number}
-                                        />
-                                    </>
-                                ) : (
-                                    <>
-                                        <Label htmlFor="email">
-                                            Email address
-                                        </Label>
-                                        <Input
-                                            id="email"
-                                            type="email"
-                                            name="email"
-                                            required
-                                            autoFocus
-                                            tabIndex={1}
-                                            autoComplete="email"
-                                            placeholder="email@example.com"
-                                        />
-                                        <InputError message={errors.email} />
-                                    </>
-                                )}
+                                <Label htmlFor="username">Username</Label>
+
+                                <Input
+                                    id="username"
+                                    type="text"
+                                    name="username"
+                                    required
+                                    autoFocus
+                                    tabIndex={1}
+                                    autoComplete="username"
+                                    placeholder="Enter your username"
+                                />
+
+                                <InputError message={errors.username} />
                             </div>
 
                             <div className="grid gap-2">
                                 <div className="flex items-center">
                                     <Label htmlFor="password">Password</Label>
+
                                     {canResetPassword && (
                                         <TextLink
                                             href={request()}
@@ -110,6 +79,7 @@ export default function Login({ status, canResetPassword }: Props) {
                                         </TextLink>
                                     )}
                                 </div>
+
                                 <PasswordInput
                                     id="password"
                                     name="password"
@@ -118,6 +88,7 @@ export default function Login({ status, canResetPassword }: Props) {
                                     autoComplete="current-password"
                                     placeholder="Password"
                                 />
+
                                 <InputError message={errors.password} />
                             </div>
 
@@ -156,5 +127,5 @@ export default function Login({ status, canResetPassword }: Props) {
 
 Login.layout = {
     title: "Log in to your account",
-    description: "Enter your email and password below to log in",
+    description: "Enter your username and password below to log in",
 };

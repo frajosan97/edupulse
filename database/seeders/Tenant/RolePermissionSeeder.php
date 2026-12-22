@@ -361,8 +361,6 @@ class RolePermissionSeeder extends Seeder
 
         $this->syncOtherRoles($validTenantRoles, $level);
 
-        $this->syncAdminUsers($neededPermissions);
-
         $permissionRegistrar->forgetCachedPermissions();
     }
 
@@ -498,26 +496,6 @@ class RolePermissionSeeder extends Seeder
             Role::findByName($roleName, 'web')
                 ->syncPermissions(array_values(array_unique($permissions)));
         }
-    }
-
-    /**
-     * @param  list<string>  $permissions
-     */
-    private function syncAdminUsers(array $permissions): void
-    {
-        $allPermissions = Permission::whereIn('name', $permissions)->get();
-
-        $admins = User::role(User::ROLE_ADMIN, 'web')->get();
-
-        if ($admins->isEmpty() && app()->environment('local', 'testing')) {
-            logger()->info(
-                'RolePermissionSeeder: no admin users found to sync direct permissions.'
-            );
-        }
-
-        $admins->each(function (User $user) use ($allPermissions): void {
-            $user->syncPermissions($allPermissions);
-        });
     }
 
     /*

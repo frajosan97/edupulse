@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Tenant;
 
-use App\Data\Tenant\ExamMarkFilters;
 use App\Data\Tenant\ExamFilters;
+use App\Data\Tenant\ExamMarkFilters;
 use App\Enums\InstitutionType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreExamRequest;
 use App\Http\Requests\Tenant\UpdateExamRequest;
 use App\Http\Resources\Tenant\ExamMarkResource;
 use App\Http\Resources\Tenant\ExamResource;
-use App\Http\Resources\Tenant\ExamScopeResource;
 use App\Models\AcademicPeriod;
 use App\Models\AcademicYear;
 use App\Models\ClassModel;
@@ -20,8 +19,6 @@ use App\Models\Course;
 use App\Models\Department;
 use App\Models\Exam;
 use App\Models\ExamMark;
-use App\Models\ExamScope;
-use App\Models\GradingSystem;
 use App\Models\Programme;
 use App\Models\SchoolProfile;
 use App\Models\Subject;
@@ -30,37 +27,60 @@ use App\Services\Tenant\ExamMarkService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
 
 class ExamController extends Controller
 {
-    public function __construct(private readonly ExamMarkService $marks)
-    {
+    public function __construct(
+        private readonly ExamMarkService $marks,
+    ) {
     }
 
+    /**
+     * Display the exam listing.
+     */
     public function index(Request $request): Response
     {
         $filters = ExamFilters::fromRequest($request, Exam::SORTS);
 
-        $query = Exam::query()
-            ->with(['academicYear:id,name,code', 'academicPeriod:id,name'])
+        $exams = Exam::query()
+            ->with([
+                'academicYear:id,name,code',
+                'academicPeriod:id,name',
+            ])
             ->withCount('marks')
             ->filtered($filters->toArray())
-            ->when($filters->trashed === 'only', fn($q) => $q->onlyTrashed())
-            ->when($filters->trashed === 'with', fn($q) => $q->withTrashed());
+            ->when(
+                $filters->trashed === 'only',
+                fn($query) => $query->onlyTrashed(),
+            )
+            ->when(
+                $filters->trashed === 'with',
+                fn($query) => $query->withTrashed(),
+            )
+            ->paginate($filters->perPage)
+            ->withQueryString();
 
-        $exams = $query->paginate($filters->perPage)->withQueryString();
+        $academicYears = AcademicYear::query()
+            ->orderByDesc('id')
+            ->get(['id', 'name', 'code']);
 
-        $academicYears = AcademicYear::query()->orderByDesc('id')->get(['id', 'name', 'code']);
-        $academicPeriods = AcademicPeriod::query()->orderBy('name')->get(['id', 'name']);
+        $academicPeriods = AcademicPeriod::query()
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         return Inertia::render('common/exams/index', [
-            'exams' => $exams->through(fn($e) => (new ExamResource($e))->resolve()),
+            'exams' => $exams->through(
+                fn($exam) => (new ExamResource($exam))->resolve(),
+            ),
+
             'academicYears' => $academicYears,
             'academicPeriods' => $academicPeriods,
             'filters' => $filters->toArray(),
+
             'can' => [
                 'create' => $request->user()->can('create', Exam::class),
                 'update' => $request->user()->can('update', new Exam()),
@@ -69,6 +89,9 @@ class ExamController extends Controller
         ]);
     }
 
+    /**
+     * Display an exam and its marks.
+     */
     public function show(Request $request, Exam $exam): Response
     {
         $this->authorize('view', $exam);
@@ -80,36 +103,66 @@ class ExamController extends Controller
             'scopes.scope',
         ]);
 
-        $markFilters = ExamMarkFilters::fromRequest($request, ExamMark::SORTS);
+        $markFilters = ExamMarkFilters::fromRequest(
+            $request,
+            ExamMark::SORTS,
+        );
 
-        $marksQuery = $exam->marks()
-            ->with(['student.user:id,first_name,middle_name,last_name', 'items'])
-            ->filtered($markFilters->toArray());
-
-        $marks = $marksQuery->paginate($markFilters->perPage)->withQueryString();
+        $marks = $exam->marks()
+            ->with([
+                'student.user:id,first_name,middle_name,last_name',
+                'items',
+            ])
+            ->filtered($markFilters->toArray())
+            ->paginate($markFilters->perPage)
+            ->withQueryString();
 
         $institutionType = SchoolProfile::institutionType();
 
         $scopeOptions = match ($institutionType) {
-            InstitutionType::Primary, InstitutionType::Secondary => [
-                'subject' => Subject::query()->orderBy('name')->get(['id', 'name', 'code']),
-                'class' => ClassModel::query()->orderBy('name')->get(['id', 'name', 'code']),
-            ],
-            InstitutionType::College, InstitutionType::University => [
-                'unit' => Unit::query()->orderBy('name')->get(['id', 'name', 'code']),
-                'programme' => Programme::query()->orderBy('name')->get(['id', 'name', 'code']),
-                'course' => Course::query()->orderBy('name')->get(['id', 'name', 'code']),
-                'department' => Department::query()->orderBy('name')->get(['id', 'name', 'code']),
-            ],
+            InstitutionType::Primary,
+            InstitutionType::Secondary => [
+                    'subject' => Subject::query()
+                        ->orderBy('name')
+                        ->get(['id', 'name', 'code']),
+
+                    'class' => ClassModel::query()
+                        ->orderBy('name')
+                        ->get(['id', 'name', 'code']),
+                ],
+
+            InstitutionType::College,
+            InstitutionType::University => [
+                    'unit' => Unit::query()
+                        ->orderBy('name')
+                        ->get(['id', 'name', 'code']),
+
+                    'programme' => Programme::query()
+                        ->orderBy('name')
+                        ->get(['id', 'name', 'code']),
+
+                    'course' => Course::query()
+                        ->orderBy('name')
+                        ->get(['id', 'name', 'code']),
+
+                    'department' => Department::query()
+                        ->orderBy('name')
+                        ->get(['id', 'name', 'code']),
+                ],
         };
 
         return Inertia::render('common/exams/show', [
             'exam' => (new ExamResource($exam))->resolve(),
-            'marks' => $marks->through(fn($m) => (new ExamMarkResource($m))->resolve()),
+
+            'marks' => $marks->through(
+                fn(ExamMark $mark) => (new ExamMarkResource($mark))->resolve(),
+            ),
+
             'markFilters' => $markFilters->toArray(),
             'scopeOptions' => $scopeOptions,
             'allowedScopeTypes' => $institutionType->allowedScopeTypes(),
             'markableType' => $institutionType->markableType(),
+
             'can' => [
                 'update' => $request->user()->can('update', $exam),
                 'delete' => $request->user()->can('delete', $exam),
@@ -119,10 +172,17 @@ class ExamController extends Controller
         ]);
     }
 
+    /**
+     * Create a new exam.
+     *
+     * The exam code is generated automatically by the Exam model.
+     */
     public function store(StoreExamRequest $request): RedirectResponse
     {
         $data = $request->validated();
+
         $scopes = $data['scopes'] ?? [];
+
         unset($data['scopes']);
 
         $data['created_by'] = $request->user()?->id;
@@ -146,21 +206,33 @@ class ExamController extends Controller
 
             return redirect()->route('exams.index');
         } catch (Throwable $exception) {
+            Log::error('Failed to create exam.', [
+                'exception' => $exception,
+                'user_id' => $request->user()?->id,
+            ]);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to create exam: ' . $exception->getMessage()),
+                'message' => __('Failed to create exam. Please try again.'),
             ]);
 
             return back()->withInput();
         }
     }
 
-    public function update(UpdateExamRequest $request, Exam $exam): RedirectResponse
-    {
-        $this->authorize('update', $exam);
-
+    /**
+     * Update an existing exam.
+     *
+     * The generated exam code is not accepted from the request.
+     */
+    public function update(
+        UpdateExamRequest $request,
+        Exam $exam,
+    ): RedirectResponse {
         $data = $request->validated();
+
         $scopes = $data['scopes'] ?? null;
+
         unset($data['scopes']);
 
         try {
@@ -168,7 +240,7 @@ class ExamController extends Controller
                 $exam->update($data);
 
                 if ($scopes !== null) {
-                    // Replace all scopes — the form submits the full list
+                    // Replace the existing scopes with the submitted list.
                     $exam->scopes()->delete();
 
                     foreach ($scopes as $scope) {
@@ -187,15 +259,24 @@ class ExamController extends Controller
 
             return redirect()->route('exams.index');
         } catch (Throwable $exception) {
+            Log::error('Failed to update exam.', [
+                'exception' => $exception,
+                'exam_id' => $exam->getKey(),
+                'user_id' => $request->user()?->id,
+            ]);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to update exam.'),
+                'message' => __('Failed to update exam. Please try again.'),
             ]);
 
             return back()->withInput();
         }
     }
 
+    /**
+     * Delete an exam.
+     */
     public function destroy(Exam $exam): RedirectResponse
     {
         $this->authorize('delete', $exam);
@@ -210,21 +291,34 @@ class ExamController extends Controller
 
             return redirect()->route('exams.index');
         } catch (Throwable $exception) {
+            Log::error('Failed to delete exam.', [
+                'exception' => $exception,
+                'exam_id' => $exam->getKey(),
+            ]);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to delete exam.'),
+                'message' => __('Failed to delete exam. Please try again.'),
             ]);
 
             return back();
         }
     }
 
-    public function publish(Request $request, Exam $exam): RedirectResponse
-    {
+    /**
+     * Publish exam results.
+     */
+    public function publish(
+        Request $request,
+        Exam $exam,
+    ): RedirectResponse {
         $this->authorize('update', $exam);
 
         try {
-            $this->marks->publish($exam, $request->user()?->id);
+            $this->marks->publish(
+                $exam,
+                $request->user()?->id,
+            );
 
             Inertia::flash('toast', [
                 'type' => 'success',
@@ -233,17 +327,28 @@ class ExamController extends Controller
 
             return back();
         } catch (Throwable $exception) {
+            Log::error('Failed to publish exam.', [
+                'exception' => $exception,
+                'exam_id' => $exam->getKey(),
+                'user_id' => $request->user()?->id,
+            ]);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to publish exam.'),
+                'message' => __('Failed to publish exam. Please try again.'),
             ]);
 
             return back();
         }
     }
 
-    public function recompute(Request $request, Exam $exam): RedirectResponse
-    {
+    /**
+     * Recompute exam marks and totals.
+     */
+    public function recompute(
+        Request $request,
+        Exam $exam,
+    ): RedirectResponse {
         $this->authorize('update', $exam);
 
         try {
@@ -256,9 +361,15 @@ class ExamController extends Controller
 
             return back();
         } catch (Throwable $exception) {
+            Log::error('Failed to recompute exam marks.', [
+                'exception' => $exception,
+                'exam_id' => $exam->getKey(),
+                'user_id' => $request->user()?->id,
+            ]);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to recompute marks.'),
+                'message' => __('Failed to recompute marks. Please try again.'),
             ]);
 
             return back();

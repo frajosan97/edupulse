@@ -23,17 +23,17 @@ import {
     landlordNavItems,
     tenantMenuGroups,
     mergeMenuGroups,
+    studentMenu,
 } from "@/components/menus";
 
 export function AppSidebar() {
-    const { isLandlord } = useAppData();
+    const { isLandlord, currentModule } = useAppData();
+    const isStudent = currentModule === "student";
 
     const { menus } = useSidebarAccess({
-        menuGroups: tenantMenuGroups,
+        menuGroups: isStudent ? studentMenu : tenantMenuGroups,
     });
 
-    // Collapse split groups (e.g. the four "Academic Management" groups)
-    // into a single section for display.
     const displayMenus = useMemo(() => mergeMenuGroups(menus), [menus]);
 
     const homeHref = isLandlord ? "/" : "/dashboard";
@@ -53,7 +53,7 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent>
-                {isLandlord ? (
+                {isLandlord && !isStudent ? (
                     <NavMain items={landlordNavItems} label="Platform" />
                 ) : (
                     displayMenus.map((group, groupIndex) => (

@@ -10,6 +10,7 @@ use App\Http\Requests\Landlord\Invoice\StoreInvoiceRequest;
 use App\Http\Requests\Landlord\Invoice\UpdateInvoiceRequest;
 use App\Http\Resources\Landlord\Invoice\InvoiceResource;
 use App\Models\Landlord\Invoice;
+use App\Models\Landlord\Module;
 use App\Models\Landlord\Tenant;
 use App\Services\Landlord\InvoiceService;
 use Illuminate\Http\JsonResponse;
@@ -45,6 +46,21 @@ class InvoiceController extends Controller
         ]);
     }
 
+    public function create(Request $request): Response
+    {
+        $this->authorize('create', Invoice::class);
+
+        $defaultTenantId = $request->filled('tenant_id')
+            ? (string) $request->query('tenant_id')
+            : null;
+
+        return Inertia::render('landlord/invoices/create', [
+            'tenants' => $this->tenantOptions(),
+            'modules' => $this->moduleOptions(),
+            'defaultTenantId' => $defaultTenantId,
+        ]);
+    }
+
     public function store(StoreInvoiceRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -69,6 +85,22 @@ class InvoiceController extends Controller
 
         return Inertia::render('landlord/invoices/show', [
             'invoice' => (new InvoiceResource($invoice))->resolve(),
+        ]);
+    }
+
+    public function edit(Invoice $invoice): Response
+    {
+        $this->authorize('update', $invoice);
+
+        $invoice->load([
+            'items.module',
+            'tenant:id,name,email,phone,address',
+        ]);
+
+        return Inertia::render('landlord/invoices/edit', [
+            'invoice' => (new InvoiceResource($invoice))->resolve(),
+            'tenants' => $this->tenantOptions(),
+            'modules' => $this->moduleOptions(),
         ]);
     }
 
@@ -116,5 +148,47 @@ class InvoiceController extends Controller
         return response()->json(
             (new InvoiceResource($invoice->load('tenant:id,name')))->resolve(),
         );
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* Form option helpers                                                    */
+    /* ---------------------------------------------------------------------- */
+
+    /**
+     * @return array<int, array{id:int,name:string,email:?string,phone:?string,address:?string}>
+     */
+    private function tenantOptions(): array
+    {
+        return Tenant::query()
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'phone', 'address'])
+            ->map(fn($t) => [
+                'id' => $t->id,
+                'name' => $t->name,
+                'email' => $t->email,
+                'phone' => $t->phone,
+                'address' => $t->address,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array<int, array{id:int,name:string,base_price:?float}>
+     */
+    private function moduleOptions(): array
+    {
+        return Module::query()
+            ->where('is_active', true)
+            ->orderBy('order_number')
+            ->orderBy('name')
+            ->get(['id', 'name', 'base_price'])
+            ->map(fn($m) => [
+                'id' => $m->id,
+                'name' => $m->name,
+                'base_price' => $m->base_price !== null
+                    ? (float) $m->base_price
+                    : null,
+            ])
+            ->all();
     }
 }

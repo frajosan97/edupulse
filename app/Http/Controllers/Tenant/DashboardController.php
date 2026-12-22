@@ -20,7 +20,7 @@ class DashboardController extends Controller
 
         $folderName = $tenant->institution_type;
         if (in_array($tenant->institution_type, ['college', 'university'])) {
-            $folderName = 'college_university';
+            $folderName = 'tertiary';
         } else {
             $folderName = 'primary_secondary';
         }

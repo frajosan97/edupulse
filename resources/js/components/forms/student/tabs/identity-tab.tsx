@@ -1,5 +1,4 @@
 import { Info, UserRound } from "lucide-react";
-import { useEffect, useRef } from "react";
 
 import { Input } from "@/components/ui/input";
 import { FormSelect, selectValue } from "@/components/ui/form-select";
@@ -8,12 +7,9 @@ import { Field } from "@/components/input-form-field";
 import { FormSection } from "@/components/forms";
 
 import type { Gender, StudentStatus } from "@/types/student";
-import { emailLocalPart, type TabSharedProps } from "../types";
+import type { TabSharedProps } from "../types";
 
-export interface IdentityTabProps extends TabSharedProps {
-    emailSuffix: string;
-    lastAutoEmail: React.MutableRefObject<string>;
-}
+export interface IdentityTabProps extends TabSharedProps {}
 
 function reqLabel(text: string) {
     return (
@@ -28,36 +24,7 @@ export function IdentityTab({
     errors,
     options,
     setData,
-    emailSuffix,
-    lastAutoEmail,
 }: IdentityTabProps) {
-    /* Auto-generated student email */
-    useEffect(() => {
-        if (!emailSuffix) return;
-
-        const localPart = emailLocalPart(data.admission_number);
-        if (!localPart) return;
-
-        const autoEmail = `${localPart}${emailSuffix}`;
-
-        if (lastAutoEmail.current === autoEmail) return;
-
-        const current = data.email.trim();
-        const shouldOverwrite =
-            current === "" || current === lastAutoEmail.current;
-
-        if (!shouldOverwrite) return;
-
-        lastAutoEmail.current = autoEmail;
-        setData("email", autoEmail);
-    }, [
-        data.admission_number,
-        data.email,
-        emailSuffix,
-        setData,
-        lastAutoEmail,
-    ]);
-
     const genderOption =
         options.genders.find((g) => g.value === data.gender) ?? null;
 
@@ -107,7 +74,7 @@ export function IdentityTab({
                 <Field
                     label={reqLabel("Admission number")}
                     error={errors.admission_number}
-                    hint="Used to auto-generate the student email."
+                    hint="Used to generate the student email."
                 >
                     <Input
                         id="admission_number"
@@ -119,35 +86,6 @@ export function IdentityTab({
                         required
                     />
                 </Field>
-
-                <div className="sm:col-span-2">
-                    <Field
-                        label={reqLabel("Email")}
-                        error={errors.email}
-                        hint={
-                            emailSuffix
-                                ? `Auto-generated from the admission number. Ends with ${emailSuffix}.`
-                                : undefined
-                        }
-                    >
-                        <Input
-                            id="email"
-                            type="email"
-                            value={data.email}
-                            onChange={(e) => {
-                                lastAutoEmail.current = "";
-                                setData("email", e.target.value);
-                            }}
-                            placeholder={
-                                emailSuffix
-                                    ? `adm-2025-001${emailSuffix}`
-                                    : "student@school.edu"
-                            }
-                            autoComplete="email"
-                            required
-                        />
-                    </Field>
-                </div>
 
                 <Field label="Phone" error={errors.phone}>
                     <Input

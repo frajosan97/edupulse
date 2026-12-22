@@ -54,41 +54,20 @@ class ClassStream extends Pivot
         ];
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Relationships
-    |--------------------------------------------------------------------------
-    */
-
-    /**
-     * @return BelongsTo<ClassModel, $this>
-     */
     public function class(): BelongsTo
     {
         return $this->belongsTo(ClassModel::class, 'class_id');
     }
 
-    /**
-     * @return BelongsTo<Stream, $this>
-     */
     public function stream(): BelongsTo
     {
         return $this->belongsTo(Stream::class);
     }
 
-    /**
-     * @return HasMany<StudentClassEnrolment, $this>
-     */
     public function enrolments(): HasMany
     {
         return $this->hasMany(StudentClassEnrolment::class, 'class_stream_id');
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Scopes
-    |--------------------------------------------------------------------------
-    */
 
     public function scopeActive(Builder $query): Builder
     {
@@ -111,8 +90,6 @@ class ClassStream extends Pivot
     }
 
     /**
-     * Reusable filter scope for the index controller.
-     *
      * @param  array<string, mixed>  $filters
      */
     public function scopeFiltered(Builder $query, array $filters): Builder
@@ -150,15 +127,6 @@ class ClassStream extends Pivot
         return $query->orderBy('class_streams.' . $sort, $direction);
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Helpers
-    |--------------------------------------------------------------------------
-    */
-
-    /**
-     * Number of enrolled students currently in this class stream.
-     */
     public function getEnrolledCountAttribute(): int
     {
         return $this->enrolments()
@@ -166,18 +134,12 @@ class ClassStream extends Pivot
             ->count();
     }
 
-    /**
-     * Whether the stream has reached its capacity.
-     */
     public function getIsFullAttribute(): bool
     {
         return $this->capacity !== null
             && $this->enrolled_count >= $this->capacity;
     }
 
-    /**
-     * Remaining seats.
-     */
     public function getAvailableSlotsAttribute(): ?int
     {
         return $this->capacity !== null

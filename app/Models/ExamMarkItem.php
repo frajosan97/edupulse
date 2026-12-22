@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 class ExamMarkItem extends Model
@@ -95,6 +96,11 @@ class ExamMarkItem extends Model
         return $this->belongsTo(GradingScale::class);
     }
 
+    public function components(): HasMany
+    {
+        return $this->hasMany(ExamMarkItemComponent::class)->ordered();
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Scopes
@@ -176,6 +182,43 @@ class ExamMarkItem extends Model
         }
 
         $system = app(ExamMarkService::class)->resolveGradingSystemForItem($this);
+
+        if ($system && $this->percentage !== null) {
+            $scale = $system->gradeForScore($this->percentage);
+
+            if ($scale) {
+                $this->grading_scale_id = $scale->id;
+                $this->grade = $scale->grade;
+                $this->grade_label = $scale->grade_label;
+                $this->grade_points = $scale->points;
+            }
+        }
+
+        $this->save();
+    }
+
+    public function recomputeTotals(): void
+    {
+        $components = $this->components()->active()->get();
+
+        if ($components->isEmpty()) {
+            // Single-paper markable — the item's own score is the total.
+            $totalScore = (float) ($this->score ?? 0);
+            $maxScore = (float) ($this->maximum_score ?? 0);
+        } else {
+            // Multi-paper markable — sum of component scores.
+            $totalScore = (float) $components->sum('score');
+            $maxScore = (float) $components->sum('maximum_score');
+            $this->score = $totalScore;
+            $this->maximum_score = $maxScore;
+        }
+
+        $this->percentage = $maxScore > 0
+            ? round(($totalScore / $maxScore) * 100, 2)
+            : null;
+
+        $system = app(ExamMarkService::class)
+            ->resolveGradingSystemForItem($this);
 
         if ($system && $this->percentage !== null) {
             $scale = $system->gradeForScore($this->percentage);

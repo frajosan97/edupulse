@@ -49,9 +49,16 @@ class AcademicYear extends Model
     public const DEFAULT_PAGE_SIZE = 10;
     public const PAGE_SIZES = [10, 25, 50, 100];
 
+    public const CODE_PREFIX = 'AY-';
+    public const CODE_MAX_LENGTH = 50;
+
+    /**
+     * `code` is intentionally NOT fillable — it is owned by the backend
+     * and derived from `name`. This prevents clients from setting it
+     * directly via mass assignment.
+     */
     protected $fillable = [
         'name',
-        'code',
         'start_date',
         'end_date',
         'is_current',
@@ -66,6 +73,105 @@ class AcademicYear extends Model
             'end_date' => 'date',
             'is_current' => 'boolean',
         ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Boot
+    |--------------------------------------------------------------------------
+    */
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $year): void {
+            // Only generate if the caller hasn't explicitly set one
+            // (e.g. seeders or imports that want a fixed code).
+            if (blank($year->code)) {
+                $year->code = static::generateCode((string) $year->name, $year);
+            }
+        });
+
+        static::saving(function (self $year): void {
+            // Keep code in sync with name on update, but only when the
+            // name changed OR the code is still empty. This preserves
+            // manually-set codes and avoids surprising regenerations.
+            if (
+                blank($year->code)
+                || ($year->isDirty('name') && $year->getOriginal('code') === $year->code)
+            ) {
+                $year->code = static::generateCode((string) $year->name, $year);
+            }
+        });
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Code generation
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Derive a stable, URL-safe code from the name, prefixed with AY-.
+     *
+     * Examples:
+     *   "2025/2026"      -> "AY-2025-2026"
+     *   "2025 - 2026"    -> "AY-2025-2026"
+     *   "Year 2025/26"   -> "AY-YEAR-2025-26"
+     */
+    public static function generateCode(string $name, ?self $ignore = null): string
+    {
+        $code = trim($name);
+
+        // Slashes, pipes, backslashes -> dash
+        $code = preg_replace('/\s*[\/\\\\|]\s*/', '-', $code) ?? $code;
+        // Remaining whitespace -> dash
+        $code = preg_replace('/\s+/', '-', $code) ?? $code;
+        // Collapse repeated dashes
+        $code = preg_replace('/-+/', '-', $code) ?? $code;
+        // Strip anything not alphanumeric or dash
+        $code = preg_replace('/[^A-Za-z0-9-]/', '', $code) ?? $code;
+        // Trim leading/trailing dashes
+        $code = trim($code, '-');
+
+        $code = strtoupper($code);
+
+        // Fallback if name was empty / only symbols
+        if ($code === '') {
+            $code = 'YEAR-' . now()->format('YmdHis');
+        }
+
+        // Prefix + enforce max length on the whole thing.
+        // Prefix is applied BEFORE the length check so AY- can never be cut off.
+        $code = self::CODE_PREFIX . $code;
+
+        if (strlen($code) > self::CODE_MAX_LENGTH) {
+            $code = substr($code, 0, self::CODE_MAX_LENGTH);
+            $code = rtrim($code, '-');
+        }
+
+        return static::ensureUniqueCode($code, $ignore);
+    }
+
+    /**
+     * Append a numeric suffix if the code is already taken.
+     * Runs inside a loop so concurrent inserts are handled best-effort;
+     * a DB unique constraint on `code` should still be the hard guarantee.
+     */
+    protected static function ensureUniqueCode(string $code, ?self $ignore = null): string
+    {
+        $base = $code;
+        $suffix = 1;
+
+        while (
+            static::query()
+                ->where('code', $code)
+                ->when($ignore?->exists, fn(Builder $q) => $q->whereKeyNot($ignore->getKey()))
+                ->exists()
+        ) {
+            $code = $base . '-' . $suffix++;
+        }
+
+        return $code;
     }
 
     /*
@@ -198,7 +304,7 @@ class AcademicYear extends Model
     }
 
     /**
-     * Human-readable label, e.g. "2026 Academic Year (2026)".
+     * Human-readable label, e.g. "2026 Academic Year (AY-2026)".
      */
     public function getDisplayNameAttribute(): string
     {

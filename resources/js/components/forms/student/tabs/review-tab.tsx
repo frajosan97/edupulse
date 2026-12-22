@@ -100,7 +100,6 @@ export function ReviewTab({
                     label="Admission date"
                     value={data.admission_date || "—"}
                 />
-                <ReviewRow label="Email" value={data.email || "—"} />
                 <ReviewRow label="Phone" value={data.phone || "—"} />
                 <ReviewRow
                     label="Gender"
@@ -309,7 +308,7 @@ export function ReviewTab({
                         <span>
                             {isEdit
                                 ? "Updates take effect immediately. Changing the class or programme starts a new enrolment record on the backend."
-                                : "A temporary password will be generated and emailed to the student."}
+                                : "A temporary password will be generated and emailed to the student at their system-generated address."}
                         </span>
                     </p>
                 </div>

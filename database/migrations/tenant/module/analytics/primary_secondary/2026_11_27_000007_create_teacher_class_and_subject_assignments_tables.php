@@ -64,6 +64,7 @@ return new class extends Migration {
                 ->restrictOnDelete();
 
             $table->foreignId('academic_period_id')
+                ->nullable()
                 ->constrained('academic_periods')
                 ->restrictOnDelete();
 

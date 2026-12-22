@@ -4,7 +4,6 @@ import InputError from "@/components/input-error";
 import PasswordInput from "@/components/password-input";
 import SectionHeading from "@/components/section-heading";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { update } from "@/routes/password";
@@ -21,7 +20,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
     const label = portalLabel(currentModule);
     const isStudent = currentModule === "student";
 
-    const pageTitle = label ? `Reset password` : "Reset password";
+    const pageTitle = "Reset password";
     const description = isStudent
         ? "Please enter a new password for your student account below."
         : "Please enter your new password below";
@@ -44,27 +43,6 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
             >
                 {({ processing, errors }) => (
                     <div className="grid gap-6">
-                        <div className="grid gap-2">
-                            <Label htmlFor="email">
-                                {isStudent
-                                    ? "Admission / Registration Number"
-                                    : "Email"}
-                            </Label>
-                            <Input
-                                id="email"
-                                type={isStudent ? "text" : "email"}
-                                name="email"
-                                autoComplete={isStudent ? "username" : "email"}
-                                value={email}
-                                className="mt-1 block w-full"
-                                readOnly
-                            />
-                            <InputError
-                                message={errors.email}
-                                className="mt-2"
-                            />
-                        </div>
-
                         <div className="grid gap-2">
                             <Label htmlFor="password">Password</Label>
                             <PasswordInput

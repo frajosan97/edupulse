@@ -1,3 +1,4 @@
+// resources/js/components/staff/staff-form.tsx
 import { useForm } from "@inertiajs/react";
 import {
     BadgeCheck,
@@ -5,7 +6,6 @@ import {
     Check,
     Info,
     Lock,
-    Save,
     ShieldCheck,
     UserCog,
     UserPlus,
@@ -209,16 +209,37 @@ export function StaffForm({
     );
 
     /* ---------------------------------------------------------------------- */
+    /* Tab index + navigation                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const currentIndex = useMemo(
+        () => TABS.findIndex((t) => t.key === tab),
+        [tab],
+    );
+    const isFirst = currentIndex === 0;
+    const isLast = currentIndex === TABS.length - 1;
+
+    const goPrevious = useCallback(() => {
+        if (!isFirst) setTab(TABS[currentIndex - 1].key);
+    }, [isFirst, currentIndex, setTab]);
+
+    const goNext = useCallback(() => {
+        if (!isLast) setTab(TABS[currentIndex + 1].key);
+    }, [isLast, currentIndex, setTab]);
+
+    /* ---------------------------------------------------------------------- */
     /* Submit                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const handleSubmit = useCallback(
-        (event: FormEvent<HTMLFormElement>) => {
-            event.preventDefault();
+        (event?: FormEvent<HTMLFormElement>) => {
+            event?.preventDefault();
             submittedOnce.current = true;
 
-            const submitter = (event.nativeEvent as SubmitEvent)
-                .submitter as HTMLButtonElement | null;
+            const submitter =
+                event &&
+                ((event.nativeEvent as SubmitEvent)
+                    .submitter as HTMLButtonElement | null);
             const intent = submitter?.value;
 
             const opts = {
@@ -277,47 +298,20 @@ export function StaffForm({
             }
             footer={
                 <FormFooter
-                    leftSlot={
-                        <>
-                            Section{" "}
-                            <span className="font-medium text-foreground">
-                                {TABS.findIndex((t) => t.key === tab) + 1}
-                            </span>{" "}
-                            of {TABS.length}
-                        </>
+                    currentIndex={currentIndex}
+                    totalTabs={TABS.length}
+                    isFirst={isFirst}
+                    isLast={isLast}
+                    processing={processing}
+                    submitLabel={
+                        isEdit ? "Save changes" : "Create staff member"
                     }
-                >
-                    {!isEdit && (
-                        <Button
-                            type="submit"
-                            name="intent"
-                            value="create-another"
-                            variant="secondary"
-                            size="sm"
-                            disabled={processing}
-                        >
-                            Save & add another
-                        </Button>
-                    )}
-
-                    <Button
-                        type="submit"
-                        size="sm"
-                        disabled={processing}
-                        className="min-w-[150px]"
-                    >
-                        {isEdit ? (
-                            <Save className="mr-2 h-4 w-4" />
-                        ) : (
-                            <UserPlus className="mr-2 h-4 w-4" />
-                        )}
-                        {processing
-                            ? "Saving…"
-                            : isEdit
-                              ? "Save changes"
-                              : "Create staff member"}
-                    </Button>
-                </FormFooter>
+                    processingLabel="Saving…"
+                    submitIcon={isEdit ? undefined : UserPlus}
+                    onPrevious={goPrevious}
+                    onNext={goNext}
+                    onSubmit={() => handleSubmit()}
+                />
             }
         >
             {/* IDENTITY ------------------------------------------------ */}

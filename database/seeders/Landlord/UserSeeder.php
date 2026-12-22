@@ -15,6 +15,7 @@ class UserSeeder extends Seeder
         $admin = User::firstOrCreate(
             ['email' => 'admin@edupulse.co.ke'],
             [
+                'username' => 'admin',
                 'first_name' => 'System',
                 'last_name' => 'Admin',
                 'phone' => '0796594366',
@@ -26,6 +27,7 @@ class UserSeeder extends Seeder
         $sales = User::firstOrCreate(
             ['email' => 'sales@edupulse.co.ke'],
             [
+                'username' => 'sales',
                 'first_name' => 'Sales',
                 'last_name' => 'Agent',
                 'phone' => '0796594373',

@@ -106,17 +106,11 @@ class GradingDefaults
     private static function scalesGpa(): array
     {
         return [
-            ['grade' => 'A', 'grade_label' => 'Excellent', 'minimum_score' => 90, 'maximum_score' => 100, 'points' => 4.0, 'remark' => 'Excellent', 'display_order' => 1],
-            ['grade' => 'A-', 'grade_label' => 'Very Good', 'minimum_score' => 85, 'maximum_score' => 89.99, 'points' => 3.7, 'remark' => 'Very Good', 'display_order' => 2],
-            ['grade' => 'B+', 'grade_label' => 'Good', 'minimum_score' => 80, 'maximum_score' => 84.99, 'points' => 3.3, 'remark' => 'Good', 'display_order' => 3],
-            ['grade' => 'B', 'grade_label' => 'Good', 'minimum_score' => 75, 'maximum_score' => 79.99, 'points' => 3.0, 'remark' => 'Good', 'display_order' => 4],
-            ['grade' => 'B-', 'grade_label' => 'Fair', 'minimum_score' => 70, 'maximum_score' => 74.99, 'points' => 2.7, 'remark' => 'Fair', 'display_order' => 5],
-            ['grade' => 'C+', 'grade_label' => 'Fair', 'minimum_score' => 65, 'maximum_score' => 69.99, 'points' => 2.3, 'remark' => 'Fair', 'display_order' => 6],
-            ['grade' => 'C', 'grade_label' => 'Average', 'minimum_score' => 60, 'maximum_score' => 64.99, 'points' => 2.0, 'remark' => 'Average', 'display_order' => 7],
-            ['grade' => 'C-', 'grade_label' => 'Average', 'minimum_score' => 55, 'maximum_score' => 59.99, 'points' => 1.7, 'remark' => 'Average', 'display_order' => 8],
-            ['grade' => 'D+', 'grade_label' => 'Below Avg', 'minimum_score' => 50, 'maximum_score' => 54.99, 'points' => 1.3, 'remark' => 'Below Avg', 'display_order' => 9],
-            ['grade' => 'D', 'grade_label' => 'Below Avg', 'minimum_score' => 45, 'maximum_score' => 49.99, 'points' => 1.0, 'remark' => 'Below Avg', 'display_order' => 10],
-            ['grade' => 'F', 'grade_label' => 'Fail', 'minimum_score' => 0, 'maximum_score' => 44.99, 'points' => 0.0, 'remark' => 'Fail', 'display_order' => 11],
+            ['grade' => 'A', 'grade_label' => 'Excellent', 'minimum_score' => 80, 'maximum_score' => 100, 'points' => 4.0, 'remark' => 'Excellent', 'display_order' => 1],
+            ['grade' => 'B', 'grade_label' => 'Good', 'minimum_score' => 70, 'maximum_score' => 79.99, 'points' => 3.0, 'remark' => 'Good', 'display_order' => 2],
+            ['grade' => 'C', 'grade_label' => 'Average', 'minimum_score' => 60, 'maximum_score' => 69.99, 'points' => 2.0, 'remark' => 'Average', 'display_order' => 3],
+            ['grade' => 'D', 'grade_label' => 'Below Avg', 'minimum_score' => 50, 'maximum_score' => 59.99, 'points' => 1.0, 'remark' => 'Below Avg', 'display_order' => 4],
+            ['grade' => 'F', 'grade_label' => 'Fail', 'minimum_score' => 0, 'maximum_score' => 49.99, 'points' => 0.0, 'remark' => 'Fail', 'display_order' => 5],
         ];
     }
 

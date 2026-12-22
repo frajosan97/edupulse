@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Student extends Model
@@ -83,6 +84,34 @@ class Student extends Model
     public function programmeEnrolments(): HasMany
     {
         return $this->hasMany(StudentProgrammeEnrolment::class);
+    }
+
+    // Subject enrolments (primary / secondary) — through class enrolment.
+    // StudentSubject has no student_id; it links via student_class_enrolment_id.
+    public function studentSubjects(): HasManyThrough
+    {
+        return $this->hasManyThrough(
+            StudentSubject::class,
+            StudentClassEnrolment::class,
+            'student_id',                  // FK on student_class_enrolments → students.id
+            'student_class_enrolment_id',  // FK on student_subjects → student_class_enrolments.id
+            'id',                          // PK on students
+            'id',                          // PK on student_class_enrolments
+        );
+    }
+
+    // Unit enrolments (college / university) — through programme enrolment.
+    // StudentUnit has no student_id; it links via student_programme_enrolment_id.
+    public function studentUnits(): HasManyThrough
+    {
+        return $this->hasManyThrough(
+            StudentUnit::class,
+            StudentProgrammeEnrolment::class,
+            'student_id',                     // FK on student_programme_enrolments → students.id
+            'student_programme_enrolment_id', // FK on student_units → student_programme_enrolments.id
+            'id',                             // PK on students
+            'id',                             // PK on student_programme_enrolments
+        );
     }
 
     // Exam marks (per exam)

@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 class Exam extends Model
 {
@@ -102,40 +103,152 @@ class Exam extends Model
 
     /*
     |--------------------------------------------------------------------------
+    | Boot
+    |--------------------------------------------------------------------------
+    */
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $exam): void {
+            if (blank($exam->code)) {
+                $exam->code = static::generateCode($exam);
+            }
+        });
+
+        static::updating(function (self $exam): void {
+            if (blank($exam->code)) {
+                $exam->code = static::generateCode($exam);
+            }
+        });
+    }
+
+    /**
+     * Generate a unique exam code from the academic year,
+     * academic period and exam type.
+     *
+     * Format: {YEAR}-{PERIOD}-{EXAM_TYPE}
+     *
+     * Examples:
+     * 2026-TERM-1-MID-TERM
+     * 2026-TERM-1-END-TERM
+     * 2026-TERM-2-CAT
+     *
+     * Duplicate codes receive a numeric suffix:
+     * 2026-TERM-1-MID-TERM-2
+     * 2026-TERM-1-MID-TERM-3
+     */
+    public static function generateCode(self $exam): string
+    {
+        $academicYear = $exam->academicYear
+            ?? AcademicYear::query()->find($exam->academic_year_id);
+
+        $academicPeriod = $exam->academicPeriod
+            ?? AcademicPeriod::query()->find($exam->academic_period_id);
+
+        $year = $academicYear
+            ? (
+                $academicYear->start_date
+                ? date('Y', strtotime((string) $academicYear->start_date))
+                : $academicYear->name
+            )
+            : null;
+
+        $period = $academicPeriod?->name;
+
+        $examType = $exam->exam_type ?: 'EXAM';
+
+        $parts = array_filter([
+            $year,
+            $period,
+            $examType,
+        ], fn($value) => filled($value));
+
+        $base = Str::upper(
+            implode('-', array_map(
+                fn($value) => Str::slug((string) $value, '-'),
+                $parts,
+            ))
+        );
+
+        $base = $base ?: 'EXAM';
+
+        $candidate = $base;
+        $suffix = 1;
+
+        while (
+            static::query()
+                ->withTrashed()
+                ->where('code', $candidate)
+                ->when(
+                    $exam->exists,
+                    fn(Builder $query) => $query->whereKeyNot($exam->getKey())
+                )
+                ->exists()
+        ) {
+            $suffix++;
+            $candidate = "{$base}-{$suffix}";
+        }
+
+        return $candidate;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Relationships
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * @return BelongsTo<AcademicYear, $this>
+     */
     public function academicYear(): BelongsTo
     {
         return $this->belongsTo(AcademicYear::class);
     }
 
+    /**
+     * @return BelongsTo<AcademicPeriod, $this>
+     */
     public function academicPeriod(): BelongsTo
     {
         return $this->belongsTo(AcademicPeriod::class);
     }
 
+    /**
+     * @return BelongsTo<GradingSystem, $this>
+     */
     public function gradingSystem(): BelongsTo
     {
         return $this->belongsTo(GradingSystem::class);
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function publisher(): BelongsTo
     {
         return $this->belongsTo(User::class, 'published_by');
     }
 
+    /**
+     * @return HasMany<ExamScope, $this>
+     */
     public function scopes(): HasMany
     {
         return $this->hasMany(ExamScope::class);
     }
 
+    /**
+     * @return HasMany<ExamMark, $this>
+     */
     public function marks(): HasMany
     {
         return $this->hasMany(ExamMark::class);
@@ -149,7 +262,10 @@ class Exam extends Model
 
     public function scopeActive(Builder $query): Builder
     {
-        return $query->whereIn('status', ['scheduled', 'ongoing']);
+        return $query->whereIn('status', [
+            'scheduled',
+            'ongoing',
+        ]);
     }
 
     public function scopePublished(Builder $query): Builder
@@ -167,8 +283,25 @@ class Exam extends Model
         return $query->where('academic_year_id', $yearId);
     }
 
+    public function scopeForPeriod(Builder $query, int $periodId): Builder
+    {
+        return $query->where('academic_period_id', $periodId);
+    }
+
+    public function scopeForClass(Builder $query, int $classId): Builder
+    {
+        return $query->where(function (Builder $query) use ($classId): void {
+            $query->whereDoesntHave('scopes')
+                ->orWhereHas('scopes', function (Builder $scopeQuery) use ($classId): void {
+                    $scopeQuery
+                        ->where('scope_type', 'class')
+                        ->where('scope_id', $classId);
+                });
+        });
+    }
+
     /**
-     * @param  array<string, mixed>  $filters
+     * @param array<string, mixed> $filters
      */
     public function scopeFiltered(Builder $query, array $filters): Builder
     {
@@ -184,11 +317,17 @@ class Exam extends Model
         }
 
         if (!empty($filters['academic_year_id'])) {
-            $query->where('academic_year_id', (int) $filters['academic_year_id']);
+            $query->where(
+                'academic_year_id',
+                (int) $filters['academic_year_id']
+            );
         }
 
         if (!empty($filters['academic_period_id'])) {
-            $query->where('academic_period_id', (int) $filters['academic_period_id']);
+            $query->where(
+                'academic_period_id',
+                (int) $filters['academic_period_id']
+            );
         }
 
         if (
@@ -206,7 +345,9 @@ class Exam extends Model
         }
 
         $sort = (string) ($filters['sort'] ?? self::DEFAULT_SORT);
-        $direction = strtolower((string) ($filters['dir'] ?? self::DEFAULT_SORT_DIRECTION));
+        $direction = strtolower(
+            (string) ($filters['dir'] ?? self::DEFAULT_SORT_DIRECTION)
+        );
 
         if (!in_array($sort, self::SORTS, true)) {
             $sort = self::DEFAULT_SORT;
@@ -221,12 +362,28 @@ class Exam extends Model
 
     /*
     |--------------------------------------------------------------------------
+    | Accessors
+    |--------------------------------------------------------------------------
+    */
+
+    public function getDisplayNameAttribute(): string
+    {
+        return $this->name;
+    }
+
+    public function getFullLabelAttribute(): string
+    {
+        return "{$this->name} ({$this->code})";
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Helpers
     |--------------------------------------------------------------------------
     */
 
     /**
-     * A general exam has no scope rows — it applies to all eligible students.
+     * A general exam has no scope rows.
      */
     public function isGeneral(): bool
     {
@@ -235,8 +392,6 @@ class Exam extends Model
 
     /**
      * Whether this exam applies to a specific student.
-     * True if general, or if any of the student's classes / programmes sit
-     * in the exam's scopes.
      */
     public function appliesTo(Student $student): bool
     {
@@ -257,11 +412,17 @@ class Exam extends Model
             ->all();
 
         foreach ($scopes as $scope) {
-            if ($scope->scope_type === 'class' && in_array($scope->scope_id, $classIds, false)) {
+            if (
+                $scope->scope_type === 'class'
+                && in_array($scope->scope_id, $classIds, false)
+            ) {
                 return true;
             }
 
-            if ($scope->scope_type === 'programme' && in_array($scope->scope_id, $programmeIds, false)) {
+            if (
+                $scope->scope_type === 'programme'
+                && in_array($scope->scope_id, $programmeIds, false)
+            ) {
                 return true;
             }
         }
@@ -270,44 +431,27 @@ class Exam extends Model
     }
 
     /**
-     * Resolve the grading system for this exam — exam-specific wins,
-     * otherwise the institution's default.
+     * Resolve the grading system for this exam.
      */
     public function resolveGradingSystem(): ?GradingSystem
     {
-        return $this->gradingSystem ?? GradingSystem::getDefault();
+        return $this->gradingSystem
+            ?? GradingSystem::getDefault();
     }
 
     /**
      * Resolve the grading system for a specific marks-entry context.
-     *
-     * Priority order (highest first):
-     *   1. this exam's own grading system
-     *   2. the markable's grading system — Subject or Unit
-     *   3. the context's grading system — ClassModel, Programme or Course
-     *      (with the class's curriculum grading system as part of the
-     *      class step, via ClassModel::resolveGradingSystem())
-     *   4. global default
-     *
-     * The markable's and context's own resolveGradingSystem() helpers
-     * are NOT used directly for steps 2 and 3 — because both fall back
-     * to the global default, which would short-circuit the next step
-     * in the chain. Only the explicit grading-system relation (plus
-     * curriculum for the class) is checked at each step.
-     *
-     * @param  Model|null  $markable  Subject or Unit
-     * @param  Model|null  $context   ClassModel | Programme | Course
      */
     public function resolveGradingSystemFor(
         ?Model $markable = null,
         ?Model $context = null,
     ): ?GradingSystem {
-        // 1. Exam's own grading system.
+        // 1. Exam-specific grading system.
         if ($this->gradingSystem) {
             return $this->gradingSystem;
         }
 
-        // 2. The markable's explicit grading system (subject / unit).
+        // 2. Markable-specific grading system (subject / unit).
         if (
             $markable !== null
             && method_exists($markable, 'gradingSystem')
@@ -316,12 +460,15 @@ class Exam extends Model
             return $markable->gradingSystem;
         }
 
+        // 3. Context-specific grading system.
         if ($context !== null) {
             $resolved = method_exists($context, 'resolveGradingSystem')
                 ? $context->resolveGradingSystem()
-                : (method_exists($context, 'gradingSystem')
+                : (
+                    method_exists($context, 'gradingSystem')
                     ? $context->gradingSystem
-                    : null);
+                    : null
+                );
 
             if ($resolved) {
                 return $resolved;

@@ -1,8 +1,13 @@
+// resources/js/components/modules/form-tabs/visibility-tab.tsx
 import { BookOpen, Star } from "lucide-react";
 
-import SectionHeading from "@/components/section-heading";
+import { FormSection } from "@/components/forms";
 
 import { ToggleRow } from "./toggle-row";
+
+/* -------------------------------------------------------------------------- */
+/*                                   Types                                    */
+/* -------------------------------------------------------------------------- */
 
 interface Props {
     featured: boolean;
@@ -11,6 +16,10 @@ interface Props {
     onActiveChange: (value: boolean) => void;
 }
 
+/* -------------------------------------------------------------------------- */
+/*                                 Component                                  */
+/* -------------------------------------------------------------------------- */
+
 export function VisibilityTab({
     featured,
     is_active,
@@ -18,29 +27,25 @@ export function VisibilityTab({
     onActiveChange,
 }: Props) {
     return (
-        <div className="rounded-xl border bg-card p-4 sm:p-5">
-            <SectionHeading
+        <FormSection
+            icon={Star}
+            title="Visibility"
+            description="Control how the module appears and who can subscribe."
+        >
+            <ToggleRow
                 icon={Star}
-                title="Visibility"
-                description="Control how the module appears and who can subscribe."
+                title="Featured"
+                description="Highlight on the catalogue."
+                checked={featured}
+                onChange={onFeaturedChange}
             />
-
-            <div className="grid gap-3 sm:grid-cols-2">
-                <ToggleRow
-                    icon={Star}
-                    title="Featured"
-                    description="Highlight on the catalogue."
-                    checked={featured}
-                    onChange={onFeaturedChange}
-                />
-                <ToggleRow
-                    icon={BookOpen}
-                    title="Active"
-                    description="Available for tenants to subscribe."
-                    checked={is_active}
-                    onChange={onActiveChange}
-                />
-            </div>
-        </div>
+            <ToggleRow
+                icon={BookOpen}
+                title="Active"
+                description="Available for tenants to subscribe."
+                checked={is_active}
+                onChange={onActiveChange}
+            />
+        </FormSection>
     );
 }

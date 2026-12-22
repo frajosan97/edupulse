@@ -55,7 +55,7 @@ export const analyticsMenu: SidebarMenuGroup[] = [
             },
             {
                 title: "Results & Merit Lists",
-                href: "/results",
+                href: "/merit-lists",
                 icon: GraduationCap,
                 permission: "results.view",
             },
@@ -72,7 +72,7 @@ export const analyticsMenu: SidebarMenuGroup[] = [
         items: [
             {
                 title: "Marks Entry",
-                href: "/exams",
+                href: "/marks-entry",
                 icon: FilePenLine,
                 permission: "examinations.update",
             },
@@ -83,7 +83,7 @@ export const analyticsMenu: SidebarMenuGroup[] = [
                 permission: "results.view",
             },
             {
-                title: "Graduation & Certificates",
+                title: "Certificates",
                 href: "/certificates",
                 icon: Award,
                 permission: "results.view",

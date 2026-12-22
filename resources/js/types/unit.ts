@@ -1,3 +1,5 @@
+// types/unit.ts
+
 export interface Unit {
     id: number;
     programme_id: number;
@@ -19,4 +21,39 @@ export interface Unit {
     created_at: string | null;
     updated_at: string | null;
     deleted_at: string | null;
+}
+
+export interface AvailableUnit {
+    value: number;
+    label: string;
+    code: string | null;
+    credits: number | null;
+    credit_hours: number | null;
+    type: string | null;
+}
+
+export interface EnrolledUnit {
+    id: number;
+    unit_id: number;
+
+    unit_code: string | null;
+    unit_name: string | null;
+    display_label: string | null;
+
+    academic_period_id: number | null;
+    academic_period_name: string | null;
+
+    status: string | null;
+
+    credits: number | null;
+    credit_hours?: number | null;
+
+    attempt_number: number | null;
+    is_repeat: boolean;
+
+    registered_at: string | null;
+    dropped_at: string | null;
+
+    created_at: string | null;
+    updated_at: string | null;
 }

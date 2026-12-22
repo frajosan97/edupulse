@@ -1,6 +1,11 @@
+// types/student.ts
 /* -------------------------------------------------------------------------- */
 /* Enums / unions                                                             */
 /* -------------------------------------------------------------------------- */
+
+import type { EnrolledUnit } from "@/types/unit";
+
+export type { EnrolledUnit };
 
 export type StudentStatus =
     | "active"
@@ -83,63 +88,88 @@ export interface StudentGeo {
 /* Subjects & units (inside an enrolment)                                     */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Matches App\Http\Resources\Tenant\StudentSubjectResource.
+ *
+ * `id` is the StudentSubject row id (used for the drop endpoint);
+ * `subject_id` is the underlying Subject id.
+ */
 export interface EnrolledSubject {
     id: number;
-    name: string;
-    code: string | null;
+    subject_id: number;
+    subject_code: string | null;
+    subject_name: string | null;
+    subject_short_name: string | null;
+    subject_type: "core" | "elective" | null;
+    subject_display_name: string | null;
     status: string | null;
+    selected_at: string | null;
+    remarks: string | null;
+    is_active: boolean;
+    display_label: string | null;
 }
 
-export interface EnrolledUnit {
-    id: number;
-    name: string;
-    code: string | null;
-    credits: number | null;
-    status: string | null;
-}
+/*
+ * EnrolledUnit is defined in `@/types/unit` and re-exported above.
+ * It includes: credits, attempt_number, is_repeat, registered_at,
+ * dropped_at, and timestamps.
+ */
 
 /* -------------------------------------------------------------------------- */
 /* Enrolment sub-shapes (what StudentResource returns)                        */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Matches App\Http\Resources\Tenant\StudentClassEnrolmentResource.
+ */
 export interface ClassEnrolment {
     id: number;
     academic_year_id: number | null;
     academic_year_code: string | null;
+
     class_id: number | null;
     class_name: string | null;
+
     class_stream_id: number | null;
     stream_name: string | null;
-    enrolment_date: string | null;
-    status: string;
-    is_active: boolean;
-    display_label: string;
 
     // Curriculum (from class) + pathway (from enrolment)
     curriculum_id: number | null;
-    curriculum_name: string | null;
     curriculum_code: string | null;
+
     pathway_id: number | null;
     pathway_name: string | null;
+
+    enrolment_date: string | null;
+    status: string;
+    is_active: boolean;
+    display_label: string | null;
 
     // Auto-synced subjects
     subjects: EnrolledSubject[];
 }
 
+/**
+ * Matches App\Http\Resources\Tenant\StudentProgrammeEnrolmentResource.
+ */
 export interface ProgrammeEnrolment {
     id: number;
+
     programme_id: number | null;
     programme_code: string | null;
     programme_name: string | null;
+
     course_id: number | null;
     course_code: string | null;
     course_name: string | null;
+
     academic_year_id: number | null;
     academic_year_code: string | null;
+
     enrolment_date: string | null;
     status: string;
     is_active: boolean;
-    display_label: string;
+    display_label: string | null;
 
     // Portal-registered units
     units: EnrolledUnit[];
@@ -149,52 +179,74 @@ export interface ProgrammeEnrolment {
 /* Enrolment history (all enrolments, newest first)                           */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Matches App\Http\Resources\Tenant\StudentClassEnrolmentHistoryResource.
+ */
 export interface ClassEnrolmentHistoryRow {
     id: number;
     academic_year_id: number | null;
     academic_year_code: string | null;
+
     class_id: number | null;
     class_name: string | null;
+
     class_stream_id: number | null;
     stream_name: string | null;
+
+    pathway_id: number | null;
+    pathway_name: string | null;
+
     status: string;
     enrolment_date: string | null;
     completion_date: string | null;
     remarks: string | null;
-    display_label: string;
+    display_label: string | null;
 }
 
+/**
+ * Matches App\Http\Resources\Tenant\StudentProgrammeEnrolmentHistoryResource.
+ */
 export interface ProgrammeEnrolmentHistoryRow {
     id: number;
     academic_year_id: number | null;
     academic_year_code: string | null;
+
     programme_id: number | null;
     programme_name: string | null;
+
     course_id: number | null;
     course_name: string | null;
+
     status: string;
     enrolment_date: string | null;
     completion_date: string | null;
     remarks: string | null;
-    display_label: string;
+    display_label: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
 /* Guardians                                                                  */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Matches App\Http\Resources\Tenant\StudentGuardianResource.
+ */
 export interface StudentGuardian {
     id: number;
+    user_id: number;
+
     first_name: string;
     middle_name: string | null;
     last_name: string;
     full_name: string;
-    relationship: string;
-    phone: string;
-    alternative_phone: string | null;
+
     email: string | null;
+    phone: string | null;
+    alternative_phone: string | null;
     occupation: string | null;
     residential_address: string | null;
+
+    relationship: string | null;
     is_primary_contact: boolean;
     is_emergency_contact: boolean;
     can_collect: boolean;
@@ -299,25 +351,25 @@ export interface Student {
     user_id: number | null;
 
     // user identity
-    first_name: string;
+    first_name: string | null;
     middle_name: string | null;
-    last_name: string;
-    name: string;
-    initials: string;
-    email: string;
+    last_name: string | null;
+    name: string | null;
+    initials: string | null;
+    email: string | null;
     phone: string | null;
     gender: Gender | null;
-    gender_label: string;
+    gender_label: string | null;
     avatar_url: string | null;
 
     // account
-    status: string;
-    status_label: string;
-    can_login: boolean;
+    status: string | null;
+    status_label: string | null;
+    can_login: boolean | null;
     password_changed: boolean;
 
     // student profile
-    admission_number: string;
+    admission_number: string | null;
     admission_date: string | null;
     date_of_birth: string | null;
     age: number | null;
@@ -325,7 +377,7 @@ export interface Student {
     citizenship: string | null;
     residential_address: string | null;
     student_status: StudentStatus;
-    student_status_label: string;
+    student_status_label: string | null;
     is_active: boolean;
 
     // enrolments (only one branch populated, per institution level)
@@ -422,3 +474,63 @@ export interface StudentFormOptions {
     wards?: GeoOption[];
     locations?: GeoOption[];
 }
+
+/* ========================================================================== */
+/* NEW — Slim shapes for Transcripts / Certificates / other index pages       */
+/* ========================================================================== */
+
+/**
+ * Minimal `{ id, name }` reference used for embedded relations
+ * (programme, course, etc.) inside reduced payloads.
+ */
+export interface StudentRef {
+    id: number;
+    name: string;
+}
+
+/**
+ * Shape emitted by `TranscriptController::index()` and
+ * `CertificateController::index()` via `->through(...)`.
+ *
+ * This is what the paginator actually carries, NOT the full `Student`.
+ * Use this as `PaginatedData<StudentIndexRow>` on the index page.
+ */
+export interface StudentIndexRow {
+    id: number;
+    admission_number: string | null;
+    name: string | null;
+    email: string | null;
+    is_active: boolean;
+
+    /**
+     * Latest programme from `programmeEnrolments`.
+     * Null when the student has no programme enrolment yet.
+     */
+    programme: StudentRef | null;
+
+    /**
+     * Mirrors `programme` by default (the service exposes programme name as
+     * `program.course`). Replace the controller mapping if "course" should
+     * mean something else in your domain.
+     */
+    course: StudentRef | null;
+}
+
+/**
+ * Structural union for components that can render either the full `Student`
+ * or a reduced `StudentIndexRow`.
+ *
+ * Only the fields shared by both shapes are guaranteed:
+ *   - id, name, admission_number, email, is_active
+ *   - programme?.name, course?.name
+ *
+ * Anything else (first_name, student_status, enrolments, etc.) must be
+ * accessed after narrowing, or via `"student_status" in student`.
+ */
+export type StudentDisplay = Pick<
+    Student,
+    "id" | "name" | "admission_number" | "email" | "is_active"
+> & {
+    programme?: StudentRef | null;
+    course?: StudentRef | null;
+};

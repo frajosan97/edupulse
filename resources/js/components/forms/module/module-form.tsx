@@ -1,20 +1,25 @@
 import { Head, useForm, usePage } from "@inertiajs/react";
-import { useEffect, useState, type FormEvent } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { toast } from "sonner";
 import {
-    CircleDollarSign,
-    Info,
-    Loader2,
-    Save,
-    Sparkles,
-    Star,
-} from "lucide-react";
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type FormEvent,
+} from "react";
+import { toast } from "sonner";
+import { CircleDollarSign, Info, Save, Sparkles, Star } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
 import { FormErrors } from "@/components/form-errors";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+    FormFooter,
+    TabbedForm,
+    useTabbedForm,
+    type FormTab,
+} from "@/components/forms";
 
 import {
     index as modulesIndex,
@@ -35,6 +40,10 @@ import {
     type ModuleForm as ModuleFormValues,
 } from "@/types/module";
 
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
 type TabKey = "identity" | "pricing" | "features" | "visibility";
 
 interface Props {
@@ -46,20 +55,13 @@ interface Props {
     };
 }
 
-const easeOut = [0.16, 1, 1, 1] as const;
-
-const TABS = [
-    { key: "identity", label: "Identity", icon: Info },
-    { key: "pricing", label: "Pricing", icon: CircleDollarSign },
-    { key: "features", label: "Features", icon: Sparkles },
-    { key: "visibility", label: "Visibility", icon: Star },
-] as const;
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
 
 export function normalizeModuleIcon(icon?: string | null): string {
     const value = icon?.trim();
-
     if (!value) return "bi-question-circle";
-
     return value.startsWith("bi-") ? value : `bi-${value}`;
 }
 
@@ -92,6 +94,10 @@ function tabForError(field: string): TabKey | null {
     return null;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Form                                                                       */
+/* -------------------------------------------------------------------------- */
+
 export function ModuleForm({
     module,
     mode = module ? "edit" : "create",
@@ -115,23 +121,29 @@ export function ModuleForm({
     const { data, setData, post, put, processing, errors, reset, transform } =
         useForm<ModuleFormValues>(initialValues);
 
+    const submittedOnce = useRef(false);
+
     const [tab, setTab] = useState<TabKey>("identity");
 
-    const normalizedIcon = normalizeModuleIcon(data.icon);
+    /* ---------------------------------------------------------------------- */
+    /* Flash toasts                                                           */
+    /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
         if (effectiveFlash?.success) {
             toast.success(effectiveFlash.success);
         }
-
         if (effectiveFlash?.error) {
             toast.error(effectiveFlash.error);
         }
     }, [effectiveFlash?.success, effectiveFlash?.error]);
 
+    /* ---------------------------------------------------------------------- */
+    /* Validation error toast                                                 */
+    /* ---------------------------------------------------------------------- */
+
     useEffect(() => {
         const messages = Object.values(errors).filter(Boolean);
-
         if (messages.length === 0) return;
 
         toast.error(
@@ -144,51 +156,126 @@ export function ModuleForm({
         );
     }, [errors]);
 
-    useEffect(() => {
-        const keys = Object.keys(errors);
+    /* ---------------------------------------------------------------------- */
+    /* Tabs                                                                   */
+    /* ---------------------------------------------------------------------- */
 
-        if (keys.length === 0) return;
+    const tabs = useMemo<FormTab<TabKey>[]>(
+        () => [
+            {
+                key: "identity",
+                label: "Identity",
+                description: "Name, code, icon & description",
+                icon: Info,
+            },
+            {
+                key: "pricing",
+                label: "Pricing",
+                description: "Base price & per-student rates",
+                icon: CircleDollarSign,
+            },
+            {
+                key: "features",
+                label: "Features",
+                description: "What the module includes",
+                icon: Sparkles,
+            },
+            {
+                key: "visibility",
+                label: "Visibility",
+                description: "Featured & active flags",
+                icon: Star,
+            },
+        ],
+        [],
+    );
 
-        const firstInvalidTab = keys
-            .map(tabForError)
-            .find((target): target is TabKey => target !== null);
+    /* ---------------------------------------------------------------------- */
+    /* Validation errors → per-tab flags                                      */
+    /* ---------------------------------------------------------------------- */
 
-        if (firstInvalidTab) {
-            setTab(firstInvalidTab);
-        }
+    const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(() => {
+        const keys = Object.keys(errors as Record<string, unknown>);
+
+        const has = (fields: string[]) =>
+            fields.some((field) => keys.includes(field));
+
+        return {
+            identity: has([
+                "name",
+                "code",
+                "icon",
+                "description",
+                "order_number",
+            ]),
+            pricing: has([
+                "base_price",
+                "included_students",
+                "per_student_price",
+                "max_bill_amount",
+            ]),
+            features: keys.some(
+                (key) => key === "features" || key.startsWith("features."),
+            ),
+            visibility: has(["featured", "is_active"]),
+        };
     }, [errors]);
 
-    const submit = (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
+    const [activeTab, setActiveTab] = useTabbedForm(
+        tabs,
+        "identity",
+        errorMap,
+        processing,
+        submittedOnce,
+    );
 
+    // Keep the local `tab` state in sync with the hook (the hook drives
+    // auto-switching on validation errors; local state is used by the
+    // manual tablist in this file if you ever need it — we use `activeTab`
+    // everywhere below so the hook is the single source of truth).
+    useEffect(() => {
+        setTab(activeTab);
+    }, [activeTab]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Submit                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const submit = useCallback(
+        (event: FormEvent<HTMLFormElement>) => {
+            event.preventDefault();
+            if (processing) return;
+
+            submittedOnce.current = true;
+            transform((formData) => formToModulePayload(formData));
+
+            const options = {
+                preserveScroll: true,
+                onSuccess: () => {
+                    if (!isEdit) {
+                        reset();
+                    }
+                },
+            };
+
+            if (isEdit && module) {
+                put(modulesUpdate(module.id).url, options);
+            } else {
+                post(modulesStore().url, options);
+            }
+        },
+        [processing, transform, isEdit, module, put, post, reset],
+    );
+
+    const resetForm = useCallback(() => {
         if (processing) return;
-
-        transform((formData) => formToModulePayload(formData));
-
-        const options = {
-            preserveScroll: true,
-            onSuccess: () => {
-                if (!isEdit) {
-                    reset();
-                    setTab("identity");
-                }
-            },
-        };
-
-        if (isEdit && module) {
-            put(modulesUpdate(module.id).url, options);
-        } else {
-            post(modulesStore().url, options);
-        }
-    };
-
-    const resetForm = () => {
-        if (processing) return;
-
         reset();
-        setTab("identity");
         toast.info("Form reset.");
-    };
+    }, [processing, reset]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Shared tab props (kept identical to the old ModuleForm contract)       */
+    /* ---------------------------------------------------------------------- */
 
     const renderTabContent = (key: TabKey) => {
         switch (key) {
@@ -236,6 +323,12 @@ export function ModuleForm({
         }
     };
 
+    /* ---------------------------------------------------------------------- */
+    /* Render                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const normalizedIcon = normalizeModuleIcon(data.icon);
+
     return (
         <>
             <Head
@@ -271,128 +364,62 @@ export function ModuleForm({
                     backHref={modulesIndex().url}
                 />
 
-                <form onSubmit={submit} className="space-y-4" noValidate>
-                    <FormErrors
-                        errors={errors as Record<string, string | undefined>}
-                    />
+                <FormErrors
+                    errors={errors as Record<string, string | undefined>}
+                />
 
-                    <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                        <div
-                            className="flex w-full flex-wrap items-center border-b px-3 pt-1"
-                            role="tablist"
-                            aria-label="Module form sections"
-                        >
-                            {TABS.map((item) => {
-                                const Icon = item.icon;
-                                const active = tab === item.key;
-
-                                const badgeCount =
-                                    item.key === "features"
-                                        ? data.features.length
-                                        : undefined;
-
-                                return (
-                                    <button
-                                        key={item.key}
-                                        id={`module-form-tab-${item.key}`}
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={active}
-                                        aria-controls={`module-form-panel-${item.key}`}
-                                        tabIndex={active ? 0 : -1}
-                                        onClick={() => setTab(item.key)}
-                                        className={cn(
-                                            "relative flex items-center gap-1.5 rounded-sm px-3 py-3 text-sm font-medium outline-none transition-colors focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary",
-                                            active
-                                                ? "text-foreground"
-                                                : "text-muted-foreground hover:text-foreground",
-                                        )}
-                                    >
-                                        <Icon className="size-3.5" />
-                                        {item.label}
-
-                                        {badgeCount !== undefined &&
-                                            badgeCount > 0 && (
-                                                <span className="ml-0.5 rounded-full bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
-                                                    {badgeCount}
-                                                </span>
-                                            )}
-
-                                        {active && (
-                                            <motion.div
-                                                layoutId="module-form-tab-underline"
-                                                className="absolute inset-x-0 bottom-0 h-0.5 rounded-t-full bg-primary"
-                                                transition={{
-                                                    type: "spring",
-                                                    stiffness: 380,
-                                                    damping: 30,
-                                                }}
-                                            />
-                                        )}
-                                    </button>
-                                );
-                            })}
-                        </div>
-
-                        {TABS.map((item) => {
-                            const active = tab === item.key;
-
-                            return (
-                                <div
-                                    key={item.key}
-                                    id={`module-form-panel-${item.key}`}
-                                    role="tabpanel"
-                                    aria-labelledby={`module-form-tab-${item.key}`}
-                                    tabIndex={active ? 0 : -1}
-                                    hidden={!active}
-                                    className="p-5"
-                                >
-                                    {active && (
-                                        <AnimatePresence mode="wait">
-                                            <motion.div
-                                                key={item.key}
-                                                initial={{ opacity: 0, y: 6 }}
-                                                animate={{ opacity: 1, y: 0 }}
-                                                exit={{ opacity: 0, y: -6 }}
-                                                transition={{
-                                                    duration: 0.15,
-                                                    ease: easeOut,
-                                                }}
-                                            >
-                                                {renderTabContent(item.key)}
-                                            </motion.div>
-                                        </AnimatePresence>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-
-                    <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:justify-end">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={resetForm}
-                            disabled={processing}
-                        >
-                            Reset form
-                        </Button>
-
-                        <Button type="submit" disabled={processing}>
-                            {processing ? (
+                <TabbedForm
+                    tabs={tabs}
+                    active={activeTab}
+                    onSelect={setActiveTab}
+                    errorMap={errorMap}
+                    onSubmit={submit}
+                    footer={
+                        <FormFooter
+                            leftSlot={
                                 <>
-                                    <Loader2 className="mr-1.5 size-4 animate-spin" />
-                                    Saving...
+                                    Section{" "}
+                                    <span className="font-medium text-foreground">
+                                        {tabs.findIndex(
+                                            (t) => t.key === activeTab,
+                                        ) + 1}
+                                    </span>{" "}
+                                    of {tabs.length}
                                 </>
-                            ) : (
-                                <>
-                                    <Save className="mr-1.5 size-4" />
-                                    {isEdit ? "Save changes" : "Create module"}
-                                </>
-                            )}
-                        </Button>
-                    </div>
-                </form>
+                            }
+                        >
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={resetForm}
+                                disabled={processing}
+                            >
+                                Reset form
+                            </Button>
+
+                            <Button
+                                type="submit"
+                                size="sm"
+                                disabled={processing}
+                                className="min-w-[150px]"
+                            >
+                                <Save className="mr-2 h-4 w-4" />
+                                {processing
+                                    ? "Saving…"
+                                    : isEdit
+                                      ? "Save changes"
+                                      : "Create module"}
+                            </Button>
+                        </FormFooter>
+                    }
+                >
+                    {activeTab === "identity" && renderTabContent("identity")}
+                    {activeTab === "pricing" && renderTabContent("pricing")}
+                    {activeTab === "features" && renderTabContent("features")}
+                    {activeTab === "visibility" &&
+                        renderTabContent("visibility")}
+                </TabbedForm>
             </div>
         </>
     );

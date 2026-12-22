@@ -53,7 +53,7 @@ class ProgrammeController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        return Inertia::render('college_university/programme', [
+        return Inertia::render('tertiary/programme', [
             'programmes' => $programmes->through(
                 fn($programme) => (new ProgrammeResource($programme))->resolve()
             ),

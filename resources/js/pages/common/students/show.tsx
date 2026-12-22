@@ -17,7 +17,6 @@ import {
     Trash2,
     User as UserIcon,
     UserCog,
-    Users,
     Wallet,
     XCircle,
     type LucideIcon,
@@ -28,9 +27,10 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { StatsCards, type StatCardData } from "@/components/stats-cards";
 import { ProfileTab } from "@/components/partials/student/tabs/profile-tab";
-import { GuardiansTab } from "@/components/partials/student/tabs/guardians-tab";
-import { EnrolmentHistoryTab } from "@/components/partials/student/tabs/enrolment-history-tab";
 import { SubjectsTab } from "@/components/partials/student/tabs/subjects-tab";
+import { UnitsTab } from "@/components/partials/student/tabs/units-tab";
+import { ExamsTab } from "@/components/partials/student/tabs/exams-tab";
+import { FeesTab } from "@/components/partials/student/tabs/fees-tab";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,20 +56,10 @@ import {
 } from "@/routes/students";
 
 import type { Student } from "@/types/student";
-import { FeesTab } from "@/components/partials/student/tabs/fees-tab";
-import { UnitsTab } from "@/components/partials/student/tabs/units-tab";
-import { ExamsTab } from "@/components/partials/student/tabs/exams-tab";
 
 const easeOut = [0.16, 1, 0.3, 1] as const;
 
-type ShowTab =
-    | "profile"
-    | "guardians"
-    | "enrolment"
-    | "subjects"
-    | "units"
-    | "exams"
-    | "fees";
+type ShowTab = "profile" | "subjects" | "units" | "exams" | "fees";
 
 interface Props {
     student: Student;
@@ -217,27 +207,6 @@ export default function StudentShow({
                 hint: "Outstanding balance requiring payment",
                 icon: Banknote,
             },
-            {
-                id: "status",
-                label: "Student status",
-                value: (
-                    <span
-                        className={cn(
-                            "inline-flex items-center gap-1.5 capitalize",
-                            isActive ? "text-emerald-600" : "text-amber-600",
-                        )}
-                    >
-                        {isActive ? (
-                            <CheckCircle2 className="h-4 w-4" />
-                        ) : (
-                            <XCircle className="h-4 w-4" />
-                        )}
-                        {student.student_status || "Unknown"}
-                    </span>
-                ),
-                hint: "Current enrolment status",
-                icon: ShieldCheck,
-            },
         );
 
         return cards;
@@ -252,8 +221,6 @@ export default function StudentShow({
     >(() => {
         const base: { id: ShowTab; label: string; icon: LucideIcon }[] = [
             { id: "profile", label: "Profile", icon: UserIcon },
-            { id: "guardians", label: "Guardians", icon: Users },
-            { id: "enrolment", label: "Enrolment history", icon: School },
         ];
 
         if (isSchool) {
@@ -439,14 +406,6 @@ export default function StudentShow({
                             >
                                 {tab === "profile" && (
                                     <ProfileTab student={student} />
-                                )}
-
-                                {tab === "guardians" && (
-                                    <GuardiansTab student={student} />
-                                )}
-
-                                {tab === "enrolment" && (
-                                    <EnrolmentHistoryTab student={student} />
                                 )}
 
                                 {tab === "subjects" && isSchool && (

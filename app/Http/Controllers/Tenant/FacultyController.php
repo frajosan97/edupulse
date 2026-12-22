@@ -48,7 +48,7 @@ class FacultyController extends Controller
             ->paginate($filters->perPage)
             ->withQueryString();
 
-        return Inertia::render('college_university/faculty', [
+        return Inertia::render('tertiary/faculty', [
             'faculties' => $faculties->through(
                 fn($faculty) =>
                     (new FacultyResource($faculty))->resolve()

@@ -81,7 +81,10 @@ class Subject extends Model
         ];
     }
 
-    /* Relationships */
+    /* ────────────────────────────────────────────────────────────────────
+     | Relationships
+     | ──────────────────────────────────────────────────────────────────── */
+
     public function curriculum(): BelongsTo
     {
         return $this->belongsTo(Curriculum::class);
@@ -107,7 +110,10 @@ class Subject extends Model
         return $this->hasMany(StudentSubject::class);
     }
 
-    /* Scopes */
+    /* ────────────────────────────────────────────────────────────────────
+     | Scopes
+     | ──────────────────────────────────────────────────────────────────── */
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true);
@@ -162,8 +168,16 @@ class Subject extends Model
         });
     }
 
-    public function scopeForSchoolSync(Builder $query, int $curriculumId, ?int $pathwayId, bool $requirePathway = false): Builder
-    {
+    /**
+     * Subjects eligible to be synced to a school-level student's class
+     * enrolment.
+     */
+    public function scopeForSchoolSync(
+        Builder $query,
+        int $curriculumId,
+        ?int $pathwayId,
+        bool $requirePathway = false,
+    ): Builder {
         return $query
             ->where('is_active', true)
             ->where(function (Builder $q) use ($curriculumId) {
@@ -176,6 +190,9 @@ class Subject extends Model
                         ->orWhereNull('pathway_id');
                 });
             });
+        // ->when(!$requirePathway, function (Builder $q) {
+        //     $q->whereNull('pathway_id');
+        // });
     }
 
     /**
@@ -217,7 +234,10 @@ class Subject extends Model
             && $filters['is_active'] !== null
             && $filters['is_active'] !== ''
         ) {
-            $query->where('is_active', filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN));
+            $query->where(
+                'is_active',
+                filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN)
+            );
         }
 
         $sort = (string) ($filters['sort'] ?? self::DEFAULT_SORT);
@@ -234,7 +254,10 @@ class Subject extends Model
         return $query->orderBy('subjects.' . $sort, $direction);
     }
 
-    /* Accessors (unchanged) */
+    /* ────────────────────────────────────────────────────────────────────
+     | Accessors
+     | ──────────────────────────────────────────────────────────────────── */
+
     public function getDisplayNameAttribute(): string
     {
         return $this->short_name
@@ -252,7 +275,10 @@ class Subject extends Model
         return $this->has_theory && $this->has_practical;
     }
 
-    /* Helpers (unchanged) */
+    /* ────────────────────────────────────────────────────────────────────
+     | Helpers
+     | ──────────────────────────────────────────────────────────────────── */
+
     public function isCore(): bool
     {
         return $this->type === 'core';

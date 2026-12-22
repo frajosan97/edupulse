@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Tenant;
 
+use App\Models\ClassModel;
 use App\Models\Constituency;
 use App\Models\Location;
 use App\Models\User;
@@ -25,6 +26,8 @@ class StoreStudentRequest extends FormRequest
             'class_id' => $this->input('class_id') ?: null,
             'class_stream_id' => $this->input('class_stream_id') ?: null,
             'academic_year_id' => $this->input('academic_year_id') ?: null,
+            'curriculum_id' => $this->input('curriculum_id') ?: null,
+            'pathway_id' => $this->input('pathway_id') ?: null,
             'programme_id' => $this->input('programme_id') ?: null,
             'course_id' => $this->input('course_id') ?: null,
 
@@ -43,11 +46,10 @@ class StoreStudentRequest extends FormRequest
         $isTertiary = in_array($level, [User::INSTITUTION_COLLEGE, User::INSTITUTION_UNIVERSITY], true);
 
         return [
-            // User identity
+            // User identity — email is generated server-side, so it is NOT accepted from the frontend
             'first_name' => ['required', 'string', 'max:100'],
             'middle_name' => ['nullable', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:30'],
             'gender' => ['nullable', Rule::in(User::GENDERS)],
 
@@ -75,6 +77,12 @@ class StoreStudentRequest extends FormRequest
                 : ['prohibited'],
             'class_stream_id' => $isSchool
                 ? ['nullable', 'integer', 'exists:class_streams,id']
+                : ['prohibited'],
+            'curriculum_id' => $isSchool
+                ? ['nullable', 'integer', 'exists:curricula,id']
+                : ['prohibited'],
+            'pathway_id' => $isSchool
+                ? ['nullable', 'integer', 'exists:pathways,id']
                 : ['prohibited'],
 
             // Programme branch (college / university)
@@ -116,87 +124,156 @@ class StoreStudentRequest extends FormRequest
                 return;
             }
 
-            /* ── GEO cascade ──────────────────────────────────────────── */
-
-            $countyId = $this->input('county_id');
-            $constituencyId = $this->input('constituency_id');
-            $wardId = $this->input('ward_id');
-            $locationId = $this->input('location_id');
-
-            if ($constituencyId !== null) {
-                if ($countyId === null) {
-                    $validator->errors()->add(
-                        'constituency_id',
-                        'Select a county before choosing a constituency.',
-                    );
-                } elseif (
-                    !Constituency::query()
-                        ->whereKey($constituencyId)
-                        ->where('county_id', $countyId)
-                        ->exists()
-                ) {
-                    $validator->errors()->add(
-                        'constituency_id',
-                        'The selected constituency does not belong to the chosen county.',
-                    );
-                }
-            }
-
-            if ($wardId !== null) {
-                if ($constituencyId === null) {
-                    $validator->errors()->add(
-                        'ward_id',
-                        'Select a constituency before choosing a ward.',
-                    );
-                } elseif (
-                    !Ward::query()
-                        ->whereKey($wardId)
-                        ->where('constituency_id', $constituencyId)
-                        ->exists()
-                ) {
-                    $validator->errors()->add(
-                        'ward_id',
-                        'The selected ward does not belong to the chosen constituency.',
-                    );
-                }
-            }
-
-            if ($locationId !== null) {
-                if ($wardId === null) {
-                    $validator->errors()->add(
-                        'location_id',
-                        'Select a ward before choosing a location.',
-                    );
-                } elseif (
-                    !Location::query()
-                        ->whereKey($locationId)
-                        ->where('ward_id', $wardId)
-                        ->exists()
-                ) {
-                    $validator->errors()->add(
-                        'location_id',
-                        'The selected location does not belong to the chosen ward.',
-                    );
-                }
-            }
-
-            /* ── Guardians: only one primary ──────────────────────────── */
-
-            $guardians = $this->input('guardians', []);
-
-            if (is_array($guardians)) {
-                $primaries = collect($guardians)
-                    ->filter(fn($g) => !empty($g['is_primary_contact']))
-                    ->count();
-
-                if ($primaries > 1) {
-                    $validator->errors()->add(
-                        'guardians',
-                        'Only one guardian can be marked as the primary contact.',
-                    );
-                }
-            }
+            $this->validateGeographyCascade($validator);
+            $this->validateGuardiansPrimary($validator);
+            $this->validateSchoolCurriculumAndPathway($validator);
         });
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+     | Geography cascade: County → Constituency → Ward → Location
+     | ──────────────────────────────────────────────────────────────────── */
+
+    private function validateGeographyCascade(Validator $validator): void
+    {
+        $countyId = $this->input('county_id');
+        $constituencyId = $this->input('constituency_id');
+        $wardId = $this->input('ward_id');
+        $locationId = $this->input('location_id');
+
+        if ($constituencyId !== null) {
+            if ($countyId === null) {
+                $validator->errors()->add(
+                    'constituency_id',
+                    'Select a county before choosing a constituency.',
+                );
+            } elseif (
+                !Constituency::query()
+                    ->whereKey($constituencyId)
+                    ->where('county_id', $countyId)
+                    ->exists()
+            ) {
+                $validator->errors()->add(
+                    'constituency_id',
+                    'The selected constituency does not belong to the chosen county.',
+                );
+            }
+        }
+
+        if ($wardId !== null) {
+            if ($constituencyId === null) {
+                $validator->errors()->add(
+                    'ward_id',
+                    'Select a constituency before choosing a ward.',
+                );
+            } elseif (
+                !Ward::query()
+                    ->whereKey($wardId)
+                    ->where('constituency_id', $constituencyId)
+                    ->exists()
+            ) {
+                $validator->errors()->add(
+                    'ward_id',
+                    'The selected ward does not belong to the chosen constituency.',
+                );
+            }
+        }
+
+        if ($locationId !== null) {
+            if ($wardId === null) {
+                $validator->errors()->add(
+                    'location_id',
+                    'Select a ward before choosing a location.',
+                );
+            } elseif (
+                !Location::query()
+                    ->whereKey($locationId)
+                    ->where('ward_id', $wardId)
+                    ->exists()
+            ) {
+                $validator->errors()->add(
+                    'location_id',
+                    'The selected location does not belong to the chosen ward.',
+                );
+            }
+        }
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+     | Guardians: only one primary contact
+     | ──────────────────────────────────────────────────────────────────── */
+
+    private function validateGuardiansPrimary(Validator $validator): void
+    {
+        $guardians = $this->input('guardians', []);
+
+        if (!is_array($guardians)) {
+            return;
+        }
+
+        $primaries = collect($guardians)
+            ->filter(fn($g) => !empty($g['is_primary_contact']))
+            ->count();
+
+        if ($primaries > 1) {
+            $validator->errors()->add(
+                'guardians',
+                'Only one guardian can be marked as the primary contact.',
+            );
+        }
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+     | School-level: curriculum must match class; CBC requires a pathway
+     | ──────────────────────────────────────────────────────────────────── */
+
+    private function validateSchoolCurriculumAndPathway(Validator $validator): void
+    {
+        $level = $this->institutionLevel();
+
+        if (!in_array($level, [User::INSTITUTION_PRIMARY, User::INSTITUTION_SECONDARY], true)) {
+            return;
+        }
+
+        $classId = $this->input('class_id');
+
+        if (!$classId) {
+            return;
+        }
+
+        $class = ClassModel::query()
+            ->with('curriculum:id,code')
+            ->find($classId);
+
+        if (!$class) {
+            // `exists:classes,id` already covers this, but guard anyway.
+            return;
+        }
+
+        $curriculumId = $this->input('curriculum_id');
+        $pathwayId = $this->input('pathway_id');
+
+        // Explicit curriculum on the request must match the class's curriculum.
+        if (
+            $curriculumId !== null
+            && $class->curriculum_id !== null
+            && (int) $curriculumId !== (int) $class->curriculum_id
+        ) {
+            $validator->errors()->add(
+                'curriculum_id',
+                'The selected curriculum does not match the selected class.',
+            );
+        }
+
+        // CBC curricula require a pathway.
+        $isCbc = strcasecmp((string) $class->curriculum?->code, 'CBC') === 0;
+
+        if ($isCbc && $pathwayId === null) {
+            $validator->errors()->add(
+                'pathway_id',
+                'A pathway is required for CBC classes.',
+            );
+        }
     }
 
     private function institutionLevel(): string

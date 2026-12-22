@@ -32,12 +32,6 @@ class StoreClassModelRequest extends FormRequest
                 Rule::exists('grading_systems', 'id')->whereNull('deleted_at'),
             ],
             'name' => ['required', 'string', 'max:120'],
-            'code' => [
-                'required',
-                'string',
-                'max:50',
-                Rule::unique('classes', 'code')->where('curriculum_id', $this->input('curriculum_id')),
-            ],
             'level_order' => ['required', 'integer', 'min:0'],
             'is_active' => ['boolean'],
         ];

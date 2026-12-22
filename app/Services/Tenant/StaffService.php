@@ -109,6 +109,7 @@ class StaffService
 
         $plainPassword = Str::password(12);
 
+        $data['username'] = $this->generateUsername($data);
         $data['password'] = $plainPassword;
         $data['password_changed'] = false;
 
@@ -131,6 +132,29 @@ class StaffService
             'user' => $user,
             'plain_password' => $plainPassword,
         ];
+    }
+
+    /**
+     * Generate a unique username for a staff member, based on their name.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function generateUsername(array $data): string
+    {
+        $base = Str::slug(
+            trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? '')),
+            '.',
+        ) ?: 'staff';
+
+        $candidate = $base;
+        $i = 1;
+
+        while (User::query()->where('username', $candidate)->exists()) {
+            $candidate = "{$base}{$i}";
+            $i++;
+        }
+
+        return $candidate;
     }
 
     /**

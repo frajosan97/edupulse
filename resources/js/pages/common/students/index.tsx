@@ -2,7 +2,6 @@ import { Head, Link, router, usePage } from "@inertiajs/react";
 import {
     Eye,
     GraduationCap,
-    Loader2,
     Pencil,
     Phone,
     Plus,
@@ -16,6 +15,7 @@ import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+
 import {
     AlertDialog,
     AlertDialogAction,
@@ -26,6 +26,9 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+
 import {
     Select,
     SelectContent,
@@ -33,46 +36,99 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+
+import BulkAssignClassDialog from "@/components/modals/tenant/bulk-assign-class-dialog";
+
+import { cn } from "@/lib/utils";
 
 import type {
     DataTableColumn,
     DataTableFilters,
     RouteAction,
 } from "@/types/data-table";
+
 import type { PaginatedData } from "@/types";
-import { cn } from "@/lib/utils";
 
 import {
-    index as studentsIndex,
     create as studentsCreate,
-    show as studentsShow,
-    edit as studentsEdit,
     destroy as studentsDestroy,
+    edit as studentsEdit,
+    index as studentsIndex,
+    show as studentsShow,
 } from "@/routes/students";
 
 import type { StatusOption, Student, StudentFilters } from "@/types/student";
 
 /* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
+type InstitutionLevel = "primary" | "secondary" | "college" | "university";
+
+interface AcademicYearOption {
+    id: number;
+    name: string;
+}
+
+interface ClassStreamOption {
+    id: number;
+    name: string;
+    capacity?: number | null;
+    available_slots?: number | null;
+    is_full?: boolean;
+}
+
+interface ClassOption {
+    id: number;
+    name: string;
+    class_streams?: ClassStreamOption[];
+}
+
+interface BulkAssignOptions {
+    academicYears: AcademicYearOption[];
+    classes: ClassOption[];
+}
 
 interface Props {
     students: PaginatedData<Student>;
     filters?: Partial<StudentFilters>;
+
     options: {
         statuses: StatusOption[];
     };
+
+    institutionLevel: InstitutionLevel;
+
+    bulkAssignOptions?: BulkAssignOptions | null;
+
     can: {
         create: boolean;
         update: boolean;
         delete: boolean;
         restore: boolean;
         forceDelete: boolean;
+        bulkAssignClass: boolean;
     };
 }
 
-const DEFAULT_FILTERS: StudentFilters = {
+interface FlashData {
+    toast?: {
+        type?: "success" | "error";
+        message?: string;
+    } | null;
+    success?: string | null;
+    error?: string | null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
+const DEFAULT_FILTERS: Partial<StudentFilters> = {
     search: "",
     status: "",
+    gender: "",
+    enrolment_status: "",
     sort: "created_at",
     dir: "desc",
     per_page: 15,
@@ -105,6 +161,7 @@ function StudentAvatar({
             {safeSrc && (
                 <AvatarImage src={safeSrc} alt={safeName || "Student"} />
             )}
+
             <AvatarFallback className="text-xs font-semibold text-foreground">
                 {fallback}
             </AvatarFallback>
@@ -147,76 +204,127 @@ export default function StudentIndex({
     students,
     filters,
     options,
+    institutionLevel,
+    bulkAssignOptions,
     can,
 }: Props) {
     const { flash } = usePage<{
-        flash?: {
-            toast?: {
-                type?: "success" | "error";
-                message?: string;
-            } | null;
-            success?: string | null;
-            error?: string | null;
-        } | null;
+        flash?: FlashData | null;
     }>().props;
 
-    const resolvedFilters = useMemo<StudentFilters>(
-        () => ({
-            search: filters?.search ?? DEFAULT_FILTERS.search,
-            status: filters?.status ?? DEFAULT_FILTERS.status,
-            sort: filters?.sort ?? DEFAULT_FILTERS.sort,
-            dir: filters?.dir === "asc" ? "asc" : "desc",
-            per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
+    const isSchoolLevel =
+        institutionLevel === "primary" || institutionLevel === "secondary";
 
+    const canBulkAssign =
+        isSchoolLevel && can.bulkAssignClass && Boolean(bulkAssignOptions);
+
+    /* ---------------------------------------------------------------------- */
+    /* Resolved Filters                                                       */
+    /* ---------------------------------------------------------------------- */
+
+    const resolvedFilters = useMemo(
+        () => ({
+            ...DEFAULT_FILTERS,
+            ...filters,
+            search: filters?.search ?? "",
+            status: filters?.status ?? "",
+            gender: filters?.gender ?? "",
+            enrolment_status: filters?.enrolment_status ?? "",
+            sort: filters?.sort ?? "created_at",
+            dir: filters?.dir === "asc" ? ("asc" as const) : ("desc" as const),
+            per_page: filters?.per_page ?? 15,
             constituency_id: filters?.constituency_id ?? null,
             ward_id: filters?.ward_id ?? null,
             location_id: filters?.location_id ?? null,
-            gender: filters?.gender ?? "",
-            enrolment_status: filters?.enrolment_status ?? "",
+            trashed: filters?.trashed ?? "",
         }),
         [filters],
     );
 
+    /* ---------------------------------------------------------------------- */
+    /* Local State                                                            */
+    /* ---------------------------------------------------------------------- */
+
     const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
     const [deleting, setDeleting] = useState(false);
+
+    const [selectedStudentIds, setSelectedStudentIds] = useState<
+        Array<string | number>
+    >([]);
+
+    const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
 
     /* ---------------------------------------------------------------------- */
     /* Flash Messages                                                         */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
-        const t = flash?.toast;
+        const message = flash?.toast;
 
-        if (t?.message) {
-            if (t.type === "error") {
-                toast.error(t.message);
+        if (message?.message) {
+            if (message.type === "error") {
+                toast.error(message.message);
             } else {
-                toast.success(t.message);
+                toast.success(message.message);
             }
+
             return;
         }
 
-        if (flash?.success) toast.success(flash.success);
-        if (flash?.error) toast.error(flash.error);
+        if (flash?.success) {
+            toast.success(flash.success);
+        }
+
+        if (flash?.error) {
+            toast.error(flash.error);
+        }
     }, [flash?.toast, flash?.success, flash?.error]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Student Selection                                                      */
+    /* ---------------------------------------------------------------------- */
+
+    const selectableStudent = useCallback(
+        (student: Student) => student.student_status === "active",
+        [],
+    );
+
+    const clearSelection = useCallback(() => {
+        setSelectedStudentIds([]);
+    }, []);
+
+    useEffect(() => {
+        clearSelection();
+    }, [students.current_page, clearSelection]);
 
     /* ---------------------------------------------------------------------- */
     /* Delete Student                                                         */
     /* ---------------------------------------------------------------------- */
 
     const confirmDelete = useCallback(() => {
-        if (!deleteTarget || deleting) return;
+        if (!deleteTarget || deleting) {
+            return;
+        }
 
         setDeleting(true);
 
         router.delete(studentsDestroy(deleteTarget.id).url, {
             preserveScroll: true,
+
             onSuccess: () => {
                 setDeleteTarget(null);
+
+                setSelectedStudentIds((current) =>
+                    current.filter(
+                        (id) => String(id) !== String(deleteTarget.id),
+                    ),
+                );
             },
+
             onError: () => {
                 toast.error("Failed to delete student.");
             },
+
             onFinish: () => {
                 setDeleting(false);
             },
@@ -224,29 +332,54 @@ export default function StudentIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Filter helpers                                                         */
+    /* Filter Helpers                                                         */
     /* ---------------------------------------------------------------------- */
 
     const buildParams = useCallback(
         (overrides: Partial<StudentFilters> = {}) => {
-            const merged = { ...resolvedFilters, ...overrides };
-
-            const params: Record<string, string | number> = {
-                per_page: merged.per_page,
-                sort: merged.sort,
-                dir: merged.dir,
+            const merged = {
+                ...resolvedFilters,
+                ...overrides,
             };
 
-            if (merged.search) params.search = merged.search;
-            if (merged.status) params.status = merged.status;
-            if (merged.gender) params.gender = merged.gender;
-            if (merged.enrolment_status)
+            const params: Record<string, string | number | boolean> = {
+                per_page: merged.per_page ?? 15,
+                sort: merged.sort ?? "created_at",
+                dir: merged.dir ?? "desc",
+                page: 1,
+            };
+
+            if (merged.search) {
+                params.search = merged.search;
+            }
+
+            if (merged.status) {
+                params.status = merged.status;
+            }
+
+            if (merged.gender) {
+                params.gender = merged.gender;
+            }
+
+            if (merged.enrolment_status) {
                 params.enrolment_status = merged.enrolment_status;
-            if (merged.constituency_id)
+            }
+
+            if (merged.constituency_id) {
                 params.constituency_id = merged.constituency_id;
-            if (merged.ward_id) params.ward_id = merged.ward_id;
-            if (merged.location_id) params.location_id = merged.location_id;
-            if (merged.trashed) params.trashed = merged.trashed;
+            }
+
+            if (merged.ward_id) {
+                params.ward_id = merged.ward_id;
+            }
+
+            if (merged.location_id) {
+                params.location_id = merged.location_id;
+            }
+
+            if (merged.trashed) {
+                params.trashed = merged.trashed;
+            }
 
             return params;
         },
@@ -256,7 +389,9 @@ export default function StudentIndex({
     const applyFilter = useCallback(
         (overrides: Partial<StudentFilters>) => {
             router.get(
-                studentsIndex({ query: buildParams(overrides) }).url,
+                studentsIndex({
+                    query: buildParams(overrides),
+                }).url,
                 {},
                 {
                     preserveScroll: true,
@@ -268,18 +403,51 @@ export default function StudentIndex({
         [buildParams],
     );
 
-    const setStatus = (value: string) =>
-        applyFilter({
-            status: value === "all" ? "" : (value as StudentFilters["status"]),
-        });
+    /* ---------------------------------------------------------------------- */
+    /* Filter Select Handlers                                                 */
+    /* ---------------------------------------------------------------------- */
 
-    const setGender = (value: string) =>
-        applyFilter({
-            gender: value === "all" ? "" : (value as StudentFilters["gender"]),
-        });
+    /* -------------------------------------------------------------------------- */
+    /* Filter Select Handlers                                                     */
+    /* -------------------------------------------------------------------------- */
 
-    const setEnrolmentStatus = (value: string) =>
-        applyFilter({ enrolment_status: value === "all" ? "" : value });
+    const setStatus = useCallback(
+        (value: string) => {
+            const status: StudentFilters["status"] =
+                value === "all"
+                    ? ""
+                    : (value as NonNullable<StudentFilters["status"]>);
+
+            applyFilter({ status });
+        },
+        [applyFilter],
+    );
+
+    const setGender = useCallback(
+        (value: string) => {
+            const gender: StudentFilters["gender"] =
+                value === "all"
+                    ? ""
+                    : (value as NonNullable<StudentFilters["gender"]>);
+
+            applyFilter({ gender });
+        },
+        [applyFilter],
+    );
+
+    const setEnrolmentStatus = useCallback(
+        (value: string) => {
+            const enrolment_status: StudentFilters["enrolment_status"] =
+                value === "all"
+                    ? ""
+                    : (value as NonNullable<
+                          StudentFilters["enrolment_status"]
+                      >);
+
+            applyFilter({ enrolment_status });
+        },
+        [applyFilter],
+    );
 
     /* ---------------------------------------------------------------------- */
     /* DataTable Route                                                        */
@@ -311,25 +479,25 @@ export default function StudentIndex({
                 icon: UserRound,
                 headerClassName: "w-[34%]",
 
-                cell: (s) => {
-                    const studentName = s.name?.trim() || "Unnamed student";
+                cell: (student) => {
+                    const studentName =
+                        student.name?.trim() || "Unnamed student";
 
                     return (
                         <div className="flex min-w-0 items-center gap-3">
                             <StudentAvatar
-                                name={s.name}
-                                initials={s.initials}
-                                src={s.avatar_url}
+                                name={student.name}
+                                initials={student.initials}
+                                src={student.avatar_url}
                             />
 
                             <div className="min-w-0">
                                 <div className="truncate font-medium text-foreground">
                                     {studentName}
                                 </div>
-                                <div className="flex items-center gap-2 truncate text-xs text-muted-foreground">
-                                    <span className="truncate">
-                                        {s.email || "No email address"}
-                                    </span>
+
+                                <div className="truncate text-xs text-muted-foreground">
+                                    {student.email || "No email address"}
                                 </div>
                             </div>
                         </div>
@@ -345,9 +513,9 @@ export default function StudentIndex({
                 headerClassName: "hidden w-[16%] md:table-cell",
                 className: "hidden md:table-cell",
 
-                cell: (s) => (
+                cell: (student) => (
                     <span className="font-mono text-xs">
-                        {s.admission_number || "—"}
+                        {student.admission_number || "—"}
                     </span>
                 ),
             },
@@ -360,11 +528,12 @@ export default function StudentIndex({
                 headerClassName: "hidden w-[22%] lg:table-cell",
                 className: "hidden lg:table-cell",
 
-                cell: (s) => (
+                cell: (student) => (
                     <span className="text-xs text-muted-foreground">
-                        {s.is_school_level
-                            ? (s.class_enrolment?.display_label ?? "—")
-                            : (s.programme_enrolment?.display_label ?? "—")}
+                        {isSchoolLevel
+                            ? (student.class_enrolment?.display_label ?? "—")
+                            : (student.programme_enrolment?.display_label ??
+                              "—")}
                     </span>
                 ),
             },
@@ -377,11 +546,11 @@ export default function StudentIndex({
                 headerClassName: "hidden w-[14%] xl:table-cell",
                 className: "hidden xl:table-cell",
 
-                cell: (s) =>
-                    s.phone ? (
+                cell: (student) =>
+                    student.phone ? (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground">
                             <Phone className="h-3 w-3" />
-                            {s.phone}
+                            {student.phone}
                         </span>
                     ) : (
                         <span className="text-xs text-muted-foreground">—</span>
@@ -395,14 +564,16 @@ export default function StudentIndex({
                 icon: GraduationCap,
                 headerClassName: "w-[14%]",
 
-                cell: (s) => <StatusBadge status={s.student_status} />,
+                cell: (student) => (
+                    <StatusBadge status={student.student_status} />
+                ),
             },
         ],
-        [],
+        [isSchoolLevel],
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -419,19 +590,37 @@ export default function StudentIndex({
                     }
                     meta={
                         <p className="text-sm text-muted-foreground">
-                            All enrolled students across class and programme
-                            levels.
+                            Manage students, enrolments and student records.
                         </p>
                     }
                     actions={
-                        can.create ? (
-                            <Button asChild>
-                                <Link href={studentsCreate().url}>
-                                    <Plus className="mr-2 h-4 w-4" />
-                                    Add student
-                                </Link>
-                            </Button>
-                        ) : null
+                        <div className="flex flex-wrap items-center gap-2">
+                            {canBulkAssign && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={selectedStudentIds.length === 0}
+                                    onClick={() => setBulkDialogOpen(true)}
+                                >
+                                    <GraduationCap className="mr-2 h-4 w-4" />
+                                    Assign to class
+                                    {selectedStudentIds.length > 0 && (
+                                        <Badge className="ml-2">
+                                            {selectedStudentIds.length}
+                                        </Badge>
+                                    )}
+                                </Button>
+                            )}
+
+                            {can.create && (
+                                <Button asChild>
+                                    <Link href={studentsCreate().url}>
+                                        <Plus className="mr-2 h-4 w-4" />
+                                        Add student
+                                    </Link>
+                                </Button>
+                            )}
+                        </div>
                     }
                 />
 
@@ -442,7 +631,7 @@ export default function StudentIndex({
                     }
                     columns={columns}
                     routeAction={routeAction}
-                    rowKey={(s) => s.id}
+                    rowKey={(student) => student.id}
                     searchPlaceholder="Search by name, email, admission no.…"
                     emptyIcon={GraduationCap}
                     emptyTitle="No students found"
@@ -457,8 +646,18 @@ export default function StudentIndex({
                             </Button>
                         ) : null
                     }
+                    selection={
+                        canBulkAssign
+                            ? {
+                                  selectedRowKeys: selectedStudentIds,
+                                  onChange: setSelectedStudentIds,
+                                  isRowSelectable: selectableStudent,
+                              }
+                            : undefined
+                    }
                     toolbar={
                         <div className="flex flex-wrap items-center gap-2">
+                            {/* Student status */}
                             <Select
                                 value={resolvedFilters.status || "all"}
                                 onValueChange={setStatus}
@@ -466,21 +665,24 @@ export default function StudentIndex({
                                 <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
                                     <SelectValue placeholder="Status" />
                                 </SelectTrigger>
+
                                 <SelectContent>
                                     <SelectItem value="all">
                                         All statuses
                                     </SelectItem>
-                                    {(options.statuses ?? []).map((s) => (
+
+                                    {(options?.statuses ?? []).map((status) => (
                                         <SelectItem
-                                            key={s.value}
-                                            value={s.value}
+                                            key={status.value}
+                                            value={status.value}
                                         >
-                                            {s.label}
+                                            {status.label}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
 
+                            {/* Gender */}
                             <Select
                                 value={resolvedFilters.gender || "all"}
                                 onValueChange={setGender}
@@ -488,6 +690,7 @@ export default function StudentIndex({
                                 <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
                                     <SelectValue placeholder="Gender" />
                                 </SelectTrigger>
+
                                 <SelectContent>
                                     <SelectItem value="all">
                                         All genders
@@ -500,6 +703,7 @@ export default function StudentIndex({
                                 </SelectContent>
                             </Select>
 
+                            {/* Enrolment status */}
                             <Select
                                 value={
                                     resolvedFilters.enrolment_status || "all"
@@ -509,6 +713,7 @@ export default function StudentIndex({
                                 <SelectTrigger className="h-9 w-[160px] border-border bg-muted/50">
                                     <SelectValue placeholder="Enrolment" />
                                 </SelectTrigger>
+
                                 <SelectContent>
                                     <SelectItem value="all">
                                         Any enrolment
@@ -535,8 +740,9 @@ export default function StudentIndex({
                             </Select>
                         </div>
                     }
-                    actions={(s) => {
-                        const studentName = s.name?.trim() || "this student";
+                    actions={(student) => {
+                        const studentName =
+                            student.name?.trim() || "this student";
 
                         return (
                             <>
@@ -547,7 +753,7 @@ export default function StudentIndex({
                                     className="h-8 w-8"
                                 >
                                     <Link
-                                        href={studentsShow(s.id).url}
+                                        href={studentsShow(student.id).url}
                                         aria-label={`View ${studentName}`}
                                     >
                                         <Eye className="h-4 w-4" />
@@ -562,7 +768,7 @@ export default function StudentIndex({
                                         className="h-8 w-8"
                                     >
                                         <Link
-                                            href={studentsEdit(s.id).url}
+                                            href={studentsEdit(student.id).url}
                                             aria-label={`Edit ${studentName}`}
                                         >
                                             <Pencil className="h-4 w-4" />
@@ -572,10 +778,11 @@ export default function StudentIndex({
 
                                 {can.delete && (
                                     <Button
+                                        type="button"
                                         variant="ghost"
                                         size="icon"
                                         className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                        onClick={() => setDeleteTarget(s)}
+                                        onClick={() => setDeleteTarget(student)}
                                         disabled={deleting}
                                         aria-label={`Delete ${studentName}`}
                                     >
@@ -587,6 +794,20 @@ export default function StudentIndex({
                     }}
                 />
 
+                {/* Bulk Class Assignment Dialog */}
+                {canBulkAssign && (
+                    <BulkAssignClassDialog
+                        open={bulkDialogOpen}
+                        onOpenChange={setBulkDialogOpen}
+                        studentIds={selectedStudentIds}
+                        options={bulkAssignOptions}
+                        onSuccess={() => {
+                            setSelectedStudentIds([]);
+                        }}
+                    />
+                )}
+
+                {/* Delete Confirmation */}
                 <AlertDialog
                     open={!!deleteTarget}
                     onOpenChange={(open) => {
@@ -616,21 +837,14 @@ export default function StudentIndex({
                             </AlertDialogCancel>
 
                             <AlertDialogAction
-                                onClick={(e) => {
-                                    e.preventDefault();
+                                onClick={(event) => {
+                                    event.preventDefault();
                                     confirmDelete();
                                 }}
                                 disabled={deleting}
                                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                             >
-                                {deleting ? (
-                                    <>
-                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                        Deleting…
-                                    </>
-                                ) : (
-                                    "Delete"
-                                )}
+                                Delete
                             </AlertDialogAction>
                         </AlertDialogFooter>
                     </AlertDialogContent>
@@ -640,6 +854,15 @@ export default function StudentIndex({
     );
 }
 
+/* -------------------------------------------------------------------------- */
+/* Layout                                                                     */
+/* -------------------------------------------------------------------------- */
+
 StudentIndex.layout = {
-    breadcrumbs: [{ title: "Students", href: "/students" }],
+    breadcrumbs: [
+        {
+            title: "Students",
+            href: "/students",
+        },
+    ],
 };

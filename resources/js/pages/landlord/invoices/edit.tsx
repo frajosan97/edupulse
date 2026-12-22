@@ -1,22 +1,40 @@
-// edit.tsx
+// resources/js/pages/landlord/invoices/edit.tsx
+import { Head } from "@inertiajs/react";
+
 import { InvoiceForm } from "@/components/forms/invoices/invoice-form";
-import type { Invoice, Tenant } from "@/types";
+import { index as invoicesIndex } from "@/routes/invoices";
+import type { Invoice, Module, Tenant } from "@/types";
 
 interface Props {
     invoice: Invoice;
     tenants?: Tenant[];
+    modules?: Module[];
 }
 
-export default function InvoiceEdit({ invoice, tenants = [] }: Props) {
-    return <InvoiceForm mode="edit" invoice={invoice} tenants={tenants} />;
+export default function InvoiceEdit({
+    invoice,
+    tenants = [],
+    modules = [],
+}: Props) {
+    return (
+        <>
+            <Head title={`Edit ${invoice.invoice_number}`} />
+            <InvoiceForm
+                mode="edit"
+                invoice={invoice}
+                tenants={tenants}
+                modules={modules}
+            />
+        </>
+    );
 }
 
 InvoiceEdit.layout = (props: Props) => ({
     breadcrumbs: [
-        { title: "Invoices", href: "/invoices" },
+        { title: "Invoices", href: invoicesIndex().url },
         {
-            title: props.invoice?.invoice_number ?? "Invoice",
-            href: "/invoices/edit",
+            title: props.invoice?.invoice_number ?? "Edit invoice",
+            href: "#",
         },
     ],
 });

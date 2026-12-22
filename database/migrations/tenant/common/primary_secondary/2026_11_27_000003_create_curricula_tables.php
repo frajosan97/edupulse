@@ -123,13 +123,6 @@ return new class extends Migration {
                 ->constrained('class_streams')
                 ->nullOnDelete();
 
-            // Pathway (CBC only) — null for 8-4-4 and CBC classes with no pathway.
-            $table->foreignId('pathway_id')
-                ->nullable()
-                ->after('class_stream_id')
-                ->constrained('pathways')
-                ->nullOnDelete();
-
             $table->date('enrolment_date')->nullable();
             $table->date('completion_date')->nullable();
 
@@ -154,8 +147,6 @@ return new class extends Migration {
                 ['class_stream_id', 'status'],
                 'student_class_stream_status_index'
             );
-
-            $table->index(['pathway_id'], 'student_class_pathway_index');
         });
     }
 

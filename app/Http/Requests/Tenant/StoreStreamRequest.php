@@ -21,12 +21,11 @@ class StoreStreamRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:120'],
-            'code' => [
+            'name' => [
                 'required',
                 'string',
-                'max:50',
-                Rule::unique('streams', 'code'),
+                'max:120',
+                Rule::unique('streams', 'name'),
             ],
             'is_active' => ['boolean'],
         ];

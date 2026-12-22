@@ -34,7 +34,6 @@ interface FormData {
     curriculum_id: string;
     grading_system_id: string;
     name: string;
-    code: string;
     level_order: string;
     is_active: boolean;
 }
@@ -45,7 +44,6 @@ const EMPTY_FORM: FormData = {
     curriculum_id: "",
     grading_system_id: "",
     name: "",
-    code: "",
     level_order: "0",
     is_active: true,
 };
@@ -58,7 +56,6 @@ function getInitialData(c: ClassModel | null): FormData {
             ? String(c.grading_system_id)
             : "",
         name: c.name ?? "",
-        code: c.code ?? "",
         level_order: c.level_order?.toString() ?? "0",
         is_active: Boolean(c.is_active),
     };
@@ -90,7 +87,7 @@ export default function ClassModelDialog({
 
     const updateField = useCallback(
         <K extends keyof FormData>(field: K, value: FormData[K]) => {
-            setData(field, value);
+            setData((current) => ({ ...current, [field]: value }));
             clearErrors(field);
         },
         [setData, clearErrors],
@@ -211,45 +208,28 @@ export default function ClassModelDialog({
                 </div>
 
                 <div className="space-y-1.5">
-                    <Label htmlFor="code">
-                        Code<span className="ml-1 text-destructive">*</span>
+                    <Label htmlFor="level_order">
+                        Level Order
+                        <span className="ml-1 text-destructive">*</span>
                     </Label>
                     <Input
-                        id="code"
-                        value={data.code}
-                        onChange={(e) => updateField("code", e.target.value)}
+                        id="level_order"
+                        type="number"
+                        min={0}
+                        value={data.level_order}
+                        onChange={(e) =>
+                            updateField("level_order", e.target.value)
+                        }
                         disabled={processing}
                         required
-                        maxLength={50}
-                        aria-invalid={Boolean(formErrors.code)}
+                        aria-invalid={Boolean(formErrors.level_order)}
                     />
-                    {formErrors.code && (
+                    {formErrors.level_order && (
                         <p className="text-xs text-destructive">
-                            {formErrors.code}
+                            {formErrors.level_order}
                         </p>
                     )}
                 </div>
-            </div>
-
-            <div className="space-y-1.5">
-                <Label htmlFor="level_order">
-                    Level Order<span className="ml-1 text-destructive">*</span>
-                </Label>
-                <Input
-                    id="level_order"
-                    type="number"
-                    min={0}
-                    value={data.level_order}
-                    onChange={(e) => updateField("level_order", e.target.value)}
-                    disabled={processing}
-                    required
-                    aria-invalid={Boolean(formErrors.level_order)}
-                />
-                {formErrors.level_order && (
-                    <p className="text-xs text-destructive">
-                        {formErrors.level_order}
-                    </p>
-                )}
             </div>
 
             <div className="flex items-center justify-between rounded-md border p-3">

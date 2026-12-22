@@ -4,7 +4,6 @@ import {
     GraduationCap,
     Lock,
     MapPin,
-    Save,
     School,
     UserRound,
     UserPlus,
@@ -12,7 +11,6 @@ import {
 } from "lucide-react";
 import { useCallback, useMemo, useRef, type FormEvent } from "react";
 
-import { Button } from "@/components/ui/button";
 import {
     FormFooter,
     TabbedForm,
@@ -20,7 +18,6 @@ import {
     type FormTab,
 } from "@/components/forms";
 
-import { useAppData } from "@/hooks/use-app-data";
 import { index as studentsIndex } from "@/routes/students";
 
 import type { Student, StudentFormOptions } from "@/types/student";
@@ -61,8 +58,6 @@ export function StudentForm({
     const isEdit = mode === "edit";
     const isSchool = options.is_school_level;
 
-    const { primaryDomain } = useAppData();
-
     const { data, setData, post, put, patch, processing, errors, reset } =
         useForm<StudentFormValues>(defaultsFrom(student));
 
@@ -97,17 +92,6 @@ export function StudentForm({
         },
         [setData],
     );
-
-    /* ---------------------------------------------------------------------- */
-    /* Email auto-generation                                                  */
-    /* ---------------------------------------------------------------------- */
-
-    const emailSuffix = useMemo(
-        () => (primaryDomain ? `@student.${primaryDomain}` : ""),
-        [primaryDomain],
-    );
-
-    const lastAutoEmail = useRef<string>("");
 
     /* ---------------------------------------------------------------------- */
     /* Tabs                                                                   */
@@ -166,7 +150,6 @@ export function StudentForm({
                 "first_name",
                 "middle_name",
                 "last_name",
-                "email",
                 "phone",
                 "gender",
                 "admission_number",
@@ -212,23 +195,43 @@ export function StudentForm({
     );
 
     /* ---------------------------------------------------------------------- */
+    /* Tab index + navigation                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const currentIndex = useMemo(
+        () => tabs.findIndex((t) => t.key === tab),
+        [tabs, tab],
+    );
+    const isFirst = currentIndex === 0;
+    const isLast = currentIndex === tabs.length - 1;
+
+    const goPrevious = useCallback(() => {
+        if (!isFirst) setTab(tabs[currentIndex - 1].key);
+    }, [isFirst, currentIndex, tabs, setTab]);
+
+    const goNext = useCallback(() => {
+        if (!isLast) setTab(tabs[currentIndex + 1].key);
+    }, [isLast, currentIndex, tabs, setTab]);
+
+    /* ---------------------------------------------------------------------- */
     /* Submit                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const handleSubmit = useCallback(
-        (event: FormEvent<HTMLFormElement>) => {
-            event.preventDefault();
+        (event?: FormEvent<HTMLFormElement>) => {
+            event?.preventDefault();
             submittedOnce.current = true;
 
-            const submitter = (event.nativeEvent as SubmitEvent)
-                .submitter as HTMLButtonElement | null;
+            const submitter =
+                event &&
+                ((event.nativeEvent as SubmitEvent)
+                    .submitter as HTMLButtonElement | null);
             const intent = submitter?.value;
 
             const opts = {
                 preserveScroll: true,
                 onSuccess: () => {
                     if (intent === "create-another") {
-                        lastAutoEmail.current = "";
                         reset();
                     }
                 },
@@ -270,64 +273,29 @@ export function StudentForm({
                         <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
                             A temporary password is generated and emailed to the
-                            student. They must set their own password at first
-                            sign-in.
+                            student at their system-generated address. They must
+                            set their own password at first sign-in.
                         </span>
                     </p>
                 </div>
             }
             footer={
                 <FormFooter
-                    leftSlot={
-                        <>
-                            Section{" "}
-                            <span className="font-medium text-foreground">
-                                {tabs.findIndex((t) => t.key === tab) + 1}
-                            </span>{" "}
-                            of {tabs.length}
-                        </>
-                    }
-                >
-                    {!isEdit && (
-                        <Button
-                            type="submit"
-                            name="intent"
-                            value="create-another"
-                            variant="secondary"
-                            size="sm"
-                            disabled={processing}
-                        >
-                            Save & add another
-                        </Button>
-                    )}
-
-                    <Button
-                        type="submit"
-                        size="sm"
-                        disabled={processing}
-                        className="min-w-[150px]"
-                    >
-                        {isEdit ? (
-                            <Save className="mr-2 h-4 w-4" />
-                        ) : (
-                            <UserPlus className="mr-2 h-4 w-4" />
-                        )}
-                        {processing
-                            ? "Saving…"
-                            : isEdit
-                              ? "Save changes"
-                              : "Create student"}
-                    </Button>
-                </FormFooter>
+                    currentIndex={currentIndex}
+                    totalTabs={tabs.length}
+                    isFirst={isFirst}
+                    isLast={isLast}
+                    processing={processing}
+                    submitLabel={isEdit ? "Save changes" : "Create student"}
+                    processingLabel="Saving…"
+                    submitIcon={isEdit ? undefined : UserPlus}
+                    onPrevious={goPrevious}
+                    onNext={goNext}
+                    onSubmit={() => handleSubmit()}
+                />
             }
         >
-            {tab === "identity" && (
-                <IdentityTab
-                    {...shared}
-                    emailSuffix={emailSuffix}
-                    lastAutoEmail={lastAutoEmail}
-                />
-            )}
+            {tab === "identity" && <IdentityTab {...shared} />}
 
             {tab === "enrolment" && <EnrolmentTab {...shared} />}
 

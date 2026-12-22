@@ -9,6 +9,7 @@ use App\Models\Course;
 use App\Models\Exam;
 use App\Models\ExamMark;
 use App\Models\ExamMarkItem;
+use App\Models\ExamMarkItemComponent;
 use App\Models\GradingSystem;
 use App\Models\Programme;
 use App\Models\SchoolProfile;
@@ -25,7 +26,19 @@ class ExamMarkService
     /**
      * Bulk upsert of marks for a set of students in one exam.
      *
-     * @param  array<int, array{student_id: int, items: array<int, array<string, mixed>>}>  $marks
+     * Payload shape:
+     *   marks[] = {
+     *     student_id,
+     *     items[] = {
+     *       markable_type, markable_id,
+     *       component, score, maximum_score, status, remarks
+     *     }
+     *   }
+     *
+     * Each (student, markable) becomes ONE exam_mark_item (component = '').
+     * Each `component` inside the items[] becomes one
+     * exam_mark_item_components row under that item. The item's own
+     * score / maximum_score is the sum of its components.
      */
     public function bulkUpsert(Exam $exam, array $marks, ?int $userId = null): void
     {
@@ -34,28 +47,17 @@ class ExamMarkService
         DB::transaction(function () use ($exam, $marks, $userId, $markableType) {
             foreach ($marks as $entry) {
                 $studentId = (int) ($entry['student_id'] ?? 0);
-
-                if ($studentId <= 0) {
+                if ($studentId <= 0)
                     continue;
-                }
 
                 $student = Student::find($studentId);
-
-                if (!$student) {
+                if (!$student)
                     continue;
-                }
 
                 /** @var ExamMark $mark */
                 $mark = ExamMark::firstOrCreate(
-                    [
-                        'exam_id' => $exam->id,
-                        'student_id' => $student->id,
-                    ],
-                    [
-                        'status' => 'entered',
-                        'entered_by' => $userId,
-                        'entered_at' => now(),
-                    ],
+                    ['exam_id' => $exam->id, 'student_id' => $student->id],
+                    ['status' => 'entered', 'entered_by' => $userId, 'entered_at' => now()],
                 );
 
                 if (!$mark instanceof ExamMark) {
@@ -66,10 +68,75 @@ class ExamMarkService
                     ));
                 }
 
-                foreach ($entry['items'] ?? [] as $itemData) {
-                    $itemData['markable_type'] = $markableType;
+                if (!$mark->wasRecentlyCreated) {
+                    $mark->forceFill([
+                        'entered_by' => $userId,
+                        'entered_at' => now(),
+                    ]);
+                }
 
-                    $this->upsertItem($mark, $itemData);
+                // Group this student's items by (markable_type, markable_id)
+                // so one exam_mark_item is created per markable.
+                $grouped = collect($entry['items'] ?? [])
+                    ->map(function ($it) use ($markableType) {
+                        $it['markable_type'] = $markableType;
+                        return $it;
+                    })
+                    ->groupBy(
+                        fn($it) =>
+                            ($it['markable_type'] ?? '') . '|' . ($it['markable_id'] ?? 0)
+                    );
+
+                foreach ($grouped as $group) {
+                    $first = $group->first();
+                    $mType = (string) ($first['markable_type'] ?? '');
+                    $mId = (int) ($first['markable_id'] ?? 0);
+
+                    if ($mType === '' || $mId <= 0) {
+                        throw new InvalidArgumentException(
+                            'An exam mark item needs a markable_type and markable_id.'
+                        );
+                    }
+
+                    $expected = SchoolProfile::institutionType()->markableType();
+                    if ($mType !== $expected) {
+                        throw new InvalidArgumentException(sprintf(
+                            'Markable type "%s" is not valid for this institution type; expected "%s".',
+                            $mType,
+                            $expected,
+                        ));
+                    }
+
+                    $this->assertMarkableExists($mType, $mId);
+
+                    /** @var ExamMarkItem $item */
+                    $item = $mark->items()->firstOrCreate(
+                        [
+                            'markable_type' => $mType,
+                            'markable_id' => $mId,
+                            'component' => '',
+                        ],
+                        ['score' => null, 'maximum_score' => null, 'status' => 'pending'],
+                    );
+
+                    foreach ($group as $componentData) {
+                        $component = trim((string) ($componentData['component'] ?? ''));
+
+                        if ($component === '') {
+                            // No component key — treat as item-level score
+                            // (single-paper markable).
+                            $item->fill([
+                                'score' => $componentData['score'] ?? null,
+                                'maximum_score' => $componentData['maximum_score'] ?? null,
+                                'status' => $componentData['status'] ?? 'marked',
+                                'remarks' => $componentData['remarks'] ?? null,
+                            ])->save();
+                        } else {
+                            $this->upsertComponent($item, $componentData);
+                        }
+                    }
+
+                    $item->recomputeTotals();
                 }
 
                 $mark->recomputeTotals();
@@ -80,7 +147,45 @@ class ExamMarkService
     }
 
     /**
-     * Upsert a single exam_mark_item and recompute its grade.
+     * Upsert one exam_mark_item_components row.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function upsertComponent(ExamMarkItem $item, array $data): ExamMarkItemComponent
+    {
+        $component = trim((string) ($data['component'] ?? ''));
+
+        if ($component === '') {
+            throw new InvalidArgumentException(
+                'An exam mark component needs a component key (e.g. cat1, cat2, endterm).'
+            );
+        }
+
+        /** @var ExamMarkItemComponent $comp */
+        $comp = $item->components()->updateOrCreate(
+            ['component' => $component],
+            [
+                'name' => $data['name'] ?? $this->prettyName($component),
+                'score' => $data['score'] ?? null,
+                'maximum_score' => $data['maximum_score'] ?? 100,
+                'status' => $data['status'] ?? 'marked',
+                'remarks' => $data['remarks'] ?? null,
+                'is_active' => true,
+            ],
+        );
+
+        if (!$comp->display_order) {
+            $next = (int) ($item->components()->max('display_order') ?? 0) + 1;
+            $comp->forceFill(['display_order' => $next])->save();
+        }
+
+        $comp->computeGrade();
+
+        return $comp;
+    }
+
+    /**
+     * Legacy alias kept for any caller that still uses upsertItem().
      *
      * @param  array<string, mixed>  $data
      */
@@ -88,7 +193,6 @@ class ExamMarkService
     {
         $markableType = (string) ($data['markable_type'] ?? '');
         $markableId = (int) ($data['markable_id'] ?? 0);
-        $component = (string) ($data['component'] ?? '');
 
         if ($markableType === '' || $markableId <= 0) {
             throw new InvalidArgumentException(
@@ -97,7 +201,6 @@ class ExamMarkService
         }
 
         $expected = SchoolProfile::institutionType()->markableType();
-
         if ($markableType !== $expected) {
             throw new InvalidArgumentException(sprintf(
                 'Markable type "%s" is not valid for this institution type; expected "%s".',
@@ -106,86 +209,170 @@ class ExamMarkService
             ));
         }
 
+        $this->assertMarkableExists($markableType, $markableId);
+
         /** @var ExamMarkItem $item */
-        $item = $mark->items()->updateOrCreate(
+        $item = $mark->items()->firstOrCreate(
             [
                 'markable_type' => $markableType,
                 'markable_id' => $markableId,
-                'component' => $component,
+                'component' => '',
             ],
-            [
+            ['score' => null, 'maximum_score' => null, 'status' => 'pending'],
+        );
+
+        $component = trim((string) ($data['component'] ?? ''));
+
+        if ($component !== '') {
+            $this->upsertComponent($item, $data);
+        } else {
+            $item->fill([
                 'score' => $data['score'] ?? null,
                 'maximum_score' => $data['maximum_score'] ?? null,
                 'status' => $data['status'] ?? 'marked',
                 'remarks' => $data['remarks'] ?? null,
-            ],
-        );
+            ])->save();
+        }
 
-        $item->computeGrade();
+        $item->recomputeTotals();
 
         return $item;
     }
 
-    /**
-     * Recompute everything for an exam — totals, grades, positions.
-     */
-    public function recomputeExam(Exam $exam): void
+    private function prettyName(string $key): string
     {
-        DB::transaction(function () use ($exam) {
-            ExamMark::query()
-                ->where('exam_id', $exam->id)
-                ->with('items')
-                ->get()
-                ->each(function (ExamMark $mark) {
-                    $mark->recomputeTotals();
-                });
-
-            ExamMark::recomputePositions($exam->id);
-        });
+        return ucwords(str_replace('_', ' ', $key));
     }
 
-    /**
-     * Publish an exam — flips every mark's status to `published`
-     * and stamps published_at on both the marks and the exam.
-     */
-    public function publish(Exam $exam, ?int $userId = null): void
+    private function assertMarkableExists(string $markableType, int $markableId): void
     {
-        DB::transaction(function () use ($exam, $userId) {
-            $exam->marks()->update([
-                'status' => 'published',
-                'published_at' => now(),
-            ]);
+        $exists = match ($markableType) {
+            'subject' => Subject::query()->whereKey($markableId)->exists(),
+            'unit' => Unit::query()->whereKey($markableId)->exists(),
+            default => false,
+        };
 
-            $exam->update([
-                'status' => 'published',
-                'published_by' => $userId,
-                'published_at' => now(),
-            ]);
-        });
+        if (!$exists) {
+            throw new InvalidArgumentException(sprintf(
+                'Markable %s #%d was not found (it may have been deleted or is outside your tenant).',
+                $markableType,
+                $markableId,
+            ));
+        }
     }
 
     /* ---------------------------------------------------------------------- */
-    /* Marking-context resolution                                             */
+    /* Grading system resolution                                              */
     /* ---------------------------------------------------------------------- */
 
-    /**
-     * Resolve the single markable (subject or unit) for a grid request.
-     * Selects the full row so relations (grading system, curriculum)
-     * can be read without additional column-list pitfalls.
-     */
+    public function resolveGradingSystemForComponent(ExamMarkItemComponent $component): ?GradingSystem
+    {
+        $component->loadMissing(['examMarkItem.markable', 'examMarkItem.examMark.exam']);
+
+        $item = $component->examMarkItem;
+        if ($item) {
+            return $this->resolveGradingSystemForItem($item);
+        }
+
+        return GradingSystem::getDefault();
+    }
+
+    public function resolveGradingSystemForItem(ExamMarkItem $item): ?GradingSystem
+    {
+        $item->loadMissing(['markable', 'examMark.exam', 'examMark.student']);
+
+        if (
+            $item->markable !== null
+            && method_exists($item->markable, 'gradingSystem')
+            && $item->markable->gradingSystem
+        ) {
+            return $item->markable->gradingSystem;
+        }
+
+        if ($item->examMark instanceof ExamMark) {
+            return $this->resolveGradingSystemForMark($item->examMark);
+        }
+
+        return GradingSystem::getDefault();
+    }
+
+    public function resolveGradingSystemForMark(ExamMark $mark): ?GradingSystem
+    {
+        $mark->loadMissing(['exam', 'items', 'student']);
+
+        $exam = $mark->exam;
+        if (!$exam)
+            return GradingSystem::getDefault();
+
+        $item = $mark->items->first();
+        $markable = null;
+
+        if ($item) {
+            $markable = match ($item->markable_type) {
+                'subject' => Subject::query()->find($item->markable_id),
+                'unit' => Unit::query()->find($item->markable_id),
+                default => null,
+            };
+        }
+
+        $context = $this->resolveContextForStudent($mark->student);
+        return $exam->resolveGradingSystemFor($markable, $context);
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* Context / markable resolution                                          */
+    /* ---------------------------------------------------------------------- */
+
     public function resolveMarkable(array $data): ?Model
     {
         $usesClasses = SchoolProfile::institutionType()->usesClasses();
 
-        return $usesClasses
-            ? Subject::query()->where('id', $data['subject_id'] ?? 0)->first()
-            : Unit::query()->where('id', $data['unit_id'] ?? 0)->first();
+        if ($usesClasses) {
+            $subjectId = (int) ($data['subject_id'] ?? 0);
+            return $subjectId > 0
+                ? Subject::query()->find($subjectId)
+                : $this->fallbackSubject($data);
+        }
+
+        $unitId = (int) ($data['unit_id'] ?? 0);
+        if ($unitId > 0) {
+            $unit = Unit::query()->find($unitId);
+            if ($unit)
+                return $unit;
+        }
+
+        return $this->fallbackUnit($data);
     }
 
-    /**
-     * Resolve the scope context for a grid request — the class for
-     * primary/secondary, or the course/programme for college/university.
-     */
+    private function fallbackUnit(array $data): ?Unit
+    {
+        $programmeId = (int) ($data['programme_id'] ?? 0);
+        $courseId = (int) ($data['course_id'] ?? 0);
+
+        return Unit::query()
+            ->active()
+            ->when($programmeId > 0, fn($q) => $q->where(function ($q) use ($programmeId) {
+                $q->where('programme_id', $programmeId)->orWhereNull('programme_id');
+            }))
+            ->when($courseId > 0, fn($q) => $q->where(function ($q) use ($courseId) {
+                $q->where('course_id', $courseId)->orWhereNull('course_id');
+            }))
+            ->orderBy('code')
+            ->first();
+    }
+
+    private function fallbackSubject(array $data): ?Subject
+    {
+        $classId = (int) ($data['class_id'] ?? 0);
+        $class = $classId > 0 ? ClassModel::query()->find($classId) : null;
+        $curriculumId = $class?->curriculum_id;
+
+        return Subject::query()
+            ->when($curriculumId, fn($q) => $q->where('curriculum_id', $curriculumId))
+            ->orderBy('code')
+            ->first();
+    }
+
     public function resolveContext(array $data): ?Model
     {
         $usesClasses = SchoolProfile::institutionType()->usesClasses();
@@ -205,83 +392,15 @@ class ExamMarkService
             : null;
     }
 
-    /**
-     * Resolve the grading system for a grid request — exam → markable
-     * → context (class/programme/course) → global default.
-     */
-    public function resolveGradingSystem(
-        Exam $exam,
-        ?Model $markable,
-        ?Model $context,
-    ): ?GradingSystem {
+    public function resolveGradingSystem(Exam $exam, ?Model $markable, ?Model $context): ?GradingSystem
+    {
         return $exam->resolveGradingSystemFor($markable, $context);
     }
 
-    /**
-     * Resolve the grading system for a single ExamMarkItem.
-     *
-     * Chain: markable (subject/unit) explicit grading system → the
-     * mark's full chain (exam → context → default).
-     */
-    public function resolveGradingSystemForItem(ExamMarkItem $item): ?GradingSystem
-    {
-        $item->loadMissing(['markable', 'examMark.exam', 'examMark.student']);
-
-        // 1. Markable's explicit grading system (subject / unit).
-        if (
-            $item->markable !== null
-            && method_exists($item->markable, 'gradingSystem')
-            && $item->markable->gradingSystem
-        ) {
-            return $item->markable->gradingSystem;
-        }
-
-        // 2. The mark's full chain — exam → context → default.
-        if ($item->examMark instanceof ExamMark) {
-            return $this->resolveGradingSystemForMark($item->examMark);
-        }
-
-        // 3. Global default.
-        return GradingSystem::getDefault();
-    }
-
-    /**
-     * Resolve the grading system for an ExamMark — exam → first item's
-     * markable → student's class/programme/course → global default.
-     */
-    public function resolveGradingSystemForMark(ExamMark $mark): ?GradingSystem
-    {
-        $mark->loadMissing(['exam', 'items', 'student']);
-
-        $exam = $mark->exam;
-
-        if (!$exam) {
-            return GradingSystem::getDefault();
-        }
-
-        $item = $mark->items->first();
-        $markable = null;
-
-        if ($item) {
-            $markable = $item->markable_type === 'subject'
-                ? Subject::query()->find($item->markable_id)
-                : Unit::query()->find($item->markable_id);
-        }
-
-        $context = $this->resolveContextForStudent($mark->student);
-
-        return $exam->resolveGradingSystemFor($markable, $context);
-    }
-
-    /**
-     * Resolve the context (class / programme / course) for a student,
-     * based on their current enrolments.
-     */
     private function resolveContextForStudent(?Student $student): ?Model
     {
-        if (!$student) {
+        if (!$student)
             return null;
-        }
 
         $usesClasses = SchoolProfile::institutionType()->usesClasses();
 
@@ -300,5 +419,42 @@ class ExamMarkService
             ->value('programme_id');
 
         return $programmeId ? Programme::query()->find($programmeId) : null;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* Recompute + publish                                                    */
+    /* ---------------------------------------------------------------------- */
+
+    public function recomputeExam(Exam $exam): void
+    {
+        DB::transaction(function () use ($exam) {
+            ExamMark::query()
+                ->where('exam_id', $exam->id)
+                ->with(['items.components'])
+                ->get()
+                ->each(function (ExamMark $mark) {
+                    foreach ($mark->items as $item) {
+                        $item->recomputeTotals();
+                    }
+                    $mark->recomputeTotals();
+                });
+
+            ExamMark::recomputePositions($exam->id);
+        });
+    }
+
+    public function publish(Exam $exam, ?int $userId = null): void
+    {
+        if ($exam->status === 'published')
+            return;
+
+        DB::transaction(function () use ($exam, $userId) {
+            $exam->marks()->update(['status' => 'published', 'published_at' => now()]);
+            $exam->update([
+                'status' => 'published',
+                'published_by' => $userId,
+                'published_at' => now(),
+            ]);
+        });
     }
 }

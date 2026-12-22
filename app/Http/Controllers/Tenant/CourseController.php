@@ -46,7 +46,7 @@ class CourseController extends Controller
             ->ordered()
             ->get(['id', 'name', 'code']);
 
-        return Inertia::render('college_university/course', [
+        return Inertia::render('tertiary/course', [
             'courses' => $courses->through(
                 fn($course) => (new CourseResource($course))->resolve()
             ),

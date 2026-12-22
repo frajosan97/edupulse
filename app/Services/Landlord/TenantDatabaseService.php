@@ -29,12 +29,24 @@ class TenantDatabaseService
         return Tenant::query()
             ->orderByDesc('created_at')
             ->get()
-            ->map(fn($tenant) => $this->getDatabaseInfo(
-                $tenant instanceof Tenant
-                    ? $tenant
-                    : (new Tenant())->newFromBuilder((array) $tenant)
-            ))
+            ->map(function ($tenant) {
+                if (!$tenant instanceof Tenant) {
+                    $tenant = Tenant::newFromBuilder((array) $tenant);
+                }
+
+                return $this->getDatabaseInfo($tenant);
+            })
             ->values();
+    }
+
+    /**
+     * Alias kept for callers that expect the plural name.
+     *
+     * @see getAll()
+     */
+    public function getAllDatabases(): Collection
+    {
+        return $this->getAll();
     }
 
     /**

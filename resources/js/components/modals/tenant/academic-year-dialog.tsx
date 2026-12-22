@@ -22,7 +22,6 @@ interface Props {
 
 interface FormData {
     name: string;
-    code: string;
     start_date: string;
     end_date: string;
 }
@@ -35,7 +34,6 @@ type FormErrors = Partial<Record<keyof FormData, string>>;
 
 const EMPTY_FORM: FormData = {
     name: "",
-    code: "",
     start_date: "",
     end_date: "",
 };
@@ -57,7 +55,6 @@ function getInitialData(academicYear: AcademicYear | null): FormData {
 
     return {
         name: academicYear.name ?? "",
-        code: academicYear.code ?? "",
         start_date: toDateInput(academicYear.start_date),
         end_date: toDateInput(academicYear.end_date),
     };
@@ -163,33 +160,6 @@ export default function AcademicYearDialog({
                 {formErrors.name && (
                     <p className="text-xs text-destructive">
                         {formErrors.name}
-                    </p>
-                )}
-            </div>
-
-            {/* Code */}
-            <div className="space-y-1.5">
-                <Label htmlFor="code">
-                    Code
-                    <span className="ml-1 text-destructive">*</span>
-                </Label>
-
-                <Input
-                    id="code"
-                    value={data.code}
-                    onChange={(event) =>
-                        updateField("code", event.target.value)
-                    }
-                    placeholder="e.g. 2025-2026"
-                    disabled={processing}
-                    required
-                    maxLength={50}
-                    aria-invalid={Boolean(formErrors.code)}
-                />
-
-                {formErrors.code && (
-                    <p className="text-xs text-destructive">
-                        {formErrors.code}
                     </p>
                 )}
             </div>

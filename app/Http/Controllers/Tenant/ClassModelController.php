@@ -22,6 +22,8 @@ class ClassModelController extends Controller
 {
     public function index(Request $request): Response
     {
+        $this->authorize('viewAny', ClassModel::class);
+
         $filters = ClassModelFilters::fromRequest($request, ClassModel::SORTS);
 
         $query = ClassModel::query()
@@ -33,7 +35,10 @@ class ClassModelController extends Controller
             ->paginate($filters->perPage)
             ->withQueryString();
 
-        $curricula = Curriculum::query()->orderBy('name')->get(['id', 'name', 'code']);
+        $curricula = Curriculum::query()
+            ->orderBy('name')
+            ->get(['id', 'name', 'code']);
+
         $gradingSystems = GradingSystem::query()
             ->active()
             ->orderBy('name')
@@ -68,9 +73,11 @@ class ClassModelController extends Controller
 
             return redirect()->route('classes.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to create class: ' . $exception->getMessage()),
+                'message' => __('Failed to create class.'),
             ]);
 
             return back()->withInput();
@@ -95,6 +102,8 @@ class ClassModelController extends Controller
 
             return redirect()->route('classes.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to update class.'),
@@ -118,6 +127,8 @@ class ClassModelController extends Controller
 
             return redirect()->route('classes.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to delete class.'),
