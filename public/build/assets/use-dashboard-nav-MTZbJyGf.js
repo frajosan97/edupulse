@@ -1,0 +1,1 @@
+import{n as e}from"./jsx-runtime-JNKNqq_b.js";var t=e();function n(e,n){let r=(0,t.c)(3),i;return r[0]!==e||r[1]!==n?(i=t=>{let r=(e??``).replace(/^\/+|\/+$/g,``),i=t.startsWith(`/`)?t:`/${t}`,a=r?`/${r}${i}`:i;n&&n(a)},r[0]=e,r[1]=n,r[2]=i):i=r[2],i}export{n as t};

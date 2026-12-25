@@ -13,14 +13,20 @@ class HomeController extends Controller
 {
     public function index()
     {
-        $programmes = Programme::query()
-            ->active()
-            ->with([
-                'department',
-                ...Programme::imageEagerLoads(),
-            ])
-            ->orderBy('name')
-            ->get();
+        $tenant = tenancy()->tenant;
+
+        $programmes = [];
+
+        if (in_array($tenant->institution_type, ['college', 'university'])) {
+            $programmes = Programme::query()
+                ->active()
+                ->with([
+                    'department',
+                    ...Programme::imageEagerLoads(),
+                ])
+                ->orderBy('name')
+                ->get();
+        }
 
         $studentLifeImages = SchoolImage::query()
             ->ofType('student')
@@ -31,7 +37,7 @@ class HomeController extends Controller
             ->get();
 
         return Inertia::render('welcome', [
-            'programmes' => ProgrammeResource::collection($programmes),
+            'programmes' => $programmes,
             'studentLifeImages' => SchoolImageResource::collection($studentLifeImages),
         ]);
     }

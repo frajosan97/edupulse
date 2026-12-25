@@ -1,0 +1,1 @@
+var e=`mx-auto w-full max-w-[1200px] px-5 sm:px-8`,t=e=>`https://images.unsplash.com/${e}?auto=format&fit=crop&w=1600&q=70`,n=e=>`KES ${e.toLocaleString(`en-KE`)}`;export{e as n,t as r,n as t};
