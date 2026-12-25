@@ -31,6 +31,7 @@ use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 class StudentService
@@ -69,6 +70,14 @@ class StudentService
         }
 
         return $level;
+    }
+
+    /**
+     * Whether this institution supports class enrolment (primary / secondary).
+     */
+    public function supportsClassEnrolment(): bool
+    {
+        return $this->isSchoolLevel();
     }
 
     private function normalizeInstitutionType(mixed $value): ?string
@@ -216,6 +225,232 @@ class StudentService
             ->orderBy($filters->sort, $filters->dir)
             ->paginate($filters->perPage)
             ->withQueryString();
+    }
+
+    /**
+     * Options for the bulk class-assignment modal.
+     * Returns null for non-school institutions.
+     */
+    public function bulkAssignOptions(): ?array
+    {
+        if (!$this->isSchoolLevel()) {
+            return null;
+        }
+
+        $academicYears = AcademicYear::query()
+            ->orderByDesc('id')
+            ->get(['id', 'name'])
+            ->map(fn($year) => [
+                'id' => $year->id,
+                'name' => $year->name,
+            ])
+            ->values();
+
+        $classes = ClassModel::query()
+            ->with([
+                'classStreams' => fn($query) => $query
+                    ->where('is_active', true)
+                    ->with('stream:id,name')
+                    ->orderBy('id'),
+            ])
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn($class) => [
+                'id' => $class->id,
+                'name' => $class->name,
+                'class_streams' => $class->classStreams
+                    ->map(fn(ClassStream $classStream) => [
+                        'id' => $classStream->id,
+                        'name' => $classStream->stream?->name ?? 'Unnamed stream',
+                        'capacity' => $classStream->capacity,
+                        'available_slots' => $classStream->available_slots,
+                        'is_full' => $classStream->is_full,
+                    ])
+                    ->values(),
+            ])
+            ->values();
+
+        return [
+            'academicYears' => $academicYears,
+            'classes' => $classes,
+        ];
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+     | Bulk class assignment
+     | ──────────────────────────────────────────────────────────────────── */
+
+    /**
+     * Bulk-assign active students to a class (and optional stream) for a year.
+     *
+     * @param  array<int, int>  $studentIds
+     * @return array{assigned: int, skipped: int}
+     *
+     * @throws ValidationException
+     */
+    public function bulkAssignClass(
+        array $studentIds,
+        int $academicYearId,
+        int $classId,
+        ?int $classStreamId = null,
+    ): array {
+        $assigned = 0;
+        $skipped = 0;
+
+        DB::transaction(function () use ($studentIds, $academicYearId, $classId, $classStreamId, &$assigned, &$skipped): void {
+            // ---------------------------------------------------------
+            // Validate academic year
+            // ---------------------------------------------------------
+
+            $academicYear = AcademicYear::query()
+                ->lockForUpdate()
+                ->find($academicYearId);
+
+            if (!$academicYear) {
+                throw ValidationException::withMessages([
+                    'academic_year_id' => __(
+                        'The selected academic year is unavailable.'
+                    ),
+                ]);
+            }
+
+            // ---------------------------------------------------------
+            // Validate class
+            // ---------------------------------------------------------
+
+            $class = ClassModel::query()
+                ->lockForUpdate()
+                ->find($classId);
+
+            if (!$class) {
+                throw ValidationException::withMessages([
+                    'class_id' => __(
+                        'The selected class is unavailable.'
+                    ),
+                ]);
+            }
+
+            // ---------------------------------------------------------
+            // Validate optional class stream
+            // ---------------------------------------------------------
+
+            $classStream = null;
+
+            if ($classStreamId !== null) {
+                $classStream = ClassStream::query()
+                    ->where('class_id', $classId)
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->find($classStreamId);
+
+                if (!$classStream) {
+                    throw ValidationException::withMessages([
+                        'class_stream_id' => __(
+                            'The selected stream is inactive or does not belong to the selected class.'
+                        ),
+                    ]);
+                }
+            }
+
+            // ---------------------------------------------------------
+            // Load and validate selected students
+            // ---------------------------------------------------------
+
+            $students = Student::query()
+                ->with('user:id,name')
+                ->whereIn('id', $studentIds)
+                ->where('student_status', 'active')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($students->count() !== count($studentIds)) {
+                throw ValidationException::withMessages([
+                    'student_ids' => __(
+                        'Some selected students are inactive or unavailable.'
+                    ),
+                ]);
+            }
+
+            // ---------------------------------------------------------
+            // Check existing active enrolments and assign
+            // ---------------------------------------------------------
+
+            foreach ($students as $student) {
+                $existingEnrolment = StudentClassEnrolment::query()
+                    ->where('student_id', $student->id)
+                    ->where('academic_year_id', $academicYearId)
+                    ->whereIn('status', [
+                        'enrolled',
+                        'repeated',
+                    ])
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existingEnrolment) {
+                    $sameClass = (int) $existingEnrolment->class_id === $classId;
+                    $sameStream = $existingEnrolment->class_stream_id === $classStreamId;
+
+                    if ($sameClass && $sameStream) {
+                        $skipped++;
+
+                        continue;
+                    }
+
+                    throw ValidationException::withMessages([
+                        'student_ids' => __(
+                            ':student already has an active class enrolment for the selected academic year.',
+                            [
+                                'student' => $student->user?->name
+                                    ?? $student->admission_number,
+                            ]
+                        ),
+                    ]);
+                }
+
+                // -----------------------------------------------------
+                // Check stream capacity
+                // -----------------------------------------------------
+
+                if ($classStream !== null && $classStream->capacity !== null) {
+                    $enrolledCount = StudentClassEnrolment::query()
+                        ->where('class_stream_id', $classStream->id)
+                        ->whereIn('status', [
+                            'enrolled',
+                            'repeated',
+                        ])
+                        ->count();
+
+                    if ($enrolledCount >= $classStream->capacity) {
+                        throw ValidationException::withMessages([
+                            'class_stream_id' => __(
+                                'The selected stream has reached its capacity.'
+                            ),
+                        ]);
+                    }
+                }
+
+                // -----------------------------------------------------
+                // Create enrolment
+                // -----------------------------------------------------
+
+                StudentClassEnrolment::create([
+                    'student_id' => $student->id,
+                    'academic_year_id' => $academicYearId,
+                    'class_id' => $classId,
+                    'class_stream_id' => $classStreamId,
+                    'enrolment_date' => now()->toDateString(),
+                    'status' => 'enrolled',
+                ]);
+
+                $assigned++;
+            }
+        });
+
+        return [
+            'assigned' => $assigned,
+            'skipped' => $skipped,
+        ];
     }
 
     /* ────────────────────────────────────────────────────────────────────

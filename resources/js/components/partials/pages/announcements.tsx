@@ -1,111 +1,243 @@
+// resources/js/components/announcements.tsx
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+    ArrowRight,
+    ArrowUpRight,
+    ChevronLeft,
+    ChevronRight,
+    Megaphone,
+    Pause,
+    Play,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
 import { shell } from "@/lib/tokens";
 
-// Mock data for functionality preview (replace with your actual data source)
-const MOCK_ANNOUNCEMENTS = [
-    {
-        id: 1,
-        text: "Final Examinations Timetable For Second Semester 2025/2026 Academic Year",
-        href: "/exams",
-    },
-    {
-        id: 2,
-        text: "Opening Day & Orientation Schedule for New Students",
-        href: "/orientation",
-    },
-    {
-        id: 3,
-        text: "Fee Structure and Payment Guidelines Update",
-        href: "/fees",
-    },
-];
+export interface AnnouncementItem {
+    id: string | number;
+    text: string;
+    href?: string | null;
+}
 
-const AUTOPLAY_MS = 5000;
+interface AnnouncementsProps {
+    items?: AnnouncementItem[];
+    title?: string;
+    autoplayMs?: number;
+}
 
-export default function Announcements() {
+export default function Announcements({
+    items = [],
+    title = "Highlights",
+    autoplayMs = 5500,
+}: AnnouncementsProps) {
     const [index, setIndex] = useState(0);
-    const [paused, setPaused] = useState(false);
+    const [hoverPaused, setHoverPaused] = useState(false);
+    const [userPaused, setUserPaused] = useState(false);
     const reduceMotion = useReducedMotion();
 
-    const count = MOCK_ANNOUNCEMENTS.length;
+    const count = items.length;
+    const isPaused = hoverPaused || userPaused;
 
-    const goToSlide = (next: number) => {
-        if (!count) return;
-        setIndex((next + count) % count);
-    };
+    const goToSlide = useCallback(
+        (next: number) => {
+            if (!count) return;
+            setIndex(((next % count) + count) % count);
+        },
+        [count],
+    );
 
     useEffect(() => {
-        if (paused || reduceMotion || count < 2) return;
+        if (count > 0 && index >= count) {
+            setIndex(0);
+        }
+    }, [index, count]);
 
-        const timer = window.setTimeout(
-            () => goToSlide(index + 1),
-            AUTOPLAY_MS,
-        );
+    useEffect(() => {
+        if (isPaused || reduceMotion || count < 2) return;
+
+        const timer = window.setTimeout(() => goToSlide(index + 1), autoplayMs);
         return () => window.clearTimeout(timer);
-    }, [index, paused, reduceMotion, count]);
+    }, [index, isPaused, reduceMotion, count, autoplayMs, goToSlide]);
 
     if (!count) return null;
 
-    const current = MOCK_ANNOUNCEMENTS[index];
+    const safeIndex = index < count ? index : 0;
+    const current = items[safeIndex];
+    const hasLink = Boolean(current.href && current.href !== "#");
+    const isExternal = Boolean(current.href?.startsWith("http"));
+
+    const textClass =
+        "group inline-flex max-w-full items-center gap-2 rounded-none text-sm font-medium text-secondary-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[15px]";
 
     return (
-        <div
-            className="flex h-11 w-full overflow-hidden bg-secondary text-secondary-foreground"
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
+        <section
+            aria-label={title}
+            aria-roledescription={count > 1 ? "carousel" : undefined}
+            className="relative overflow-hidden border-b border-border bg-secondary text-secondary-foreground"
+            onMouseEnter={() => setHoverPaused(true)}
+            onMouseLeave={() => setHoverPaused(false)}
+            onFocus={() => setHoverPaused(true)}
+            onBlur={(event) => {
+                if (
+                    !event.currentTarget.contains(
+                        event.relatedTarget as Node | null,
+                    )
+                ) {
+                    setHoverPaused(false);
+                }
+            }}
         >
             <div
-                className="flex shrink-0 items-center bg-accent px-5 pr-8 text-[15px] font-medium text-accent-foreground"
-                style={{
-                    clipPath:
-                        "polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%)",
-                }}
+                className={`${shell} flex min-h-12 items-center gap-3 py-2 sm:gap-4`}
             >
-                Highlights
+                {/* Sharp label block */}
+                <div className="flex shrink-0 items-center gap-2.5 border-r border-border pr-3 sm:pr-4">
+                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-none bg-accent text-accent-foreground">
+                        <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <span className="hidden text-xs font-bold uppercase tracking-[0.14em] text-secondary-foreground sm:inline">
+                        {title}
+                    </span>
+                </div>
+
+                {/* Ticker text */}
+                <div
+                    className="relative flex min-w-0 flex-1 items-center overflow-hidden"
+                    aria-live={isPaused ? "polite" : "off"}
+                >
+                    <AnimatePresence mode="wait">
+                        <motion.div
+                            key={current.id}
+                            initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: reduceMotion ? 0 : -8 }}
+                            transition={{
+                                duration: reduceMotion ? 0 : 0.28,
+                                ease: "easeOut",
+                            }}
+                            className="min-w-0 flex-1"
+                        >
+                            {hasLink ? (
+                                <a
+                                    href={current.href!}
+                                    target={isExternal ? "_blank" : undefined}
+                                    rel={
+                                        isExternal
+                                            ? "noopener noreferrer"
+                                            : undefined
+                                    }
+                                    title={current.text}
+                                    className={`${textClass} hover:text-primary`}
+                                >
+                                    <span className="truncate">
+                                        {current.text}
+                                    </span>
+                                    {isExternal ? (
+                                        <ArrowUpRight
+                                            className="h-4 w-4 shrink-0 opacity-65 transition-transform duration-150 group-hover:-translate-y-px group-hover:translate-x-px group-hover:opacity-100"
+                                            aria-hidden="true"
+                                        />
+                                    ) : (
+                                        <ArrowRight
+                                            className="h-4 w-4 shrink-0 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:opacity-100"
+                                            aria-hidden="true"
+                                        />
+                                    )}
+                                </a>
+                            ) : (
+                                <span
+                                    title={current.text}
+                                    className={`${textClass} cursor-default`}
+                                >
+                                    <span className="truncate">
+                                        {current.text}
+                                    </span>
+                                </span>
+                            )}
+                        </motion.div>
+                    </AnimatePresence>
+                </div>
+
+                {/* Sharp square controls */}
+                {count > 1 && (
+                    <div className="flex shrink-0 items-center gap-1">
+                        <span className="mr-1.5 hidden font-mono text-xs font-semibold tabular-nums text-secondary-foreground/70 md:inline">
+                            {String(safeIndex + 1).padStart(2, "0")}/
+                            {String(count).padStart(2, "0")}
+                        </span>
+
+                        {!reduceMotion && (
+                            <button
+                                type="button"
+                                onClick={() => setUserPaused((p) => !p)}
+                                aria-pressed={userPaused}
+                                aria-label={
+                                    userPaused
+                                        ? "Resume announcements"
+                                        : "Pause announcements"
+                                }
+                                title={userPaused ? "Resume" : "Pause"}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-none border border-border/70 text-secondary-foreground/80 transition-colors hover:bg-secondary-foreground/10 hover:text-secondary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                                {userPaused ? (
+                                    <Play
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                    />
+                                ) : (
+                                    <Pause
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                            </button>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={() => goToSlide(safeIndex - 1)}
+                            aria-label="Previous announcement"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-none border border-border/70 text-secondary-foreground/80 transition-colors hover:bg-secondary-foreground/10 hover:text-secondary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                            <ChevronLeft
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                            />
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => goToSlide(safeIndex + 1)}
+                            aria-label="Next announcement"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-none border border-border/70 text-secondary-foreground/80 transition-colors hover:bg-secondary-foreground/10 hover:text-secondary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                            <ChevronRight
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                            />
+                        </button>
+                    </div>
+                )}
             </div>
 
-            {/* Scrolling Text Content */}
-            <div className="relative flex flex-1 items-center overflow-hidden px-2 sm:px-4">
-                <AnimatePresence mode="wait">
-                    <motion.a
-                        key={current.id}
-                        href={current.href}
-                        initial={{ opacity: 0, y: reduceMotion ? 0 : 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: reduceMotion ? 0 : -10 }}
-                        transition={{ duration: reduceMotion ? 0 : 0.35 }}
-                        className="truncate text-[15px] transition-opacity hover:opacity-80"
-                        title={current.text}
-                    >
-                        {current.text}
-                    </motion.a>
-                </AnimatePresence>
-            </div>
-
-            {/* Navigation Controls */}
-            {count > 1 && (
-                <div className="flex shrink-0 items-center gap-1 pr-3">
-                    <button
-                        type="button"
-                        onClick={() => goToSlide(index - 1)}
-                        aria-label="Previous announcement"
-                        className="flex h-7 w-7 items-center justify-center rounded text-secondary-foreground/70 transition-colors hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                        <ChevronLeft size={18} />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => goToSlide(index + 1)}
-                        aria-label="Next announcement"
-                        className="flex h-7 w-7 items-center justify-center rounded text-secondary-foreground/70 transition-colors hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                        <ChevronRight size={18} />
-                    </button>
+            {count > 1 && !reduceMotion && (
+                <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-border/50"
+                    aria-hidden="true"
+                >
+                    <motion.div
+                        key={`ticker-${current.id}-${isPaused}`}
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: 1 }}
+                        transition={{
+                            duration: isPaused ? 0 : autoplayMs / 1000,
+                            ease: "linear",
+                        }}
+                        style={{ transformOrigin: "left center" }}
+                        className="h-full w-full bg-accent"
+                    />
                 </div>
             )}
-        </div>
+        </section>
     );
 }

@@ -1,4 +1,5 @@
-import { AnimatePresence, motion } from "framer-motion";
+// resources/js/components/sms-center.tsx
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
     ArrowRight,
     Banknote,
@@ -12,6 +13,8 @@ import {
     Users,
 } from "lucide-react";
 import { useState } from "react";
+
+import { useAppData } from "@/hooks/use-app-data";
 import { shell } from "@/lib/tokens";
 
 const SMS_TEMPLATES = [
@@ -19,25 +22,25 @@ const SMS_TEMPLATES = [
         id: "fees",
         label: "Fee reminder",
         icon: Banknote,
-        text: "Dear Parent, kindly clear the outstanding fee balance of KES 12,500 for Amina before 15th Nov. Pay via M-Pesa Paybill 123456. Thank you.",
+        text: "Dear Parent, kindly clear the outstanding fee balance of KES 12,500 for your learner before the due date. Pay via M-Pesa Paybill and quote the admission number. Thank you.",
     },
     {
         id: "attendance",
         label: "Attendance alert",
         icon: Fingerprint,
-        text: "Dear Parent, Amina arrived at school at 7:42 AM today. Have a great day!",
+        text: "Dear Parent, your learner arrived at school at 7:42 AM today. Have a great day!",
     },
     {
         id: "exams",
         label: "Exam results",
         icon: LineChart,
-        text: "Dear Parent, Term 3 results for Amina are ready. Mean score: 78 (B+). Log in to the parent portal to view the full report card.",
+        text: "Dear Parent, Term 3 results are ready. Log in to the parent portal to view the full report card and teacher remarks.",
     },
     {
         id: "notice",
         label: "Announcement",
         icon: BellRing,
-        text: "Dear Parent, the school will close for half-term on Friday at 1:00 PM. Learners resume on Monday at 7:30 AM.",
+        text: "Dear Parent, school will close for half-term on Friday at 1:00 PM. Learners resume on Monday at 7:30 AM.",
     },
 ];
 
@@ -63,7 +66,7 @@ const SMS_FEATURES = [
     {
         icon: FileText,
         title: "Ready templates",
-        text: "Reuse fee, attendance and exam messages in one tap.",
+        text: "Reuse fee, attendance, and exam messages in one tap.",
     },
     {
         icon: CheckCheck,
@@ -75,49 +78,61 @@ const SMS_FEATURES = [
 interface PhonePreviewProps {
     message: string;
     tplKey: string;
+    senderName: string;
+    senderAbbr: string;
+    reduceMotion: boolean | null;
 }
 
-function PhonePreview({ message, tplKey }: PhonePreviewProps) {
+function PhonePreview({
+    message,
+    tplKey,
+    senderName,
+    senderAbbr,
+    reduceMotion,
+}: PhonePreviewProps) {
     return (
         <div
-            className="mx-auto w-[210px] shrink-0 rounded-[30px] border-[6px] border-border bg-muted shadow-xl"
+            className="mx-auto flex w-full max-w-[240px] shrink-0 flex-col rounded-none border-2 border-border bg-muted lg:mx-0"
             role="img"
-            aria-label="Phone preview of the message"
+            aria-label="Preview of the SMS message"
         >
-            {/* Phone header */}
-            <div className="flex items-center justify-between rounded-t-[22px] border-b border-border bg-card px-3 py-2.5 text-xs font-semibold text-card-foreground">
-                <span className="flex items-center gap-1.5">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-                        EP
+            {/* Sharp device header */}
+            <div className="flex items-center justify-between border-b border-border bg-card px-4 py-3 text-sm font-bold text-card-foreground">
+                <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-none bg-primary font-mono text-xs font-bold text-primary-foreground">
+                        {senderAbbr}
                     </span>
-                    EduPulse
+                    <span className="truncate">{senderName}</span>
                 </span>
 
-                <span className="text-[10px] font-normal text-muted-foreground">
+                <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">
                     now
                 </span>
             </div>
 
-            {/* Message preview */}
-            <div className="h-[290px] overflow-y-auto bg-muted p-3">
+            {/* Message area */}
+            <div className="min-h-[290px] flex-1 bg-muted p-4">
                 <AnimatePresence mode="wait">
                     <motion.div
                         key={tplKey}
-                        initial={{ opacity: 0, y: 14, scale: 0.96 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.3 }}
-                        className="rounded-2xl rounded-tl-sm border border-border bg-card p-3 text-[13px] leading-snug text-card-foreground shadow-sm"
+                        initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={reduceMotion ? undefined : { opacity: 0 }}
+                        transition={{ duration: reduceMotion ? 0 : 0.25 }}
+                        className="rounded-none border border-border border-l-2 border-l-primary bg-card p-3.5 text-sm leading-relaxed text-card-foreground"
                     >
                         {message || (
                             <span className="text-muted-foreground">
-                                Your message appears here…
+                                Your message preview appears here…
                             </span>
                         )}
 
-                        <div className="mt-2 flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
-                            Delivered
-                            <CheckCheck size={12} className="text-primary" />
+                        <div className="mt-3 flex items-center justify-end gap-1.5 font-mono text-xs text-muted-foreground">
+                            <span>Delivered</span>
+                            <CheckCheck
+                                className="h-3.5 w-3.5 text-primary"
+                                aria-hidden="true"
+                            />
                         </div>
                     </motion.div>
                 </AnimatePresence>
@@ -126,16 +141,14 @@ function PhonePreview({ message, tplKey }: PhonePreviewProps) {
     );
 }
 
-/**
- * LANDLORD-ONLY.
- * smsUrl (optional) points to the platform SMS tool (e.g. /sms).
- * When omitted, "Send" actions fall back to the contact anchor.
- */
 interface SmsCenterProps {
     smsUrl?: string;
 }
 
 export default function SmsCenter({ smsUrl }: SmsCenterProps) {
+    const { platformName, contacts } = useAppData();
+    const reduceMotion = useReducedMotion();
+
     const [tpl, setTpl] = useState(SMS_TEMPLATES[0].id);
     const [message, setMessage] = useState(SMS_TEMPLATES[0].text);
     const [audience, setAudience] = useState(AUDIENCES[0]);
@@ -145,59 +158,67 @@ export default function SmsCenter({ smsUrl }: SmsCenterProps) {
         setMessage(template.text);
     };
 
-    const segments = Math.max(1, Math.ceil(message.length / 160));
+    const segments = message.length === 0 ? 0 : Math.ceil(message.length / 160);
+    const senderName = contacts?.name?.trim() || platformName || "School";
+    const senderAbbr =
+        contacts?.abbreviation?.trim().slice(0, 2).toUpperCase() ||
+        senderName.slice(0, 2).toUpperCase();
 
-    // Fall back to the contact anchor when no SMS tool URL is configured.
     const sendHref = smsUrl ?? "#contact";
 
     const inputCls =
-        "mt-3 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-[15px] text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-ring/30";
+        "mt-2.5 w-full rounded-none border border-border bg-background px-4 py-3 text-[15px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/30";
 
     return (
-        <section id="sms" className="scroll-mt-20 bg-background py-20">
+        <section
+            id="sms"
+            className="scroll-mt-20 border-y border-border bg-background py-16 sm:py-24"
+        >
             <div
-                className={`${shell} grid items-center gap-12 lg:grid-cols-[1fr_1.15fr]`}
+                className={`${shell} grid items-center gap-12 lg:grid-cols-[0.95fr_1.15fr] lg:gap-16`}
             >
                 {/* Copy */}
                 <motion.div
-                    initial={{ opacity: 0, x: -24 }}
-                    whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true, margin: "-80px" }}
+                    initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: "some" }}
                     transition={{
-                        duration: 0.6,
+                        duration: reduceMotion ? 0 : 0.45,
                         ease: [0.22, 1, 0.36, 1],
                     }}
                 >
-                    <span className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-sm font-semibold text-primary">
-                        <MessageCircle size={16} />
-                        SMS Center
-                    </span>
+                    <p className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.18em] text-primary sm:text-[13px]">
+                        <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>SMS Center</span>
+                    </p>
 
-                    <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+                    <h2 className="mt-4 text-4xl font-extrabold leading-[1.06] tracking-[-0.03em] text-foreground sm:text-5xl">
                         Talk to every parent in seconds
                     </h2>
 
-                    <p className="mt-4 max-w-lg text-base leading-relaxed text-muted-foreground sm:text-lg">
+                    <p className="mt-5 max-w-lg text-base leading-[1.7] text-muted-foreground sm:text-lg">
                         Send fee reminders, attendance alerts, examination
-                        updates and announcements from one simple screen. Pick a
-                        template, choose who should get it, and see exactly what
-                        they will read.
+                        updates, and announcements from one clear screen. Pick a
+                        template, choose who should get it, and preview exactly
+                        what recipients will read.
                     </p>
 
-                    {/* Features */}
-                    <ul className="mt-8 grid gap-5 sm:grid-cols-2">
+                    <ul className="mt-9 grid gap-6 sm:grid-cols-2">
                         {SMS_FEATURES.map(({ icon: Icon, title, text }) => (
-                            <li key={title} className="flex gap-3">
-                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                                    <Icon size={20} />
+                            <li key={title} className="flex gap-3.5">
+                                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                                    <Icon
+                                        className="h-5 w-5"
+                                        aria-hidden="true"
+                                    />
                                 </span>
 
                                 <div>
-                                    <h3 className="text-[15px] font-bold text-foreground">
+                                    <h3 className="text-base font-extrabold tracking-[-0.015em] text-foreground">
                                         {title}
                                     </h3>
 
-                                    <p className="mt-0.5 text-sm leading-snug text-muted-foreground">
+                                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
                                         {text}
                                     </p>
                                 </div>
@@ -205,45 +226,44 @@ export default function SmsCenter({ smsUrl }: SmsCenterProps) {
                         ))}
                     </ul>
 
-                    {/* Actions */}
-                    <div className="mt-8 flex flex-wrap gap-3">
+                    <div className="mt-9 flex flex-wrap gap-3">
                         <a
                             href={sendHref}
-                            className="group inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                            className="group inline-flex items-center gap-2.5 rounded-none bg-primary px-7 py-3.5 text-sm font-bold uppercase tracking-[0.1em] text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                         >
-                            Send Messages
+                            <span>Send Messages</span>
                             <ArrowRight
-                                size={18}
-                                className="transition-transform group-hover:translate-x-1"
+                                className="h-4 w-4 transition-transform group-hover:translate-x-1"
+                                aria-hidden="true"
                             />
                         </a>
 
                         <a
                             href="#contact"
-                            className="inline-flex items-center gap-2 rounded-xl border border-primary px-6 py-3 font-semibold text-primary transition hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                            className="inline-flex items-center gap-2 rounded-none border-2 border-primary px-7 py-3.5 text-sm font-bold uppercase tracking-[0.1em] text-primary transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                         >
                             Request a demo
                         </a>
                     </div>
                 </motion.div>
 
-                {/* Composer + phone */}
+                {/* Sharp SMS Composer Console + Preview */}
                 <motion.div
-                    initial={{ opacity: 0, x: 24 }}
-                    whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true, margin: "-80px" }}
+                    initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: "some" }}
                     transition={{
-                        duration: 0.6,
+                        duration: reduceMotion ? 0 : 0.45,
                         ease: [0.22, 1, 0.36, 1],
-                        delay: 0.1,
+                        delay: reduceMotion ? 0 : 0.06,
                     }}
-                    className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6"
+                    className="rounded-none border border-border border-t-2 border-t-primary bg-card p-6 sm:p-8"
                 >
-                    <div className="grid gap-6 sm:grid-cols-[1fr_210px]">
+                    <div className="grid gap-7 sm:grid-cols-[1fr_240px]">
                         <div>
                             {/* Templates */}
-                            <h3 className="text-sm font-bold text-foreground">
-                                1. Choose a template
+                            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-foreground">
+                                01 / Choose a template
                             </h3>
 
                             <div
@@ -261,22 +281,25 @@ export default function SmsCenter({ smsUrl }: SmsCenterProps) {
                                             type="button"
                                             onClick={() => pick(template)}
                                             aria-pressed={active}
-                                            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                                            className={`inline-flex items-center gap-1.5 rounded-none border px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                                                 active
                                                     ? "border-primary bg-primary text-primary-foreground"
-                                                    : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:bg-accent hover:text-accent-foreground"
+                                                    : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:bg-muted hover:text-foreground"
                                             }`}
                                         >
-                                            <Icon size={15} />
-                                            {template.label}
+                                            <Icon
+                                                className="h-4 w-4"
+                                                aria-hidden="true"
+                                            />
+                                            <span>{template.label}</span>
                                         </button>
                                     );
                                 })}
                             </div>
 
                             {/* Audience */}
-                            <h3 className="mt-5 text-sm font-bold text-foreground">
-                                2. Choose who gets it
+                            <h3 className="mt-6 text-xs font-bold uppercase tracking-[0.14em] text-foreground">
+                                02 / Choose who gets it
                             </h3>
 
                             <label htmlFor="sms-audience" className="sr-only">
@@ -297,8 +320,8 @@ export default function SmsCenter({ smsUrl }: SmsCenterProps) {
                             </select>
 
                             {/* Message */}
-                            <h3 className="mt-5 text-sm font-bold text-foreground">
-                                3. Edit your message
+                            <h3 className="mt-6 text-xs font-bold uppercase tracking-[0.14em] text-foreground">
+                                03 / Edit your message
                             </h3>
 
                             <label htmlFor="sms-message" className="sr-only">
@@ -310,33 +333,39 @@ export default function SmsCenter({ smsUrl }: SmsCenterProps) {
                                 rows={5}
                                 value={message}
                                 onChange={(e) => setMessage(e.target.value)}
-                                className={`${inputCls} resize-none leading-snug`}
+                                className={`${inputCls} resize-y leading-relaxed`}
                             />
 
-                            {/* Character count */}
-                            <div className="mt-1.5 flex justify-between text-xs text-muted-foreground">
-                                <span>{message.length} characters</span>
-
-                                <span>{segments} SMS per recipient</span>
+                            {/* Character & segment counter */}
+                            <div className="mt-2 flex items-center justify-between font-mono text-xs font-medium tabular-nums text-muted-foreground">
+                                <span>{message.length} chars</span>
+                                <span>
+                                    {segments} SMS{" "}
+                                    {segments === 1 ? "segment" : "segments"}
+                                </span>
                             </div>
 
-                            {/* Send action */}
                             <a
                                 href={sendHref}
-                                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 font-semibold text-primary-foreground transition hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                                className="mt-5 flex w-full items-center justify-center gap-2.5 rounded-none bg-primary py-3.5 text-sm font-bold uppercase tracking-[0.1em] text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                             >
-                                <Send size={17} />
-                                Send to {audience.toLowerCase()}
+                                <Send className="h-4 w-4" aria-hidden="true" />
+                                <span>Send to {audience}</span>
                             </a>
 
-                            <p className="mt-2 text-center text-xs text-muted-foreground">
-                                This is a preview. Sign in to send real
+                            <p className="mt-2.5 text-center text-xs text-muted-foreground">
+                                Interactive preview — sign in to send live
                                 messages.
                             </p>
                         </div>
 
-                        {/* Phone preview */}
-                        <PhonePreview message={message} tplKey={tpl} />
+                        <PhonePreview
+                            message={message}
+                            tplKey={tpl}
+                            senderName={senderName}
+                            senderAbbr={senderAbbr}
+                            reduceMotion={reduceMotion}
+                        />
                     </div>
                 </motion.div>
             </div>

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { router } from "@inertiajs/react";
-import { AnimatePresence, motion } from "framer-motion";
 import {
     ArrowDown,
     ArrowUp,
@@ -9,7 +8,9 @@ import {
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
-    RefreshCcw,
+    RotateCcw,
+    Rows2,
+    Rows3,
     Search,
     X,
 } from "lucide-react";
@@ -35,9 +36,12 @@ import {
 import { cn } from "@/lib/utils";
 
 import { EmptyState } from "./ui/empty-state";
-import type { DataTableFilters, DataTableProps } from "@/types/data-table";
-
-const easeOut = [0.16, 1, 0.3, 1] as const;
+import type {
+    ColumnAlign,
+    DataTableFilters,
+    DataTableProps,
+    RowDensity,
+} from "@/types/data-table";
 
 // --------------------------------------------------------------------------
 // Helpers
@@ -66,9 +70,7 @@ function compactParams(
     const out: Record<string, string | number | boolean> = {};
 
     for (const [key, value] of Object.entries(obj)) {
-        if (value === undefined || value === null || value === "") {
-            continue;
-        }
+        if (value === undefined || value === null || value === "") continue;
 
         if (
             typeof value === "string" ||
@@ -84,49 +86,52 @@ function compactParams(
 
 function buildPageRange(current: number, last: number): (number | "…")[] {
     if (last <= 1) return [1];
-
     if (last <= 7) {
-        return Array.from({ length: last }, (_, index) => index + 1);
+        return Array.from({ length: last }, (_, i) => i + 1);
     }
 
     const start = Math.max(2, current - 1);
     const end = Math.min(last - 1, current + 1);
-
     const range: (number | "…")[] = [1];
 
-    if (start > 2) {
-        range.push("…");
-    }
-
-    for (let page = start; page <= end; page++) {
-        range.push(page);
-    }
-
-    if (end < last - 1) {
-        range.push("…");
-    }
-
+    if (start > 2) range.push("…");
+    for (let page = start; page <= end; page++) range.push(page);
+    if (end < last - 1) range.push("…");
     range.push(last);
 
     return range;
 }
 
-function filtersEqual(
-    a: Record<string, unknown>,
-    b: Record<string, unknown>,
+function normalizeValue(val: unknown): string {
+    if (val === undefined || val === null) return "";
+    return String(val);
+}
+
+function hasActiveFilters(
+    current: Record<string, unknown>,
+    defaults: Record<string, unknown>,
     ignore: Set<string>,
 ): boolean {
-    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-
+    const keys = new Set([...Object.keys(current), ...Object.keys(defaults)]);
     for (const key of keys) {
         if (ignore.has(key)) continue;
-
-        if (a[key] !== b[key]) {
-            return false;
+        if (normalizeValue(current[key]) !== normalizeValue(defaults[key])) {
+            return true;
         }
     }
+    return false;
+}
 
-    return true;
+function alignClass(align: ColumnAlign = "left"): string {
+    if (align === "right") return "text-right";
+    if (align === "center") return "text-center";
+    return "text-left";
+}
+
+function headerJustifyClass(align: ColumnAlign = "left"): string {
+    if (align === "right") return "justify-end";
+    if (align === "center") return "justify-center";
+    return "justify-start";
 }
 
 // --------------------------------------------------------------------------
@@ -140,62 +145,86 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
     routeAction,
     routeParams = {},
     rowKey,
-    searchPlaceholder = "Search…",
+    showSearch = true,
+    searchPlaceholder = "Search records…",
     toolbar,
     actions,
+    actionsHeader = "Actions",
+    stickyActions = false,
+    stickyHeader = false,
+    maxHeight,
+    density: controlledDensity = "comfortable",
+    showDensityToggle = false,
+    verticalAlign = "middle",
+    loading = false,
     emptyIcon = Search,
     emptyTitle = "No results found",
-    emptyDescription = "Try adjusting your filters.",
+    emptyDescription = "Try adjusting your search or filter criteria.",
     emptyAction,
     pageSizeOptions = [10, 25, 50, 100],
     extraParams = {},
     showFilters = true,
     defaultSort = "order_number",
     defaultDir = "asc",
+    onRowClick,
     onChange,
     onPageChange,
     selection,
+    className,
 }: DataTableProps<T, F>) {
     // ----------------------------------------------------------------------
     // Safe paginator normalization
     // ----------------------------------------------------------------------
 
     const rows: T[] = Array.isArray(paginator?.data) ? paginator.data : [];
-
     const links = Array.isArray(paginator?.links) ? paginator.links : [];
-
     const currentPage = Math.max(1, Number(paginator?.current_page) || 1);
-
     const lastPage = Math.max(1, Number(paginator?.last_page) || 1);
-
     const total = Math.max(0, Number(paginator?.total) || 0);
-
     const from = Number(paginator?.from) || 0;
     const to = Number(paginator?.to) || 0;
 
     // ----------------------------------------------------------------------
-    // Local state
+    // Local UI state
     // ----------------------------------------------------------------------
 
-    const initialSearch = String(filters?.search ?? "");
-
-    const [search, setSearch] = useState(initialSearch);
+    const [search, setSearch] = useState(() => String(filters?.search ?? ""));
     const [processing, setProcessing] = useState(false);
-
+    const [density, setDensity] = useState<RowDensity>(controlledDensity);
     const isTyping = useRef(false);
+    const searchTimerRef = useRef<number | null>(null);
+
+    const isBusy = processing || loading;
+
+    useEffect(() => {
+        setDensity(controlledDensity);
+    }, [controlledDensity]);
 
     useEffect(() => {
         if (isTyping.current) return;
-
         setSearch(String(filters?.search ?? ""));
     }, [filters?.search]);
 
+    useEffect(() => {
+        return () => {
+            if (searchTimerRef.current) {
+                window.clearTimeout(searchTimerRef.current);
+            }
+        };
+    }, []);
+
     // ----------------------------------------------------------------------
-    // Route
+    // Route & paging config
     // ----------------------------------------------------------------------
 
     const baseUrl = useMemo(
-        () => routeAction.url(routeParams),
+        () =>
+            routeAction.url(
+                routeParams as Record<
+                    string,
+                    string | number | boolean | undefined
+                >,
+            ),
         [routeAction, routeParams],
     );
 
@@ -206,7 +235,6 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
     // ----------------------------------------------------------------------
 
     const selectedKeys = selection?.selectedRowKeys ?? [];
-
     const selectedKeySet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
 
     const selectableRows = useMemo(
@@ -235,15 +263,9 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
     const toggleRowSelection = useCallback(
         (key: string | number, checked: boolean) => {
             if (!selection) return;
-
             const next = new Set(selection.selectedRowKeys);
-
-            if (checked) {
-                next.add(key);
-            } else {
-                next.delete(key);
-            }
-
+            if (checked) next.add(key);
+            else next.delete(key);
             selection.onChange(Array.from(next));
         },
         [selection],
@@ -252,31 +274,24 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
     const togglePageSelection = useCallback(
         (checked: boolean) => {
             if (!selection) return;
-
             const next = new Set(selection.selectedRowKeys);
-
             for (const key of visibleSelectableKeys) {
-                if (checked) {
-                    next.add(key);
-                } else {
-                    next.delete(key);
-                }
+                if (checked) next.add(key);
+                else next.delete(key);
             }
-
             selection.onChange(Array.from(next));
         },
         [selection, visibleSelectableKeys],
     );
 
+    const clearSelection = useCallback(() => {
+        selection?.onChange([]);
+    }, [selection]);
+
     // ----------------------------------------------------------------------
-    // Filter changes
+    // Request helpers (fixed: overrides ALWAYS win over stale search)
     // ----------------------------------------------------------------------
 
-    /**
-     * The table creates general query parameters.
-     * F may contain narrower field types, so convert through unknown
-     * only when notifying the generic parent callback.
-     */
     const notifyChange = useCallback(
         (patch: Record<string, unknown>) => {
             onChange?.(
@@ -286,22 +301,9 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
         [onChange],
     );
 
-    const applyFilters = useCallback(
-        (overrides: Record<string, unknown> = {}) => {
-            if (onChange) {
-                notifyChange(overrides);
-                return;
-            }
-
-            const payload = compactParams({
-                ...filters,
-                ...extraParams,
-                ...overrides,
-                search,
-                page: 1,
-            });
-
-            router.get(baseUrl, payload, {
+    const visitQuery = useCallback(
+        (params: Record<string, unknown>) => {
+            router.get(baseUrl, compactParams(params), {
                 preserveState: true,
                 preserveScroll: true,
                 replace: true,
@@ -309,50 +311,87 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                 onFinish: () => setProcessing(false),
             });
         },
-        [filters, search, baseUrl, extraParams, onChange, notifyChange],
+        [baseUrl],
+    );
+
+    const applyFilters = useCallback(
+        (overrides: Record<string, unknown> = {}) => {
+            const nextParams = {
+                ...filters,
+                ...extraParams,
+                search,
+                ...overrides,
+                page: overrides.page ?? 1,
+            };
+
+            if (onChange) {
+                notifyChange(nextParams);
+                if (nextParams.page === 1) onPageChange?.(1);
+                return;
+            }
+
+            visitQuery(nextParams);
+        },
+        [
+            filters,
+            extraParams,
+            search,
+            onChange,
+            notifyChange,
+            onPageChange,
+            visitQuery,
+        ],
     );
 
     // ----------------------------------------------------------------------
-    // Debounced search
+    // Search handlers (debounced typing + instant clear + Enter flush)
     // ----------------------------------------------------------------------
 
-    useEffect(() => {
-        const currentSearch = String(filters?.search ?? "");
+    const handleSearchInput = (value: string) => {
+        isTyping.current = true;
+        setSearch(value);
 
-        if (search === currentSearch) return;
+        if (searchTimerRef.current) {
+            window.clearTimeout(searchTimerRef.current);
+        }
 
-        const timeout = window.setTimeout(() => {
-            applyFilters({ search });
-            onPageChange?.(1);
+        searchTimerRef.current = window.setTimeout(() => {
+            applyFilters({ search: value, page: 1 });
         }, 300);
+    };
 
-        return () => window.clearTimeout(timeout);
-    }, [search, filters?.search, applyFilters, onPageChange]);
+    const flushSearch = (value: string) => {
+        if (searchTimerRef.current) {
+            window.clearTimeout(searchTimerRef.current);
+            searchTimerRef.current = null;
+        }
+        applyFilters({ search: value, page: 1 });
+    };
+
+    const handleClearSearch = () => {
+        isTyping.current = false;
+        setSearch("");
+        flushSearch("");
+    };
 
     // ----------------------------------------------------------------------
     // Sorting
     // ----------------------------------------------------------------------
 
     const toggleSort = useCallback(
-        (column: string) => {
-            const next: Record<string, unknown> =
-                filters?.sort === column
-                    ? {
-                          dir: filters?.dir === "asc" ? "desc" : "asc",
-                      }
-                    : {
-                          sort: column,
-                          dir: "asc",
-                      };
+        (field: string) => {
+            const next =
+                filters?.sort === field
+                    ? { dir: filters?.dir === "asc" ? "desc" : "asc" }
+                    : { sort: field, dir: "asc" as const };
 
-            applyFilters(next);
-            onPageChange?.(1);
+            applyFilters({ ...next, page: 1 });
         },
-        [filters?.sort, filters?.dir, applyFilters, onPageChange],
+        [filters?.sort, filters?.dir, applyFilters],
     );
 
     // ----------------------------------------------------------------------
-    // Active filters
+    // Active filter detection (checks custom toolbar filters too)
     // ----------------------------------------------------------------------
 
     const hasFilters = useMemo(() => {
@@ -361,92 +400,22 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
             sort: defaultSort,
             dir: defaultDir,
         };
-
-        return !filtersEqual(filters ?? {}, defaults, new Set(["per_page"]));
+        return hasActiveFilters(
+            filters ?? {},
+            defaults,
+            new Set(["per_page", "page"]),
+        );
     }, [filters, defaultSort, defaultDir]);
 
-    // ----------------------------------------------------------------------
-    // Empty state
-    // ----------------------------------------------------------------------
-
-    const isEmpty = !processing && rows.length === 0;
-
-    const totalColumns =
-        columns.length + (actions ? 1 : 0) + (selection ? 1 : 0);
-
-    // ----------------------------------------------------------------------
-    // Pagination
-    // ----------------------------------------------------------------------
-
-    const pageLinks = useMemo(
-        () => buildPageRange(currentPage, lastPage),
-        [currentPage, lastPage],
-    );
-
-    const paginationLinks = useMemo(
-        () => ({
-            first: links[0]?.url ?? null,
-            prev: links[1]?.url ?? null,
-            next:
-                links.length >= 2
-                    ? (links[links.length - 2]?.url ?? null)
-                    : null,
-            last:
-                links.length >= 1
-                    ? (links[links.length - 1]?.url ?? null)
-                    : null,
-        }),
-        [links],
-    );
-
-    // ----------------------------------------------------------------------
-    // Navigation
-    // ----------------------------------------------------------------------
-
-    const goToUrl = useCallback((url: string | null) => {
-        if (!url) return;
-
-        router.get(
-            url,
-            {},
-            {
-                preserveScroll: true,
-                preserveState: true,
-            },
-        );
-    }, []);
-
-    const goToPage = useCallback(
-        (page: number | "…") => {
-            if (page === "…") return;
-
-            if (onPageChange) {
-                onPageChange(page);
-                return;
-            }
-
-            if (page === currentPage) return;
-
-            const link = links.find(
-                (item) => decodeLabel(item.label) === String(page),
-            );
-
-            if (link?.url) {
-                goToUrl(link.url);
-            }
-        },
-        [onPageChange, currentPage, links, goToUrl],
-    );
-
-    // ----------------------------------------------------------------------
-    // Clear filters
-    // ----------------------------------------------------------------------
-
     const clearFilters = useCallback(() => {
+        if (searchTimerRef.current) {
+            window.clearTimeout(searchTimerRef.current);
+            searchTimerRef.current = null;
+        }
         setSearch("");
         isTyping.current = false;
 
-        const clearedFilters: Record<string, unknown> = {
+        const resetPayload: Record<string, unknown> = {
             search: "",
             sort: defaultSort,
             dir: defaultDir,
@@ -455,25 +424,12 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
         };
 
         if (onChange) {
-            notifyChange(clearedFilters);
+            notifyChange(resetPayload);
             onPageChange?.(1);
             return;
         }
 
-        router.get(
-            baseUrl,
-            compactParams({
-                ...extraParams,
-                ...clearedFilters,
-            }),
-            {
-                preserveScroll: true,
-                preserveState: true,
-                replace: true,
-                onStart: () => setProcessing(true),
-                onFinish: () => setProcessing(false),
-            },
-        );
+        visitQuery({ ...extraParams, ...resetPayload });
     }, [
         onChange,
         notifyChange,
@@ -481,158 +437,372 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
         defaultSort,
         defaultDir,
         perPage,
-        baseUrl,
+        visitQuery,
         extraParams,
     ]);
 
     // ----------------------------------------------------------------------
-    // Per-page change
+    // Pagination (fixed for Laravel LengthAwarePaginator URLs)
     // ----------------------------------------------------------------------
+
+    const pageLinks = useMemo(
+        () => buildPageRange(currentPage, lastPage),
+        [currentPage, lastPage],
+    );
+
+    const navUrls = useMemo(() => {
+        const prevFromLinks =
+            links.find((item) => /previous|&laquo;/i.test(item.label))?.url ??
+            null;
+        const nextFromLinks =
+            links.find((item) => /next|&raquo;/i.test(item.label))?.url ?? null;
+
+        return {
+            first: paginator?.first_page_url ?? null,
+            prev: paginator?.prev_page_url ?? prevFromLinks,
+            next: paginator?.next_page_url ?? nextFromLinks,
+            last: paginator?.last_page_url ?? null,
+        };
+    }, [paginator, links]);
+
+    const goToPage = useCallback(
+        (page: number | "…") => {
+            if (
+                page === "…" ||
+                page < 1 ||
+                page > lastPage ||
+                page === currentPage
+            ) {
+                return;
+            }
+
+            if (onPageChange) {
+                onPageChange(page);
+                return;
+            }
+
+            // Try matching Laravel's link list first
+            const matched = links.find(
+                (item) => decodeLabel(item.label).trim() === String(page),
+            );
+            if (matched?.url) {
+                router.get(
+                    matched.url,
+                    {},
+                    {
+                        preserveScroll: true,
+                        preserveState: true,
+                        onStart: () => setProcessing(true),
+                        onFinish: () => setProcessing(false),
+                    },
+                );
+                return;
+            }
+
+            // Fallback: request explicit page param against baseUrl
+            visitQuery({ ...filters, ...extraParams, search, page });
+        },
+        [
+            lastPage,
+            currentPage,
+            onPageChange,
+            links,
+            visitQuery,
+            filters,
+            extraParams,
+            search,
+        ],
+    );
+
+    const handleNavClick = useCallback(
+        (targetPage: number, directUrl: string | null) => {
+            if (
+                targetPage < 1 ||
+                targetPage > lastPage ||
+                targetPage === currentPage
+            ) {
+                return;
+            }
+            if (onPageChange) {
+                onPageChange(targetPage);
+                return;
+            }
+            if (directUrl) {
+                router.get(
+                    directUrl,
+                    {},
+                    {
+                        preserveScroll: true,
+                        preserveState: true,
+                        onStart: () => setProcessing(true),
+                        onFinish: () => setProcessing(false),
+                    },
+                );
+                return;
+            }
+            goToPage(targetPage);
+        },
+        [lastPage, currentPage, onPageChange, goToPage],
+    );
 
     const handlePerPageChange = useCallback(
         (value: string) => {
-            applyFilters({
-                per_page: Number(value),
-            });
-
-            onPageChange?.(1);
+            applyFilters({ per_page: Number(value), page: 1 });
         },
-        [applyFilters, onPageChange],
+        [applyFilters],
     );
 
     // ----------------------------------------------------------------------
-    // Render
+    // Geometry & classes
+    // ----------------------------------------------------------------------
+
+    const isEmpty = !isBusy && rows.length === 0;
+    const totalColumns =
+        columns.length + (actions ? 1 : 0) + (selection ? 1 : 0);
+    const cellPadClass = density === "compact" ? "py-2.5" : "py-3.5";
+    const rowMinHeight = density === "compact" ? "h-10" : "h-13";
+    const vAlignClass = verticalAlign === "top" ? "align-top" : "align-middle";
+
+    // ----------------------------------------------------------------------
+    // Render (Single unified hairline surface)
     // ----------------------------------------------------------------------
 
     return (
-        <div className="space-y-5">
-            {/* Toolbar */}
-            {showFilters && (
-                <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 shadow-sm">
-                    <div className="relative w-full sm:w-72">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <div
+            className={cn(
+                "w-full min-w-0 overflow-hidden rounded-xl border border-border bg-card",
+                className,
+            )}
+        >
+            {/* Unified Toolbar (collapses cleanly when search/toolbar/filters are all hidden) */}
+            {showFilters &&
+                (showSearch ||
+                    Boolean(toolbar) ||
+                    hasFilters ||
+                    showDensityToggle) && (
+                    <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                        <div className="flex flex-1 flex-wrap items-center gap-2">
+                            {showSearch && (
+                                <div className="relative w-full sm:max-w-xs">
+                                    <Search
+                                        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                                        aria-hidden="true"
+                                    />
 
-                        <Input
-                            type="search"
-                            placeholder={searchPlaceholder}
-                            value={search}
-                            onChange={(event) => {
-                                isTyping.current = true;
-                                setSearch(event.target.value);
-                            }}
-                            onBlur={() => {
-                                isTyping.current = false;
-                            }}
-                            className="h-9 border-border bg-muted/50 pl-9 focus-visible:bg-background"
-                        />
+                                    <Input
+                                        type="search"
+                                        placeholder={searchPlaceholder}
+                                        value={search}
+                                        onChange={(e) =>
+                                            handleSearchInput(e.target.value)
+                                        }
+                                        onKeyDown={(e) => {
+                                            if (e.key === "Enter") {
+                                                e.preventDefault();
+                                                flushSearch(search);
+                                            }
+                                        }}
+                                        onBlur={() => {
+                                            isTyping.current = false;
+                                        }}
+                                        className="h-9 border-border bg-background pl-9 pr-8 text-sm"
+                                        aria-label={searchPlaceholder}
+                                    />
 
-                        {search.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    isTyping.current = false;
-                                    setSearch("");
-                                }}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                aria-label="Clear search"
-                            >
-                                <X className="h-3.5 w-3.5" />
-                            </button>
-                        )}
-                    </div>
+                                    {search.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={handleClearSearch}
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                            aria-label="Clear search"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            )}
 
-                    {toolbar}
+                            {toolbar}
 
-                    <AnimatePresence>
-                        {hasFilters && (
-                            <motion.div
-                                initial={{
-                                    opacity: 0,
-                                    scale: 0.9,
-                                }}
-                                animate={{
-                                    opacity: 1,
-                                    scale: 1,
-                                }}
-                                exit={{
-                                    opacity: 0,
-                                    scale: 0.9,
-                                }}
-                            >
+                            {hasFilters && (
                                 <Button
                                     type="button"
                                     variant="ghost"
                                     size="sm"
                                     onClick={clearFilters}
-                                    className="h-9 text-muted-foreground"
-                                    title="Clear filters"
-                                    aria-label="Clear filters"
+                                    className="h-9 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                                 >
-                                    <RefreshCcw className="h-3.5 w-3.5" />
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    Reset
                                 </Button>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-                </div>
-            )}
+                            )}
+                        </div>
 
-            {/* Table */}
-            <div className="relative w-full min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm">
-                {processing && (
-                    <div className="absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden bg-muted">
-                        <motion.div
-                            className="h-full w-1/3 bg-primary"
-                            animate={{
-                                x: ["-100%", "300%"],
-                            }}
-                            transition={{
-                                duration: 1.2,
-                                repeat: Infinity,
-                                ease: "linear",
-                            }}
-                        />
+                        {showDensityToggle && (
+                            <div
+                                className="inline-flex shrink-0 items-center self-start rounded-lg bg-muted p-0.5 sm:self-auto"
+                                role="group"
+                                aria-label="Table row density"
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() => setDensity("compact")}
+                                    className={cn(
+                                        "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                                        density === "compact"
+                                            ? "bg-background text-foreground"
+                                            : "text-muted-foreground hover:text-foreground",
+                                    )}
+                                    aria-pressed={density === "compact"}
+                                    title="Compact rows"
+                                >
+                                    <Rows3 className="h-3.5 w-3.5" />
+                                    Compact
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setDensity("comfortable")}
+                                    className={cn(
+                                        "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                                        density === "comfortable"
+                                            ? "bg-background text-foreground"
+                                            : "text-muted-foreground hover:text-foreground",
+                                    )}
+                                    aria-pressed={density === "comfortable"}
+                                    title="Comfortable rows"
+                                >
+                                    <Rows2 className="h-3.5 w-3.5" />
+                                    Cozy
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
 
-                <Table className="w-full table-auto">
-                    <TableHeader>
-                        <TableRow className="border-b bg-muted/50 hover:bg-muted/50">
+            {/* Contextual Bulk Action Bar */}
+            {selection && selectedKeys.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-4 py-2 text-xs">
+                    <div className="flex items-center gap-3">
+                        <span className="font-semibold tabular-nums text-foreground">
+                            {selectedKeys.length} selected
+                        </span>
+                        <button
+                            type="button"
+                            onClick={clearSelection}
+                            className="font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                        >
+                            Clear selection
+                        </button>
+                    </div>
+                    {selection.bulkActions && (
+                        <div className="flex items-center gap-2">
+                            {selection.bulkActions(
+                                selectedKeys,
+                                clearSelection,
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Progress Bar */}
+            <div className="relative h-0.5 w-full overflow-hidden bg-transparent">
+                {isBusy && (
+                    <div className="h-full w-1/3 animate-pulse bg-primary/80" />
+                )}
+            </div>
+
+            {/* Scrollable Table Viewport */}
+            <div
+                className={cn(
+                    "relative w-full overflow-x-auto",
+                    maxHeight && "overflow-y-auto",
+                )}
+                style={maxHeight ? { maxHeight } : undefined}
+            >
+                <Table className="w-full border-collapse">
+                    <TableHeader
+                        className={cn(
+                            "bg-muted/40",
+                            stickyHeader &&
+                                "sticky top-0 z-20 backdrop-blur-sm",
+                        )}
+                    >
+                        <TableRow className="border-b border-border hover:bg-transparent">
                             {selection && (
-                                <TableHead className="w-10 px-3">
-                                    <Checkbox
-                                        checked={
-                                            allVisibleSelected
-                                                ? true
-                                                : someVisibleSelected
-                                                  ? "indeterminate"
-                                                  : false
-                                        }
-                                        onCheckedChange={(checked) =>
-                                            togglePageSelection(
-                                                checked === true,
-                                            )
-                                        }
-                                        aria-label="Select all selectable rows on this page"
-                                        disabled={selectableRows.length === 0}
-                                    />
+                                <TableHead className="w-11 px-4 text-center align-middle">
+                                    <div className="flex items-center justify-center">
+                                        <Checkbox
+                                            checked={
+                                                allVisibleSelected
+                                                    ? true
+                                                    : someVisibleSelected
+                                                      ? "indeterminate"
+                                                      : false
+                                            }
+                                            onCheckedChange={(checked) =>
+                                                togglePageSelection(
+                                                    checked === true,
+                                                )
+                                            }
+                                            aria-label="Select all selectable rows on this page"
+                                            disabled={
+                                                selectableRows.length === 0 ||
+                                                isBusy
+                                            }
+                                        />
+                                    </div>
                                 </TableHead>
                             )}
 
                             {columns.map((col) => {
                                 const Icon = col.icon;
-                                const isSorted = filters?.sort === col.key;
-
+                                const align = col.align ?? "left";
+                                const sortField = col.sortKey ?? col.key;
+                                const isSorted = filters?.sort === sortField;
                                 const ariaSort = isSorted
                                     ? filters?.dir === "asc"
                                         ? "ascending"
                                         : "descending"
                                     : "none";
 
+                                const sortIcon = !col.sortable ? null : (
+                                    <span
+                                        className={cn(
+                                            "inline-flex shrink-0 transition-opacity",
+                                            isSorted
+                                                ? "opacity-100 text-primary"
+                                                : "opacity-35 group-hover:opacity-80",
+                                        )}
+                                        aria-hidden="true"
+                                    >
+                                        {!isSorted && (
+                                            <ArrowUpDown className="h-3.5 w-3.5" />
+                                        )}
+                                        {isSorted && filters?.dir === "asc" && (
+                                            <ArrowUp className="h-3.5 w-3.5" />
+                                        )}
+                                        {isSorted &&
+                                            filters?.dir === "desc" && (
+                                                <ArrowDown className="h-3.5 w-3.5" />
+                                            )}
+                                    </span>
+                                );
+
                                 return (
                                     <TableHead
                                         key={col.key}
+                                        style={{
+                                            width: col.width,
+                                            minWidth: col.minWidth,
+                                        }}
                                         className={cn(
-                                            "whitespace-normal",
+                                            "h-10 whitespace-nowrap px-4 align-middle text-xs font-medium text-muted-foreground",
+                                            alignClass(align),
+                                            col.sticky === "left" &&
+                                                "sticky left-0 z-10 bg-muted/95",
+                                            col.sticky === "right" &&
+                                                "sticky right-0 z-10 bg-muted/95",
                                             col.headerClassName,
                                         )}
                                         aria-sort={
@@ -643,55 +813,39 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                             <button
                                                 type="button"
                                                 onClick={() =>
-                                                    toggleSort(col.key)
+                                                    toggleSort(sortField)
                                                 }
-                                                className="group inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
+                                                className={cn(
+                                                    "group inline-flex w-full items-center gap-1.5 whitespace-nowrap rounded-sm py-1 text-xs font-medium transition-colors hover:text-foreground",
+                                                    headerJustifyClass(align),
+                                                    isSorted &&
+                                                        "text-foreground",
+                                                )}
+                                            >
+                                                {align === "right" && sortIcon}
+                                                {Icon && (
+                                                    <Icon
+                                                        className="h-3.5 w-3.5 shrink-0"
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                                <span>{col.label}</span>
+                                                {align !== "right" && sortIcon}
+                                            </button>
+                                        ) : (
+                                            <span
+                                                className={cn(
+                                                    "inline-flex w-full items-center gap-1.5 whitespace-nowrap",
+                                                    headerJustifyClass(align),
+                                                )}
                                             >
                                                 {Icon && (
                                                     <Icon
-                                                        className="h-3.5 w-3.5 text-muted-foreground transition-colors group-hover:text-foreground"
+                                                        className="h-3.5 w-3.5 shrink-0"
                                                         aria-hidden="true"
                                                     />
                                                 )}
-
-                                                {col.label}
-
-                                                <span
-                                                    className={cn(
-                                                        "inline-flex transition-opacity",
-                                                        isSorted
-                                                            ? "opacity-100"
-                                                            : "opacity-0 group-hover:opacity-50",
-                                                    )}
-                                                    aria-hidden="true"
-                                                >
-                                                    {!isSorted && (
-                                                        <ArrowUpDown className="h-3 w-3" />
-                                                    )}
-
-                                                    {isSorted &&
-                                                        filters?.dir ===
-                                                            "asc" && (
-                                                            <ArrowUp className="h-3 w-3 text-primary" />
-                                                        )}
-
-                                                    {isSorted &&
-                                                        filters?.dir ===
-                                                            "desc" && (
-                                                            <ArrowDown className="h-3 w-3 text-primary" />
-                                                        )}
-                                                </span>
-                                            </button>
-                                        ) : (
-                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                                {Icon && (
-                                                    <Icon
-                                                        className="h-3.5 w-3.5"
-                                                        aria-hidden="true"
-                                                    />
-                                                )}
-
-                                                {col.label}
+                                                <span>{col.label}</span>
                                             </span>
                                         )}
                                     </TableHead>
@@ -699,8 +853,16 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                             })}
 
                             {actions && (
-                                <TableHead className="w-[15%] text-right">
-                                    <span className="sr-only">Actions</span>
+                                <TableHead
+                                    className={cn(
+                                        "h-10 w-[1%] whitespace-nowrap px-4 text-right align-middle text-xs font-medium text-muted-foreground",
+                                        stickyActions &&
+                                            "sticky right-0 z-10 border-l border-border/60 bg-muted/95",
+                                    )}
+                                >
+                                    <span className="sr-only">
+                                        {actionsHeader}
+                                    </span>
                                 </TableHead>
                             )}
                         </TableRow>
@@ -708,69 +870,130 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
 
                     <TableBody
                         className={cn(
-                            "transition-opacity",
-                            processing && "pointer-events-none opacity-60",
+                            "divide-y divide-border/70 transition-opacity duration-150",
+                            processing &&
+                                rows.length > 0 &&
+                                "pointer-events-none opacity-60",
                         )}
                     >
-                        <AnimatePresence mode="popLayout">
-                            {isEmpty && (
-                                <TableRow>
-                                    <TableCell
-                                        colSpan={totalColumns}
-                                        className="p-0"
+                        {/* Skeleton loading rows when fetching with empty dataset */}
+                        {isBusy &&
+                            rows.length === 0 &&
+                            Array.from({ length: Math.min(perPage, 6) }).map(
+                                (_, rIdx) => (
+                                    <TableRow
+                                        key={`skeleton-${rIdx}`}
+                                        className={rowMinHeight}
                                     >
-                                        <EmptyState
-                                            icon={emptyIcon}
-                                            title={emptyTitle}
-                                            description={emptyDescription}
-                                            action={emptyAction}
-                                        />
-                                    </TableCell>
-                                </TableRow>
+                                        {selection && (
+                                            <TableCell className="w-11 px-4 text-center align-middle">
+                                                <div className="mx-auto h-4 w-4 animate-pulse rounded bg-muted" />
+                                            </TableCell>
+                                        )}
+                                        {columns.map((col) => (
+                                            <TableCell
+                                                key={col.key}
+                                                className={cn(
+                                                    "px-4",
+                                                    cellPadClass,
+                                                    alignClass(col.align),
+                                                )}
+                                            >
+                                                <div
+                                                    className={cn(
+                                                        "h-4 animate-pulse rounded bg-muted",
+                                                        col.align === "right"
+                                                            ? "ml-auto w-16"
+                                                            : col.align ===
+                                                                "center"
+                                                              ? "mx-auto w-20"
+                                                              : "w-3/4 max-w-[200px]",
+                                                    )}
+                                                />
+                                            </TableCell>
+                                        ))}
+                                        {actions && (
+                                            <TableCell className="w-[1%] whitespace-nowrap px-4 text-right align-middle">
+                                                <div className="ml-auto h-7 w-16 animate-pulse rounded bg-muted" />
+                                            </TableCell>
+                                        )}
+                                    </TableRow>
+                                ),
                             )}
 
-                            {!isEmpty &&
-                                rows.map((row, index) => {
-                                    const key = rowKey(row);
+                        {/* Empty state */}
+                        {isEmpty && (
+                            <TableRow className="hover:bg-transparent">
+                                <TableCell
+                                    colSpan={totalColumns}
+                                    className="p-0"
+                                >
+                                    <EmptyState
+                                        icon={emptyIcon}
+                                        title={emptyTitle}
+                                        description={emptyDescription}
+                                        action={
+                                            emptyAction ??
+                                            (hasFilters ? (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={clearFilters}
+                                                >
+                                                    Clear filters
+                                                </Button>
+                                            ) : undefined)
+                                        }
+                                    />
+                                </TableCell>
+                            </TableRow>
+                        )}
 
-                                    const isSelectable =
-                                        selection !== undefined &&
-                                        (selection.isRowSelectable?.(row) ??
-                                            true);
+                        {/* Populated rows */}
+                        {!isEmpty &&
+                            !(isBusy && rows.length === 0) &&
+                            rows.map((row) => {
+                                const key = rowKey(row);
+                                const isSelected = selectedKeySet.has(key);
+                                const isSelectable =
+                                    selection !== undefined &&
+                                    (selection.isRowSelectable?.(row) ?? true);
 
-                                    return (
-                                        <motion.tr
-                                            key={key}
-                                            layout
-                                            initial={{
-                                                opacity: 0,
-                                                y: 6,
-                                            }}
-                                            animate={{
-                                                opacity: 1,
-                                                y: 0,
-                                            }}
-                                            exit={{
-                                                opacity: 0,
-                                                y: -6,
-                                            }}
-                                            transition={{
-                                                duration: 0.25,
-                                                delay: Math.min(
-                                                    index * 0.015,
-                                                    0.3,
-                                                ),
-                                                ease: easeOut,
-                                            }}
-                                            className="group h-16 border-b transition-colors hover:bg-muted/50"
-                                        >
-                                            {selection && (
-                                                <TableCell className="w-10 px-3 align-middle">
+                                return (
+                                    <TableRow
+                                        key={key}
+                                        data-state={
+                                            isSelected ? "selected" : undefined
+                                        }
+                                        onClick={
+                                            onRowClick
+                                                ? () => onRowClick(row)
+                                                : undefined
+                                        }
+                                        className={cn(
+                                            "group transition-colors duration-150",
+                                            rowMinHeight,
+                                            isSelected
+                                                ? "bg-primary/5 hover:bg-primary/8"
+                                                : "hover:bg-muted/40",
+                                            onRowClick && "cursor-pointer",
+                                        )}
+                                    >
+                                        {selection && (
+                                            <TableCell
+                                                className={cn(
+                                                    "w-11 px-4 text-center",
+                                                    vAlignClass,
+                                                )}
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="flex items-center justify-center">
                                                     {isSelectable ? (
                                                         <Checkbox
-                                                            checked={selectedKeySet.has(
-                                                                key,
-                                                            )}
+                                                            checked={isSelected}
                                                             onCheckedChange={(
                                                                 checked,
                                                             ) =>
@@ -787,207 +1010,205 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                                             Row not selectable
                                                         </span>
                                                     )}
-                                                </TableCell>
-                                            )}
+                                                </div>
+                                            </TableCell>
+                                        )}
 
-                                            {columns.map((col) => (
+                                        {columns.map((col) => {
+                                            const align = col.align ?? "left";
+                                            return (
                                                 <TableCell
                                                     key={col.key}
+                                                    style={{
+                                                        width: col.width,
+                                                        minWidth: col.minWidth,
+                                                    }}
                                                     className={cn(
-                                                        "whitespace-normal break-words align-top py-4",
+                                                        "px-4 text-sm",
+                                                        cellPadClass,
+                                                        vAlignClass,
+                                                        alignClass(align),
+                                                        align === "right" &&
+                                                            "tabular-nums",
+                                                        col.truncate
+                                                            ? "max-w-[260px] truncate"
+                                                            : "whitespace-normal break-words",
+                                                        col.sticky === "left" &&
+                                                            "sticky left-0 z-10 bg-card group-hover:bg-muted/40",
+                                                        col.sticky ===
+                                                            "right" &&
+                                                            "sticky right-0 z-10 bg-card group-hover:bg-muted/40",
                                                         col.className,
                                                     )}
                                                 >
                                                     {col.cell(row)}
                                                 </TableCell>
-                                            ))}
+                                            );
+                                        })}
 
-                                            {actions && (
-                                                <TableCell className="whitespace-normal break-words align-top py-4 text-right">
-                                                    <div className="flex justify-end gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
-                                                        {actions(row)}
-                                                    </div>
-                                                </TableCell>
-                                            )}
-                                        </motion.tr>
-                                    );
-                                })}
-                        </AnimatePresence>
+                                        {actions && (
+                                            <TableCell
+                                                className={cn(
+                                                    "w-[1%] whitespace-nowrap px-4 text-right",
+                                                    cellPadClass,
+                                                    vAlignClass,
+                                                    stickyActions &&
+                                                        "sticky right-0 z-10 border-l border-border/60 bg-card group-hover:bg-muted/40",
+                                                )}
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="inline-flex items-center justify-end gap-1 text-muted-foreground transition-colors group-hover:text-foreground">
+                                                    {actions(row)}
+                                                </div>
+                                            </TableCell>
+                                        )}
+                                    </TableRow>
+                                );
+                            })}
                     </TableBody>
                 </Table>
+            </div>
 
-                {/* Footer */}
-                <div className="flex flex-col gap-3 border-t bg-muted/30 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-                        {showFilters && (
+            {/* Footer / Pagination */}
+            <div className="flex flex-col gap-3 border-t border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                    {showFilters && (
+                        <div className="flex items-center gap-2">
+                            <span className="whitespace-nowrap">
+                                Rows per page
+                            </span>
+                            <Select
+                                value={String(perPage)}
+                                onValueChange={handlePerPageChange}
+                            >
+                                <SelectTrigger className="h-8 w-[72px] border-border bg-background text-xs tabular-nums">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {pageSizeOptions.map((size) => (
+                                        <SelectItem
+                                            key={size}
+                                            value={String(size)}
+                                            className="text-xs tabular-nums"
+                                        >
+                                            {size}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    )}
+
+                    <span className="tabular-nums">
+                        {total === 0 ? (
+                            "No results"
+                        ) : (
                             <>
-                                <div className="flex items-center gap-2">
-                                    <span className="text-xs">
-                                        Rows per page
-                                    </span>
-
-                                    <Select
-                                        value={String(perPage)}
-                                        onValueChange={handlePerPageChange}
-                                    >
-                                        <SelectTrigger className="h-8 w-[72px] border-border bg-background text-xs">
-                                            <SelectValue />
-                                        </SelectTrigger>
-
-                                        <SelectContent>
-                                            {pageSizeOptions.map((size) => (
-                                                <SelectItem
-                                                    key={size}
-                                                    value={String(size)}
-                                                    className="text-xs"
-                                                >
-                                                    {size}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-
-                                <span className="hidden text-xs text-muted-foreground sm:inline">
-                                    •
+                                Showing{" "}
+                                <span className="font-semibold text-foreground">
+                                    {from}
+                                </span>
+                                {"–"}
+                                <span className="font-semibold text-foreground">
+                                    {to}
+                                </span>{" "}
+                                of{" "}
+                                <span className="font-semibold text-foreground">
+                                    {total}
                                 </span>
                             </>
                         )}
+                    </span>
+                </div>
 
-                        <span className="text-xs">
-                            Showing{" "}
-                            <span className="font-semibold text-foreground">
-                                {from}
-                            </span>{" "}
-                            to{" "}
-                            <span className="font-semibold text-foreground">
-                                {to}
-                            </span>{" "}
-                            of{" "}
-                            <span className="font-semibold text-foreground">
-                                {total}
-                            </span>{" "}
-                            results
-                        </span>
+                <div className="flex flex-wrap items-center gap-1">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8"
+                        disabled={currentPage <= 1 || isBusy}
+                        onClick={() => handleNavClick(1, navUrls.first)}
+                        aria-label="First page"
+                    >
+                        <ChevronsLeft className="h-3.5 w-3.5" />
+                    </Button>
 
-                        {selection && selectedKeys.length > 0 && (
-                            <span className="text-xs font-medium text-primary">
-                                {selectedKeys.length} selected
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8"
+                        disabled={currentPage <= 1 || isBusy}
+                        onClick={() =>
+                            handleNavClick(currentPage - 1, navUrls.prev)
+                        }
+                        aria-label="Previous page"
+                    >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                    </Button>
+
+                    {pageLinks.map((page, index) =>
+                        page === "…" ? (
+                            <span
+                                key={`ellipsis-${index}`}
+                                className="flex h-8 w-8 items-center justify-center text-xs text-muted-foreground"
+                                aria-hidden="true"
+                            >
+                                …
                             </span>
-                        )}
-                    </div>
+                        ) : (
+                            <Button
+                                key={page}
+                                type="button"
+                                variant={
+                                    page === currentPage ? "default" : "ghost"
+                                }
+                                size="icon"
+                                onClick={() => goToPage(page)}
+                                disabled={isBusy}
+                                className={cn(
+                                    "h-8 min-w-8 px-2 text-xs font-medium tabular-nums",
+                                    page === currentPage &&
+                                        "pointer-events-none",
+                                )}
+                                aria-current={
+                                    page === currentPage ? "page" : undefined
+                                }
+                                aria-label={`Page ${page}`}
+                            >
+                                {page}
+                            </Button>
+                        ),
+                    )}
 
-                    <div className="flex items-center gap-1">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            disabled={
-                                currentPage <= 1 ||
-                                (!onPageChange && !paginationLinks.first)
-                            }
-                            onClick={() =>
-                                onPageChange
-                                    ? onPageChange(1)
-                                    : goToUrl(paginationLinks.first)
-                            }
-                            aria-label="First page"
-                        >
-                            <ChevronsLeft className="h-3.5 w-3.5" />
-                        </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8"
+                        disabled={currentPage >= lastPage || isBusy}
+                        onClick={() =>
+                            handleNavClick(currentPage + 1, navUrls.next)
+                        }
+                        aria-label="Next page"
+                    >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
 
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            disabled={
-                                currentPage <= 1 ||
-                                (!onPageChange && !paginationLinks.prev)
-                            }
-                            onClick={() =>
-                                onPageChange
-                                    ? onPageChange(currentPage - 1)
-                                    : goToUrl(paginationLinks.prev)
-                            }
-                            aria-label="Previous page"
-                        >
-                            <ChevronLeft className="h-3.5 w-3.5" />
-                        </Button>
-
-                        {pageLinks.map((page, index) =>
-                            page === "…" ? (
-                                <span
-                                    key={`ellipsis-${index}`}
-                                    className="flex h-8 w-8 items-center justify-center text-xs text-muted-foreground"
-                                >
-                                    …
-                                </span>
-                            ) : (
-                                <motion.button
-                                    key={page}
-                                    type="button"
-                                    whileHover={{ scale: 1.05 }}
-                                    whileTap={{ scale: 0.95 }}
-                                    onClick={() => goToPage(page)}
-                                    disabled={page === currentPage}
-                                    className={cn(
-                                        "flex h-8 min-w-8 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors",
-                                        page === currentPage
-                                            ? "bg-primary text-primary-foreground shadow-sm"
-                                            : "text-foreground hover:bg-muted",
-                                    )}
-                                    aria-current={
-                                        page === currentPage
-                                            ? "page"
-                                            : undefined
-                                    }
-                                    aria-label={`Page ${page}`}
-                                >
-                                    {page}
-                                </motion.button>
-                            ),
-                        )}
-
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            disabled={
-                                currentPage >= lastPage ||
-                                (!onPageChange && !paginationLinks.next)
-                            }
-                            onClick={() =>
-                                onPageChange
-                                    ? onPageChange(currentPage + 1)
-                                    : goToUrl(paginationLinks.next)
-                            }
-                            aria-label="Next page"
-                        >
-                            <ChevronRight className="h-3.5 w-3.5" />
-                        </Button>
-
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            disabled={
-                                currentPage >= lastPage ||
-                                (!onPageChange && !paginationLinks.last)
-                            }
-                            onClick={() =>
-                                onPageChange
-                                    ? onPageChange(lastPage)
-                                    : goToUrl(paginationLinks.last)
-                            }
-                            aria-label="Last page"
-                        >
-                            <ChevronsRight className="h-3.5 w-3.5" />
-                        </Button>
-                    </div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8"
+                        disabled={currentPage >= lastPage || isBusy}
+                        onClick={() => handleNavClick(lastPage, navUrls.last)}
+                        aria-label="Last page"
+                    >
+                        <ChevronsRight className="h-3.5 w-3.5" />
+                    </Button>
                 </div>
             </div>
         </div>

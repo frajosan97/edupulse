@@ -690,6 +690,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         });
     }
 
+
     public function scopeStaff($query)
     {
         return $query->whereHas('roles', fn($q) => $q->whereIn('name', self::STAFF_ROLES));

@@ -1,3 +1,4 @@
+// resources/js/components/partials/student/tabs/profile-tab.tsx
 import {
     BookOpen,
     Building2,
@@ -17,10 +18,8 @@ import {
     Users,
 } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { ProfileSection } from "@/components/ui/profile-section";
 import { DetailRow } from "@/components/ui/detail-row";
-
 import { cn, formatDate } from "@/lib/utils";
 
 import type {
@@ -35,9 +34,64 @@ interface ProfileTabProps {
     student: Student;
 }
 
-/* ------------------------------------------------------------------------- */
-/* Small primitives                                                           */
-/* ------------------------------------------------------------------------- */
+/* -------------------------------------------------------------------------- */
+/* Helpers & Small Primitives                                                 */
+/* -------------------------------------------------------------------------- */
+
+const STATUS_META: Record<
+    string,
+    { label: string; dot: string; text: string }
+> = {
+    active: {
+        label: "Active",
+        dot: "bg-emerald-600",
+        text: "text-emerald-700 dark:text-emerald-400",
+    },
+    enrolled: {
+        label: "Enrolled",
+        dot: "bg-emerald-600",
+        text: "text-emerald-700 dark:text-emerald-400",
+    },
+    completed: {
+        label: "Completed",
+        dot: "bg-sky-600",
+        text: "text-sky-700 dark:text-sky-400",
+    },
+    inactive: {
+        label: "Inactive",
+        dot: "bg-amber-500",
+        text: "text-amber-700 dark:text-amber-400",
+    },
+    suspended: {
+        label: "Suspended",
+        dot: "bg-rose-600",
+        text: "text-rose-700 dark:text-rose-400",
+    },
+    withdrawn: {
+        label: "Withdrawn",
+        dot: "bg-muted-foreground/60",
+        text: "text-muted-foreground",
+    },
+    dropped: {
+        label: "Dropped",
+        dot: "bg-amber-500",
+        text: "text-amber-700 dark:text-amber-400",
+    },
+};
+
+function formatStatusLabel(value: string | null | undefined): string {
+    const key = String(value ?? "")
+        .trim()
+        .toLowerCase();
+    return (
+        STATUS_META[key]?.label ??
+        (key
+            ? key
+                  .replace(/[_-]+/g, " ")
+                  .replace(/\b\w/g, (c) => c.toUpperCase())
+            : "Unknown")
+    );
+}
 
 function EmptyValue() {
     return (
@@ -45,30 +99,48 @@ function EmptyValue() {
     );
 }
 
-function StatusBadge({
+/** Unboxed status dot indicator (zero-pill hairline convention) */
+function StatusIndicator({
     value,
-    active,
+    activeFallback,
 }: {
-    value: string | null;
-    active: boolean;
+    value: string | null | undefined;
+    activeFallback?: boolean;
 }) {
+    const key = String(value ?? "")
+        .trim()
+        .toLowerCase();
+    const mapped = STATUS_META[key];
+
+    const dot = mapped
+        ? mapped.dot
+        : activeFallback === true
+          ? "bg-emerald-600"
+          : activeFallback === false
+            ? "bg-amber-500"
+            : "bg-muted-foreground/60";
+
+    const text = mapped
+        ? mapped.text
+        : activeFallback === true
+          ? "text-emerald-700 dark:text-emerald-400"
+          : activeFallback === false
+            ? "text-amber-700 dark:text-amber-400"
+            : "text-muted-foreground";
+
     return (
-        <Badge
+        <span
             className={cn(
-                "rounded-full border-none px-2.5 py-0.5 text-xs font-semibold capitalize",
-                active
-                    ? "bg-emerald-600 text-white hover:bg-emerald-600/90"
-                    : "bg-amber-500 text-white hover:bg-amber-500/90",
+                "inline-flex items-center gap-1.5 text-xs font-medium",
+                text,
             )}
         >
             <span
-                className={cn(
-                    "mr-1.5 inline-block h-1.5 w-1.5 rounded-full",
-                    active ? "bg-emerald-200" : "bg-amber-200",
-                )}
+                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)}
+                aria-hidden="true"
             />
-            {value || "Unknown"}
-        </Badge>
+            {formatStatusLabel(value)}
+        </span>
     );
 }
 
@@ -87,22 +159,28 @@ function resolveGeo(student: Student): StudentGeo {
     };
 }
 
-/* ------------------------------------------------------------------------- */
-/* Guardians section                                                          */
-/* ------------------------------------------------------------------------- */
+/* -------------------------------------------------------------------------- */
+/* Guardians Section                                                          */
+/* -------------------------------------------------------------------------- */
 
 function GuardiansSection({ student }: { student: Student }) {
     const guardians = student.guardians ?? [];
 
     return (
-        <ProfileSection title="Guardians">
+        <ProfileSection
+            title={
+                guardians.length > 0
+                    ? `Guardians (${guardians.length})`
+                    : "Guardians"
+            }
+        >
             {guardians.length === 0 ? (
-                <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
-                    <Users className="h-4 w-4 shrink-0" />
+                <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+                    <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
                     No guardians linked to this student.
                 </div>
             ) : (
-                <ul className="divide-y divide-border/60">
+                <ul className="divide-y divide-border/70">
                     {guardians.map((g) => (
                         <GuardianRow key={g.id} guardian={g} />
                     ))}
@@ -114,28 +192,49 @@ function GuardiansSection({ student }: { student: Student }) {
 
 function GuardianRow({ guardian: g }: { guardian: StudentGuardian }) {
     const displayName =
-        g.full_name ||
-        [g.first_name, g.last_name].filter(Boolean).join(" ") ||
+        g.full_name?.trim() ||
+        [g.first_name, g.last_name].filter(Boolean).join(" ").trim() ||
         "Unnamed guardian";
 
     const initials = [g.first_name, g.last_name]
-        .filter(Boolean)
-        .map((s) => s.charAt(0).toUpperCase())
+        .filter((s): s is string => Boolean(s && s.trim()))
+        .map((s) => s.trim().charAt(0).toUpperCase())
         .join("")
         .slice(0, 2);
 
+    const roleFlags: { label: string; className: string }[] = [];
+    if (g.is_primary_contact) {
+        roleFlags.push({
+            label: "Primary",
+            className: "text-emerald-700 dark:text-emerald-400",
+        });
+    }
+    if (g.is_emergency_contact) {
+        roleFlags.push({
+            label: "Emergency",
+            className: "text-amber-700 dark:text-amber-400",
+        });
+    }
+    if (g.can_collect) {
+        roleFlags.push({
+            label: "Can collect",
+            className: "text-sky-700 dark:text-sky-400",
+        });
+    }
+
     return (
-        <li className="py-3 first:pt-0 last:pb-0">
-            {/* Vertically centered row */}
-            <div className="flex items-center gap-3">
+        <li className="py-3.5 first:pt-0 last:pb-0">
+            <div className="flex items-start gap-3">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                    {initials || <Users className="h-4 w-4" />}
+                    {initials || (
+                        <Users className="h-4 w-4" aria-hidden="true" />
+                    )}
                 </div>
 
-                <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                         <div className="min-w-0">
-                            <p className="truncate text-sm font-medium leading-5">
+                            <p className="truncate text-sm font-medium leading-5 text-foreground">
                                 {displayName}
                             </p>
                             {g.relationship && (
@@ -145,49 +244,51 @@ function GuardianRow({ guardian: g }: { guardian: StudentGuardian }) {
                             )}
                         </div>
 
-                        <div className="flex shrink-0 flex-wrap items-center gap-1">
-                            {g.is_primary_contact && (
-                                <Badge
-                                    variant="outline"
-                                    className="rounded-full border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                >
-                                    Primary
-                                </Badge>
-                            )}
-                            {g.is_emergency_contact && (
-                                <Badge
-                                    variant="outline"
-                                    className="rounded-full border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
-                                >
-                                    Emergency
-                                </Badge>
-                            )}
-                            {g.can_collect && (
-                                <Badge
-                                    variant="outline"
-                                    className="rounded-full border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-300"
-                                >
-                                    Can collect
-                                </Badge>
-                            )}
-                        </div>
+                        {roleFlags.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-x-2 text-[11px] font-medium">
+                                {roleFlags.map((flag, idx) => (
+                                    <span
+                                        key={flag.label}
+                                        className="inline-flex items-center gap-2"
+                                    >
+                                        {idx > 0 && (
+                                            <span
+                                                className="text-border"
+                                                aria-hidden="true"
+                                            >
+                                                ·
+                                            </span>
+                                        )}
+                                        <span className={flag.className}>
+                                            {flag.label}
+                                        </span>
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
 
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         {g.phone && (
                             <a
                                 href={`tel:${g.phone}`}
-                                className="inline-flex items-center gap-1.5 text-emerald-600 hover:underline dark:text-emerald-400"
+                                className="inline-flex items-center gap-1.5 font-mono text-primary hover:underline"
                             >
-                                <Phone className="h-3 w-3 shrink-0" />
+                                <Phone
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                />
                                 {g.phone}
                             </a>
                         )}
                         {g.alternative_phone && (
-                            <span className="inline-flex items-center gap-1.5">
-                                <Phone className="h-3 w-3 shrink-0" />
+                            <span className="inline-flex items-center gap-1.5 font-mono">
+                                <Phone
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                />
                                 {g.alternative_phone}
-                                <span className="text-muted-foreground/70">
+                                <span className="font-sans text-[11px] text-muted-foreground/70">
                                     (alt)
                                 </span>
                             </span>
@@ -195,9 +296,12 @@ function GuardianRow({ guardian: g }: { guardian: StudentGuardian }) {
                         {g.email && (
                             <a
                                 href={`mailto:${g.email}`}
-                                className="inline-flex items-center gap-1.5 break-all text-blue-600 hover:underline dark:text-blue-400"
+                                className="inline-flex items-center gap-1.5 break-all text-primary hover:underline"
                             >
-                                <Mail className="h-3 w-3 shrink-0" />
+                                <Mail
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                />
                                 {g.email}
                             </a>
                         )}
@@ -208,7 +312,10 @@ function GuardianRow({ guardian: g }: { guardian: StudentGuardian }) {
                         )}
                         {g.residential_address && (
                             <span className="inline-flex items-center gap-1.5">
-                                <MapPin className="h-3 w-3 shrink-0" />
+                                <MapPin
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                />
                                 {g.residential_address}
                             </span>
                         )}
@@ -219,34 +326,37 @@ function GuardianRow({ guardian: g }: { guardian: StudentGuardian }) {
     );
 }
 
-/* ------------------------------------------------------------------------- */
-/* Enrolment history section                                                  */
-/* ------------------------------------------------------------------------- */
+/* -------------------------------------------------------------------------- */
+/* Enrolment History Section                                                  */
+/* -------------------------------------------------------------------------- */
 
 type HistoryRow =
     | (ClassEnrolmentHistoryRow & { kind: "class" })
     | (ProgrammeEnrolmentHistoryRow & { kind: "programme" });
 
 function EnrolmentHistorySection({ student }: { student: Student }) {
+    const classHistory = student.class_enrolment_history ?? [];
+    const programmeHistory = student.programme_enrolment_history ?? [];
+
     const rows: HistoryRow[] = student.is_school_level
-        ? student.class_enrolment_history.map((r) => ({
-              ...r,
-              kind: "class" as const,
-          }))
-        : student.programme_enrolment_history.map((r) => ({
-              ...r,
-              kind: "programme" as const,
-          }));
+        ? classHistory.map((r) => ({ ...r, kind: "class" as const }))
+        : programmeHistory.map((r) => ({ ...r, kind: "programme" as const }));
 
     return (
-        <ProfileSection title="Enrolment History">
+        <ProfileSection
+            title={
+                rows.length > 0
+                    ? `Enrolment History (${rows.length})`
+                    : "Enrolment History"
+            }
+        >
             {rows.length === 0 ? (
-                <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
-                    <History className="h-4 w-4 shrink-0" />
+                <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+                    <History className="h-4 w-4 shrink-0" aria-hidden="true" />
                     No enrolment history recorded.
                 </div>
             ) : (
-                <ul className="divide-y divide-border/60">
+                <ul className="divide-y divide-border/70">
                     {rows.map((row) => (
                         <HistoryRowItem
                             key={`${row.kind}-${row.id}`}
@@ -292,25 +402,24 @@ function HistoryRowItem({
     );
 
     return (
-        <li className="py-3 first:pt-0 last:pb-0">
-            {/* Vertically centered row */}
-            <div className="flex items-center gap-3">
-                {/* Status dot — vertically centered */}
+        <li className="py-3.5 first:pt-0 last:pb-0">
+            <div className="flex items-start gap-3">
                 <span
                     className={cn(
-                        "h-2.5 w-2.5 shrink-0 rounded-full ring-2",
+                        "mt-1.5 h-2 w-2 shrink-0 rounded-full",
                         isCurrent
-                            ? "bg-emerald-500 ring-emerald-200 dark:ring-emerald-900"
+                            ? "bg-emerald-600"
                             : isPositiveStatus
-                              ? "bg-sky-500 ring-sky-200 dark:ring-sky-900"
-                              : "bg-muted-foreground/40 ring-muted",
+                              ? "bg-sky-600"
+                              : "bg-muted-foreground/50",
                     )}
+                    aria-hidden="true"
                 />
 
-                <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <div className="min-w-0">
-                            <p className="truncate text-sm font-medium leading-5">
+                            <p className="truncate text-sm font-medium leading-5 text-foreground">
                                 {title}
                             </p>
                             {subtitle && (
@@ -321,46 +430,43 @@ function HistoryRowItem({
                         </div>
 
                         {isCurrent && (
-                            <Badge
-                                variant="outline"
-                                className="shrink-0 rounded-full border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
-                            >
+                            <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                                 Current
-                            </Badge>
+                            </span>
                         )}
                     </div>
 
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                         {row.enrolment_date && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-xs text-muted-foreground">
-                                <CalendarDays className="h-3 w-3" />
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                                <CalendarDays
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                />
                                 Enrolled {formatDate(row.enrolment_date)}
                             </span>
                         )}
 
                         {row.completion_date && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-xs text-muted-foreground">
-                                <CheckCircle2 className="h-3 w-3" />
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                                <CheckCircle2
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                />
                                 Completed {formatDate(row.completion_date)}
                             </span>
                         )}
 
                         {row.status && (
-                            <span
-                                className={cn(
-                                    "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium capitalize",
-                                    isPositiveStatus
-                                        ? "bg-emerald-100/70 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                        : "bg-amber-100/70 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
-                                )}
-                            >
-                                {row.status}
-                            </span>
+                            <StatusIndicator
+                                value={row.status}
+                                activeFallback={isPositiveStatus}
+                            />
                         )}
                     </div>
 
                     {row.remarks && (
-                        <p className="mt-1.5 border-l-2 border-muted-foreground/20 pl-2 text-xs italic text-muted-foreground">
+                        <p className="pt-1 text-xs italic leading-relaxed text-muted-foreground">
                             {row.remarks}
                         </p>
                     )}
@@ -370,9 +476,9 @@ function HistoryRowItem({
     );
 }
 
-/* ------------------------------------------------------------------------- */
+/* -------------------------------------------------------------------------- */
 /* ProfileTab                                                                 */
-/* ------------------------------------------------------------------------- */
+/* -------------------------------------------------------------------------- */
 
 export function ProfileTab({ student }: ProfileTabProps) {
     const displayName = student.name?.trim() || "Unnamed student";
@@ -382,29 +488,37 @@ export function ProfileTab({ student }: ProfileTabProps) {
     const classEnrolment = student.class_enrolment;
     const programmeEnrolment = student.programme_enrolment;
 
-    const isSchoolLevel = student.is_school_level;
-    const isTertiaryLevel = student.is_tertiary_level;
+    const isSchoolLevel = Boolean(student.is_school_level);
+    const isTertiaryLevel = Boolean(student.is_tertiary_level);
 
     const geo = resolveGeo(student);
-
     const hasGeo = Boolean(
-        geo.county_id || geo.constituency_id || geo.ward_id || geo.location_id,
+        geo.county_id ||
+        geo.county_name ||
+        geo.constituency_id ||
+        geo.constituency_name ||
+        geo.ward_id ||
+        geo.ward_name ||
+        geo.location_id ||
+        geo.location_name,
     );
 
     return (
         <div className="grid gap-5 md:grid-cols-2">
-            {/* Left column */}
+            {/* Left Column */}
             <div className="space-y-5">
                 <ProfileSection title="Personal Information">
                     <DetailRow icon={UserIcon} label="Full Name">
-                        <span className="font-medium">{displayName}</span>
+                        <span className="font-medium text-foreground">
+                            {displayName}
+                        </span>
                     </DetailRow>
 
                     <DetailRow icon={Mail} label="Email">
                         {student.email ? (
                             <a
                                 href={`mailto:${student.email}`}
-                                className="break-all text-blue-600 hover:underline dark:text-blue-400"
+                                className="break-all text-primary hover:underline"
                             >
                                 {student.email}
                             </a>
@@ -417,7 +531,7 @@ export function ProfileTab({ student }: ProfileTabProps) {
                         {student.phone ? (
                             <a
                                 href={`tel:${student.phone}`}
-                                className="text-emerald-600 hover:underline dark:text-emerald-400"
+                                className="font-mono text-primary hover:underline"
                             >
                                 {student.phone}
                             </a>
@@ -433,22 +547,26 @@ export function ProfileTab({ student }: ProfileTabProps) {
 
                 <ProfileSection title="Admission Information">
                     <DetailRow icon={Hash} label="Admission Number">
-                        <span className="font-medium">
-                            {student.admission_number || <EmptyValue />}
-                        </span>
+                        {student.admission_number ? (
+                            <span className="font-mono font-medium text-foreground">
+                                {student.admission_number}
+                            </span>
+                        ) : (
+                            <EmptyValue />
+                        )}
                     </DetailRow>
 
                     <DetailRow icon={CheckCircle2} label="Student Status">
-                        <StatusBadge
+                        <StatusIndicator
                             value={student.student_status}
-                            active={isActive}
+                            activeFallback={isActive}
                         />
                     </DetailRow>
 
                     <DetailRow icon={ShieldCheck} label="Account Status">
-                        <StatusBadge
+                        <StatusIndicator
                             value={student.status}
-                            active={isAccountActive}
+                            activeFallback={isAccountActive}
                         />
                     </DetailRow>
                 </ProfileSection>
@@ -474,7 +592,7 @@ export function ProfileTab({ student }: ProfileTabProps) {
                 )}
             </div>
 
-            {/* Right column */}
+            {/* Right Column */}
             <div className="space-y-5">
                 {isSchoolLevel && classEnrolment && (
                     <ProfileSection title="Academic Placement">
@@ -493,9 +611,13 @@ export function ProfileTab({ student }: ProfileTabProps) {
                         </DetailRow>
 
                         <DetailRow icon={CheckCircle2} label="Enrolment Status">
-                            <span className="capitalize">
-                                {classEnrolment.status || <EmptyValue />}
-                            </span>
+                            {classEnrolment.status ? (
+                                <StatusIndicator
+                                    value={classEnrolment.status}
+                                />
+                            ) : (
+                                <EmptyValue />
+                            )}
                         </DetailRow>
                     </ProfileSection>
                 )}
@@ -519,9 +641,13 @@ export function ProfileTab({ student }: ProfileTabProps) {
                         </DetailRow>
 
                         <DetailRow icon={CheckCircle2} label="Enrolment Status">
-                            <span className="capitalize">
-                                {programmeEnrolment.status || <EmptyValue />}
-                            </span>
+                            {programmeEnrolment.status ? (
+                                <StatusIndicator
+                                    value={programmeEnrolment.status}
+                                />
+                            ) : (
+                                <EmptyValue />
+                            )}
                         </DetailRow>
                     </ProfileSection>
                 )}

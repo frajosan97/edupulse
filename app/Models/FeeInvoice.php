@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class FeeInvoice extends Model
 {
@@ -223,7 +224,7 @@ class FeeInvoice extends Model
     {
         return $this->balance > 0
             && $this->due_date !== null
-            && $this->due_date->isPast()
+            && Carbon::parse($this->due_date)->isPast()
             && !in_array($this->status, ['draft', 'cancelled', 'paid'], true);
     }
 

@@ -1,51 +1,82 @@
-
+// resources/js/components/contact.tsx
 import { useForm, Link } from "@inertiajs/react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
     Check,
     Clock,
+    Copy,
     Loader2,
     Mail,
     MapPin,
     Phone,
     Send,
 } from "lucide-react";
-import { useState } from "react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    type FormEvent,
+    type ReactNode,
+} from "react";
 
+import { useAppData } from "@/hooks/use-app-data";
 import { shell } from "@/lib/tokens";
 
-const inputCls =
-    "w-full rounded-lg border border-border bg-background px-4 py-2.5 text-[15px] text-foreground placeholder:text-muted-foreground transition outline-none focus:border-primary focus:ring-2 focus:ring-ring/30";
+const baseInputCls =
+    "w-full rounded-none border bg-background px-4 py-3 text-base text-foreground placeholder:text-muted-foreground transition-colors outline-none focus-visible:ring-2";
+
+function inputClass(hasError?: string): string {
+    return hasError
+        ? `${baseInputCls} border-destructive focus-visible:border-destructive focus-visible:ring-destructive/25`
+        : `${baseInputCls} border-border focus-visible:border-primary focus-visible:ring-ring/30`;
+}
+
+function sanitizePhoneHref(raw: string): string {
+    const cleaned = raw.replace(/[^\d+]/g, "");
+    return cleaned ? `tel:${cleaned}` : "";
+}
 
 interface FieldProps {
-    label: string;
+    label?: string;
     htmlFor: string;
     error?: string;
+    hint?: ReactNode;
     className?: string;
-    children: React.ReactNode;
+    children: ReactNode;
 }
 
 function Field({
     label,
     htmlFor,
     error,
+    hint,
     className = "",
     children,
 }: FieldProps) {
     return (
         <div className={className}>
-            <label
-                htmlFor={htmlFor}
-                className="mb-1.5 block text-sm font-semibold text-foreground"
-            >
-                {label}
-            </label>
+            {(label || hint) && (
+                <div className="mb-2 flex items-baseline justify-between gap-2">
+                    {label ? (
+                        <label
+                            htmlFor={htmlFor}
+                            className="block text-[15px] font-semibold text-foreground"
+                        >
+                            {label}
+                        </label>
+                    ) : (
+                        <span />
+                    )}
+                    {hint}
+                </div>
+            )}
 
             {children}
 
             {error && (
                 <p
-                    className="mt-1 text-xs font-medium text-destructive"
+                    id={`${htmlFor}-error`}
+                    className="mt-1.5 text-[13px] font-medium text-destructive"
                     role="alert"
                 >
                     {error}
@@ -55,141 +86,288 @@ function Field({
     );
 }
 
-export default function Contact() {
-    const { data, setData, post, processing, errors, reset } = useForm({
-        name: "",
-        email: "",
-        subject: "",
-        message: "",
-        accept: false as boolean,
-    });
+interface ContactProps {
+    eyebrow?: string;
+    heading?: string;
+    subheading?: string;
+    actionUrl?: string;
+    privacyUrl?: string;
+    phone?: string | null;
+    email?: string | null;
+    address?: string | null;
+    responsePromise?: string;
+}
+
+const NEXT_STEPS = [
+    "We review your message and route it to the right team member.",
+    "We reply within one working day.",
+    "You get clear answers, a walkthrough, or a tailored quote.",
+];
+
+const MESSAGE_MAX = 2000;
+
+export default function Contact({
+    eyebrow = "Contact",
+    heading = "Let's get you started",
+    subheading = "Tell us what you need. We will set up a demo, answer your questions, or send a tailored quote.",
+    actionUrl,
+    privacyUrl = "/privacy",
+    phone,
+    email,
+    address,
+    responsePromise = "We reply within one working day.",
+}: ContactProps) {
+    const { contacts } = useAppData();
+    const reduceMotion = useReducedMotion();
+
+    const { data, setData, post, processing, errors, reset, clearErrors } =
+        useForm({
+            name: "",
+            email: "",
+            subject: "",
+            message: "",
+            accept: false as boolean,
+        });
 
     const [sent, setSent] = useState(false);
     const [sentName, setSentName] = useState("");
+    const [copiedKey, setCopiedKey] = useState<string | null>(null);
+    const copyTimer = useRef<number | null>(null);
 
-    const submit = (e: React.FormEvent) => {
+    useEffect(() => {
+        return () => {
+            if (copyTimer.current !== null) {
+                window.clearTimeout(copyTimer.current);
+            }
+        };
+    }, []);
+
+    const resolvedPhone = (phone ?? contacts?.phone ?? "").trim();
+    const resolvedEmail = (email ?? contacts?.email ?? "").trim();
+    const resolvedAddress = (address ?? contacts?.address ?? "").trim();
+
+    const details = [
+        resolvedPhone
+            ? {
+                  key: "phone",
+                  icon: Phone,
+                  label: "Call us",
+                  value: resolvedPhone,
+                  href: sanitizePhoneHref(resolvedPhone),
+                  copyable: true,
+              }
+            : null,
+        resolvedEmail
+            ? {
+                  key: "email",
+                  icon: Mail,
+                  label: "Email us",
+                  value: resolvedEmail,
+                  href: `mailto:${resolvedEmail}`,
+                  copyable: true,
+              }
+            : null,
+        resolvedAddress
+            ? {
+                  key: "address",
+                  icon: MapPin,
+                  label: "Visit us",
+                  value: resolvedAddress,
+                  href: "",
+                  copyable: false,
+              }
+            : null,
+    ].filter((item): item is NonNullable<typeof item> => item !== null);
+
+    const handleCopy = async (key: string, value: string) => {
+        try {
+            await navigator.clipboard.writeText(value);
+            setCopiedKey(key);
+            if (copyTimer.current !== null) {
+                window.clearTimeout(copyTimer.current);
+            }
+            copyTimer.current = window.setTimeout(
+                () => setCopiedKey(null),
+                1800,
+            );
+        } catch {
+            // Clipboard may be unavailable in restricted contexts.
+        }
+    };
+
+    const submit = (e: FormEvent) => {
         e.preventDefault();
+        const submittedName = data.name.trim();
+        const target =
+            actionUrl ||
+            (typeof window !== "undefined"
+                ? window.location.pathname
+                : "/contact");
 
-        post(window.location.pathname, {
+        post(target, {
             preserveScroll: true,
             onSuccess: () => {
-                setSentName(data.name);
+                setSentName(submittedName);
                 setSent(true);
                 reset();
+                clearErrors();
             },
         });
     };
 
-    const details = [
-        {
-            icon: Phone,
-            label: "Call us",
-            value: "+254796594366",
-            href: "tel:+254796594366",
-        },
-        {
-            icon: Mail,
-            label: "Email us",
-            value: "info@edupulse.co.ke",
-            href: "mailto:info@edupulse.co.ke",
-        },
-        {
-            icon: MapPin,
-            label: "Visit us",
-            value: "222-90200 Kitui",
-        },
-    ];
+    const updateField = <K extends keyof typeof data>(
+        field: K,
+        value: (typeof data)[K],
+    ) => {
+        setData((prev) => ({ ...prev, [field]: value }));
+        if (errors[field]) {
+            clearErrors(field);
+        }
+    };
+
+    const remaining = MESSAGE_MAX - data.message.length;
 
     return (
         <section
             id="contact"
-            className="scroll-mt-20 bg-background py-12 sm:py-16 lg:py-20"
+            className="scroll-mt-20 bg-background py-16 sm:py-24"
         >
             <div
-                className={`${shell} grid gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-12`}
+                className={`${shell} grid gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16`}
             >
                 {/* Left: contact details */}
                 <motion.div
-                    initial={{ opacity: 0, x: -24 }}
-                    whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true, margin: "-80px" }}
+                    initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: "some" }}
                     transition={{
-                        duration: 0.6,
+                        duration: reduceMotion ? 0 : 0.45,
                         ease: [0.22, 1, 0.36, 1],
                     }}
                     className="lg:sticky lg:top-24 lg:self-start"
                 >
-                    <span className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-primary">
-                        Contact
-                    </span>
-
-                    <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-                        Let&apos;s get you started
-                    </h2>
-
-                    <p className="mt-4 max-w-md text-base leading-relaxed text-muted-foreground sm:text-lg">
-                        Tell us what you need. We will set up a demo, answer
-                        your questions, or send a tailored quote.
+                    <p className="inline-flex items-center gap-3 text-xs font-bold uppercase tracking-[0.18em] text-primary sm:text-[13px]">
+                        <span
+                            className="h-[2px] w-8 bg-primary"
+                            aria-hidden="true"
+                        />
+                        {eyebrow}
                     </p>
 
-                    <ul className="mt-8 space-y-3">
-                        {details.map(({ icon: Icon, label, value, href }) => {
-                            const inner = (
-                                <>
-                                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                                        <Icon size={20} />
-                                    </span>
+                    <h2 className="mt-4 text-4xl font-extrabold leading-[1.06] tracking-[-0.03em] text-foreground sm:text-5xl">
+                        {heading}
+                    </h2>
 
-                                    <span className="min-w-0">
-                                        <span className="block text-xs font-medium text-muted-foreground">
-                                            {label}
-                                        </span>
+                    <p className="mt-5 max-w-md text-base leading-[1.68] text-muted-foreground sm:text-lg">
+                        {subheading}
+                    </p>
 
-                                        <span className="block truncate text-[15px] font-semibold text-foreground">
-                                            {value}
-                                        </span>
-                                    </span>
-                                </>
-                            );
+                    {details.length > 0 && (
+                        <ul className="mt-9 space-y-3">
+                            {details.map(
+                                ({
+                                    key,
+                                    icon: Icon,
+                                    label,
+                                    value,
+                                    href,
+                                    copyable,
+                                }) => {
+                                    const isCopied = copiedKey === key;
+                                    const body = (
+                                        <>
+                                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                                                <Icon
+                                                    className="h-5 w-5"
+                                                    strokeWidth={1.8}
+                                                    aria-hidden="true"
+                                                />
+                                            </span>
 
-                            const cls =
-                                "flex items-center gap-4 rounded-xl border border-border bg-card p-3 pr-5 transition-colors";
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                                                    {label}
+                                                </span>
+                                                <span className="mt-0.5 block truncate text-base font-bold text-foreground">
+                                                    {value}
+                                                </span>
+                                            </span>
+                                        </>
+                                    );
 
-                            return (
-                                <li key={label}>
-                                    {href ? (
-                                        <a
-                                            href={href}
-                                            className={`${cls} hover:border-primary/40 hover:bg-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+                                    return (
+                                        <li
+                                            key={key}
+                                            className="group flex items-center gap-3 rounded-none border border-border bg-card p-3.5 transition-colors duration-150 hover:border-primary/45 hover:bg-muted/40"
                                         >
-                                            {inner}
-                                        </a>
-                                    ) : (
-                                        <div className={cls}>{inner}</div>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
+                                            {href ? (
+                                                <a
+                                                    href={href}
+                                                    className="flex min-w-0 flex-1 items-center gap-4 rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                                >
+                                                    {body}
+                                                </a>
+                                            ) : (
+                                                <div className="flex min-w-0 flex-1 items-center gap-4">
+                                                    {body}
+                                                </div>
+                                            )}
 
-                    <div className="mt-8 rounded-xl border border-primary/15 bg-primary/5 p-5">
-                        <h3 className="flex items-center gap-2 text-[15px] font-bold text-foreground">
-                            <Clock size={17} className="text-primary" />
+                                            {copyable && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        handleCopy(key, value)
+                                                    }
+                                                    aria-label={`Copy ${label.toLowerCase()}`}
+                                                    title={
+                                                        isCopied
+                                                            ? "Copied"
+                                                            : "Copy"
+                                                    }
+                                                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-none border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                >
+                                                    {isCopied ? (
+                                                        <Check
+                                                            className="h-4 w-4 text-primary"
+                                                            aria-hidden="true"
+                                                        />
+                                                    ) : (
+                                                        <Copy
+                                                            className="h-4 w-4"
+                                                            aria-hidden="true"
+                                                        />
+                                                    )}
+                                                </button>
+                                            )}
+                                        </li>
+                                    );
+                                },
+                            )}
+                        </ul>
+                    )}
+
+                    <div className="mt-9 border-t border-border pt-7">
+                        <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.12em] text-foreground">
+                            <Clock
+                                className="h-4 w-4 text-primary"
+                                aria-hidden="true"
+                            />
                             What happens next
                         </h3>
 
-                        <ol className="mt-3 space-y-2.5 text-sm text-muted-foreground">
-                            {[
-                                "We read your message and match you with a team member.",
-                                "We reply to you within one working day.",
-                                "You get answers, a walkthrough, or a quote.",
-                            ].map((step, index) => (
-                                <li key={step} className="flex gap-3">
-                                    <span className="font-bold text-primary">
-                                        {index + 1}.
+                        <ol className="mt-5 space-y-3.5 text-[15px] text-muted-foreground">
+                            {NEXT_STEPS.map((step, index) => (
+                                <li
+                                    key={step}
+                                    className="flex items-start gap-3.5"
+                                >
+                                    <span className="mt-0.5 font-mono text-sm font-bold tabular-nums text-primary">
+                                        {String(index + 1).padStart(2, "0")}
                                     </span>
-
-                                    {step}
+                                    <span className="leading-relaxed">
+                                        {step}
+                                    </span>
                                 </li>
                             ))}
                         </ol>
@@ -198,56 +376,58 @@ export default function Contact() {
 
                 {/* Right: contact form */}
                 <motion.div
-                    initial={{ opacity: 0, x: 24 }}
-                    whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true, margin: "-80px" }}
+                    initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: "some" }}
                     transition={{
-                        duration: 0.6,
+                        duration: reduceMotion ? 0 : 0.45,
                         ease: [0.22, 1, 0.36, 1],
-                        delay: 0.1,
+                        delay: reduceMotion ? 0 : 0.06,
                     }}
-                    className="rounded-2xl bg-card p-5 shadow-lg shadow-foreground/5 sm:p-8"
+                    className="rounded-none border border-border border-t-2 border-t-primary bg-card p-6 sm:p-9"
                 >
                     <AnimatePresence mode="wait">
                         {sent ? (
                             <motion.div
                                 key="sent"
-                                initial={{ opacity: 0, scale: 0.95 }}
+                                initial={
+                                    reduceMotion
+                                        ? false
+                                        : { opacity: 0, scale: 0.97 }
+                                }
                                 animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0 }}
-                                className="flex min-h-[420px] flex-col items-center justify-center text-center"
+                                exit={reduceMotion ? undefined : { opacity: 0 }}
+                                transition={{
+                                    duration: reduceMotion ? 0 : 0.25,
+                                }}
+                                className="flex min-h-[440px] flex-col items-center justify-center text-center"
                                 role="status"
+                                aria-live="polite"
                             >
-                                <motion.span
-                                    initial={{ scale: 0 }}
-                                    animate={{ scale: 1 }}
-                                    transition={{
-                                        type: "spring",
-                                        stiffness: 260,
-                                        damping: 16,
-                                        delay: 0.1,
-                                    }}
-                                    className="flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground"
-                                >
-                                    <Check size={32} strokeWidth={3} />
-                                </motion.span>
+                                <span className="flex h-16 w-16 items-center justify-center rounded-none bg-primary text-primary-foreground">
+                                    <Check
+                                        className="h-8 w-8"
+                                        strokeWidth={2.5}
+                                        aria-hidden="true"
+                                    />
+                                </span>
 
-                                <h3 className="mt-5 text-2xl font-bold text-foreground">
+                                <h3 className="mt-6 text-3xl font-extrabold tracking-[-0.025em] text-foreground">
                                     Message sent
                                 </h3>
 
-                                <p className="mt-2 max-w-sm text-muted-foreground">
+                                <p className="mt-3 max-w-sm text-base leading-relaxed text-muted-foreground">
                                     {sentName
                                         ? `Thanks, ${sentName.split(" ")[0]}. `
                                         : "Thank you. "}
-                                    We received your message and will reply
-                                    within one working day.
+                                    We received your message and will get back
+                                    to you shortly.
                                 </p>
 
                                 <button
                                     type="button"
                                     onClick={() => setSent(false)}
-                                    className="mt-6 rounded-lg border-2 border-primary px-5 py-2.5 font-semibold text-primary transition-colors hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    className="mt-7 rounded-none border border-primary bg-background px-6 py-3 text-sm font-bold uppercase tracking-[0.1em] text-primary transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                                 >
                                     Send another message
                                 </button>
@@ -257,10 +437,13 @@ export default function Contact() {
                                 key="form"
                                 onSubmit={submit}
                                 noValidate
-                                exit={{ opacity: 0 }}
-                                className="space-y-5"
+                                exit={reduceMotion ? undefined : { opacity: 0 }}
+                                transition={{
+                                    duration: reduceMotion ? 0 : 0.15,
+                                }}
+                                className="space-y-6"
                             >
-                                <div className="grid gap-5 sm:grid-cols-2">
+                                <div className="grid gap-6 sm:grid-cols-2">
                                     <Field
                                         label="Your name"
                                         htmlFor="c-name"
@@ -268,12 +451,21 @@ export default function Contact() {
                                     >
                                         <input
                                             id="c-name"
-                                            className={inputCls}
+                                            className={inputClass(errors.name)}
                                             autoComplete="name"
-                                            placeholder="Jane Mwende"
+                                            placeholder="Full name"
                                             value={data.name}
+                                            aria-invalid={Boolean(errors.name)}
+                                            aria-describedby={
+                                                errors.name
+                                                    ? "c-name-error"
+                                                    : undefined
+                                            }
                                             onChange={(e) =>
-                                                setData("name", e.target.value)
+                                                updateField(
+                                                    "name",
+                                                    e.target.value,
+                                                )
                                             }
                                             required
                                         />
@@ -287,12 +479,21 @@ export default function Contact() {
                                         <input
                                             id="c-email"
                                             type="email"
-                                            className={inputCls}
+                                            className={inputClass(errors.email)}
                                             autoComplete="email"
-                                            placeholder="you@school.ac.ke"
+                                            placeholder="you@example.com"
                                             value={data.email}
+                                            aria-invalid={Boolean(errors.email)}
+                                            aria-describedby={
+                                                errors.email
+                                                    ? "c-email-error"
+                                                    : undefined
+                                            }
                                             onChange={(e) =>
-                                                setData("email", e.target.value)
+                                                updateField(
+                                                    "email",
+                                                    e.target.value,
+                                                )
                                             }
                                             required
                                         />
@@ -306,11 +507,20 @@ export default function Contact() {
                                 >
                                     <input
                                         id="c-subject"
-                                        className={inputCls}
+                                        className={inputClass(errors.subject)}
                                         placeholder="How can we help?"
                                         value={data.subject}
+                                        aria-invalid={Boolean(errors.subject)}
+                                        aria-describedby={
+                                            errors.subject
+                                                ? "c-subject-error"
+                                                : undefined
+                                        }
                                         onChange={(e) =>
-                                            setData("subject", e.target.value)
+                                            updateField(
+                                                "subject",
+                                                e.target.value,
+                                            )
                                         }
                                         required
                                     />
@@ -320,32 +530,50 @@ export default function Contact() {
                                     label="Message"
                                     htmlFor="c-message"
                                     error={errors.message}
+                                    hint={
+                                        <span
+                                            className={`font-mono text-xs font-medium tabular-nums ${
+                                                remaining < 100
+                                                    ? "text-destructive"
+                                                    : "text-muted-foreground"
+                                            }`}
+                                        >
+                                            {data.message.length}/{MESSAGE_MAX}
+                                        </span>
+                                    }
                                 >
                                     <textarea
                                         id="c-message"
                                         rows={6}
-                                        maxLength={2000}
-                                        className={`${inputCls} resize-none`}
-                                        placeholder="Tell us about your school, what you need, and any questions you have…"
+                                        maxLength={MESSAGE_MAX}
+                                        className={`${inputClass(errors.message)} resize-y`}
+                                        placeholder="Share a few details about what you need and any questions you have…"
                                         value={data.message}
+                                        aria-invalid={Boolean(errors.message)}
+                                        aria-describedby={
+                                            errors.message
+                                                ? "c-message-error"
+                                                : undefined
+                                        }
                                         onChange={(e) =>
-                                            setData("message", e.target.value)
+                                            updateField(
+                                                "message",
+                                                e.target.value,
+                                            )
                                         }
                                         required
                                     />
                                 </Field>
 
-                                <Field
-                                    label="Privacy policy"
-                                    htmlFor="c-accept"
-                                    error={errors.accept}
-                                >
+                                <Field htmlFor="c-accept" error={errors.accept}>
                                     <label
                                         htmlFor="c-accept"
-                                        className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-                                            data.accept
-                                                ? "border-primary/40 bg-primary/5"
-                                                : "border-border bg-background hover:bg-accent/40"
+                                        className={`flex cursor-pointer items-start gap-3.5 rounded-none border p-4 transition-colors ${
+                                            errors.accept
+                                                ? "border-destructive/70 bg-destructive/5"
+                                                : data.accept
+                                                  ? "border-primary/50 bg-primary/5"
+                                                  : "border-border bg-background hover:bg-muted/40"
                                         }`}
                                     >
                                         <span className="relative mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
@@ -354,8 +582,16 @@ export default function Contact() {
                                                 type="checkbox"
                                                 className="peer sr-only"
                                                 checked={data.accept}
+                                                aria-invalid={Boolean(
+                                                    errors.accept,
+                                                )}
+                                                aria-describedby={
+                                                    errors.accept
+                                                        ? "c-accept-error"
+                                                        : undefined
+                                                }
                                                 onChange={(e) =>
-                                                    setData(
+                                                    updateField(
                                                         "accept",
                                                         e.target.checked,
                                                     )
@@ -364,63 +600,66 @@ export default function Contact() {
                                             />
                                             <span
                                                 aria-hidden="true"
-                                                className="flex h-5 w-5 items-center justify-center rounded-md border border-border bg-background transition peer-checked:border-primary peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background"
+                                                className="flex h-5 w-5 items-center justify-center rounded-none border border-border bg-background transition peer-checked:border-primary peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background"
                                             >
                                                 <Check
-                                                    size={14}
-                                                    strokeWidth={3}
-                                                    className={`text-primary-foreground transition-opacity ${
+                                                    className={`h-3.5 w-3.5 text-primary-foreground transition-opacity ${
                                                         data.accept
                                                             ? "opacity-100"
                                                             : "opacity-0"
                                                     }`}
+                                                    strokeWidth={3}
                                                 />
                                             </span>
                                         </span>
 
-                                        <span className="text-sm leading-relaxed text-muted-foreground">
+                                        <span className="text-[15px] leading-relaxed text-muted-foreground">
                                             I agree to the{" "}
                                             <Link
-                                                href="/privacy"
+                                                href={privacyUrl}
                                                 onClick={(e) =>
                                                     e.stopPropagation()
                                                 }
-                                                className="font-semibold text-primary underline-offset-2 hover:underline"
+                                                className="font-semibold text-primary underline-offset-4 hover:underline"
                                             >
                                                 privacy policy
                                             </Link>
-                                            . We only use your details to reply
-                                            to this message and never share them
-                                            with third parties.
+                                            . Your details are only used to
+                                            reply to this inquiry and are never
+                                            shared with third parties.
                                         </span>
                                     </label>
                                 </Field>
 
-                                <motion.button
+                                <button
                                     type="submit"
                                     disabled={processing}
-                                    whileTap={{ scale: 0.98 }}
-                                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-3.5 text-base font-bold text-primary-foreground shadow-lg shadow-primary/20 transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-70"
+                                    className="flex w-full items-center justify-center gap-2.5 rounded-none bg-primary py-4 text-[15px] font-bold uppercase tracking-[0.12em] text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-70"
                                 >
                                     {processing ? (
                                         <>
                                             <Loader2
-                                                size={18}
-                                                className="animate-spin"
+                                                className="h-5 w-5 animate-spin"
+                                                aria-hidden="true"
                                             />
                                             Sending…
                                         </>
                                     ) : (
                                         <>
-                                            <Send size={18} />
+                                            <Send
+                                                className="h-4 w-4"
+                                                aria-hidden="true"
+                                            />
                                             Send message
                                         </>
                                     )}
-                                </motion.button>
+                                </button>
 
-                                <p className="text-center text-xs text-muted-foreground">
-                                    We reply within one working day.
-                                </p>
+                                {responsePromise && (
+                                    <p className="text-center text-sm text-muted-foreground">
+                                        {responsePromise}
+                                    </p>
+                                )}
                             </motion.form>
                         )}
                     </AnimatePresence>

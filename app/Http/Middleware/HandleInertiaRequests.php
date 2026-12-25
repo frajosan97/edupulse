@@ -54,9 +54,16 @@ class HandleInertiaRequests extends Middleware
 
             'context' => fn() => app(ActiveContextService::class)->resolve(),
 
+            // Session flash data is exposed at page.props.flash.
+            // (Inertia::flash() data in Inertia v2.3+ is sent separately at page.flash.)
             'flash' => [
                 'success' => fn() => $request->session()->get('success'),
                 'error' => fn() => $request->session()->get('error'),
+                'warning' => fn() => $request->session()->get('warning'),
+                'info' => fn() => $request->session()->get('info'),
+                'toast' => fn() => $request->session()->get('toast'),
+                'auto_print' => fn() => (bool) $request->session()->get('auto_print', false),
+                'print_payment_id' => fn() => $request->session()->get('print_payment_id'),
             ],
 
             'schoolImageOptions' => fn() => [

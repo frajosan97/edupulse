@@ -1,8 +1,17 @@
+// resources/js/components/navbar.tsx
 import { Link } from "@inertiajs/react";
-import { AnimatePresence, motion } from "framer-motion";
-import { ChevronDown, ChevronRight, Menu, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import {
+    ArrowUpRight,
+    ChevronDown,
+    ChevronRight,
+    Mail,
+    Menu,
+    Phone,
+    X,
+} from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom"; // 👈 Imported Portal
+import { createPortal } from "react-dom";
 
 import { useAppData } from "@/hooks/use-app-data";
 import { shell } from "@/lib/tokens";
@@ -19,17 +28,22 @@ interface NavbarProps {
 }
 
 const MAX_DEPTH = 2;
-const HOVER_CLOSE_DELAY = 120;
+const HOVER_CLOSE_DELAY = 140;
+
+function sanitizePhoneHref(raw: string): string {
+    return raw.replace(/[^+\d]/g, "");
+}
 
 export default function Navbar({ active }: NavbarProps) {
     const [scrolled, setScrolled] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
     const [hoveredId, setHoveredId] = useState<string | null>(null);
-    const [mounted, setMounted] = useState(false); // 👈 Needed for Portal
+    const [mounted, setMounted] = useState(false);
 
     const mobileNavId = useId();
     const hoverTimer = useRef<number | null>(null);
+    const reduceMotion = useReducedMotion();
 
     const { isLandlord, tenant, platformName, contacts, systemPortals } =
         useAppData();
@@ -41,11 +55,6 @@ export default function Navbar({ active }: NavbarProps) {
 
     const isActive = (item: MarketingNavItem) =>
         Boolean(active && isSectionItem(item) && active === item.id);
-
-    const linkTone = (item: MarketingNavItem) =>
-        isActive(item)
-            ? "text-primary"
-            : "text-muted-foreground hover:text-accent";
 
     const closeMobileMenu = () => setMobileOpen(false);
 
@@ -73,17 +82,29 @@ export default function Navbar({ active }: NavbarProps) {
     };
 
     useEffect(() => {
-        setMounted(true); // 👈 Enable portal after mount
+        setMounted(true);
     }, []);
 
     useEffect(() => {
-        const handleScroll = () => setScrolled(window.scrollY > 40);
+        const handleScroll = () => setScrolled(window.scrollY > 24);
 
         handleScroll();
         window.addEventListener("scroll", handleScroll, { passive: true });
-
         return () => window.removeEventListener("scroll", handleScroll);
     }, []);
+
+    useEffect(() => {
+        if (!hoveredId) return;
+
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                setHoveredId(null);
+            }
+        };
+
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [hoveredId]);
 
     useEffect(() => {
         if (!mobileOpen) return;
@@ -93,7 +114,6 @@ export default function Navbar({ active }: NavbarProps) {
         };
 
         const previousOverflow = document.body.style.overflow;
-
         document.addEventListener("keydown", handleKeyDown);
         document.body.style.overflow = "hidden";
 
@@ -117,28 +137,50 @@ export default function Navbar({ active }: NavbarProps) {
         const topLevel = depth === 0;
         const hasChildren = Boolean(children?.length && depth < MAX_DEPTH);
         const isOpen = hoveredId === id;
+        const itemActive = isActive(item);
+        const current = itemActive ? "page" : undefined;
 
         const baseClass = topLevel
-            ? "flex h-full items-center px-3 text-[15px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            : "flex w-full items-center px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-        const current = isActive(item) ? "page" : undefined;
+            ? `relative flex h-full items-center gap-1 rounded-none px-3.5 text-[15px] font-semibold tracking-[-0.015em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                  itemActive
+                      ? "text-primary"
+                      : "text-foreground/80 hover:text-foreground"
+              }`
+            : `flex w-full items-center justify-between gap-2 rounded-none px-4 py-2.5 text-[14px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                  itemActive
+                      ? "bg-muted font-semibold text-primary"
+                      : "text-popover-foreground/90 hover:bg-muted hover:text-foreground"
+              }`;
 
         const renderLink = (className: string) =>
             isSectionItem(item) ? (
                 <a href={href} className={className} aria-current={current}>
-                    {label}
+                    <span>{label}</span>
                 </a>
             ) : (
                 <Link href={href} className={className} aria-current={current}>
-                    {label}
+                    <span>{label}</span>
                 </Link>
             );
 
         if (!hasChildren) {
             return (
-                <div key={id} className={linkTone(item)}>
-                    {renderLink(`${baseClass} ${linkTone(item)}`)}
+                <div
+                    key={id}
+                    className={`relative flex ${topLevel ? "h-full" : "w-full"}`}
+                >
+                    {renderLink(baseClass)}
+                    {topLevel && itemActive && (
+                        <motion.span
+                            layoutId="navbar-active-indicator"
+                            transition={{
+                                duration: reduceMotion ? 0 : 0.22,
+                                ease: "easeOut",
+                            }}
+                            className="pointer-events-none absolute bottom-0 left-3.5 right-3.5 h-[2px] rounded-none bg-primary"
+                            aria-hidden="true"
+                        />
+                    )}
                 </div>
             );
         }
@@ -146,7 +188,7 @@ export default function Navbar({ active }: NavbarProps) {
         return (
             <div
                 key={id}
-                className={`relative flex ${topLevel ? "h-full" : "w-full"} ${linkTone(item)}`}
+                className={`relative flex ${topLevel ? "h-full items-stretch" : "w-full items-center"}`}
                 onMouseEnter={() => setDesktopHover(id, true)}
                 onMouseLeave={() => setDesktopHover(id, false)}
                 onFocus={() => setDesktopHover(id, true)}
@@ -160,37 +202,81 @@ export default function Navbar({ active }: NavbarProps) {
                     }
                 }}
             >
-                {renderLink(`${baseClass} flex-1 text-inherit`)}
-
-                <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-label={`Toggle ${label} submenu`}
-                    onClick={() => setDesktopHover(id, !isOpen)}
-                    className="flex items-center px-1 text-inherit transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                <div
+                    className={`flex ${topLevel ? "h-full items-center" : "w-full items-center rounded-none hover:bg-muted"}`}
                 >
-                    {topLevel ? (
-                        <ChevronDown size={16} aria-hidden="true" />
-                    ) : (
-                        <ChevronRight size={14} aria-hidden="true" />
+                    {renderLink(
+                        topLevel
+                            ? `${baseClass} pr-1`
+                            : `${baseClass} flex-1 hover:bg-transparent`,
                     )}
-                </button>
-
-                {isOpen && (
-                    <div
-                        className={`absolute z-50 min-w-[220px] bg-background text-foreground shadow-lg ${
+                    <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-haspopup="menu"
+                        aria-label={`Toggle ${label} submenu`}
+                        onClick={() => setDesktopHover(id, !isOpen)}
+                        className={`flex items-center rounded-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
                             topLevel
-                                ? "left-0 top-full border border-border border-t-[3px] border-t-accent"
-                                : "left-full top-0 -ml-px border border-border"
+                                ? `h-full pl-0.5 pr-3 ${
+                                      itemActive || isOpen
+                                          ? "text-primary"
+                                          : "text-muted-foreground hover:text-foreground"
+                                  }`
+                                : "p-2.5 text-muted-foreground hover:text-foreground"
                         }`}
                     >
-                        <div className="flex flex-col py-1">
-                            {children!.map((child) =>
-                                renderDesktopItem(child, depth + 1),
-                            )}
-                        </div>
-                    </div>
+                        {topLevel ? (
+                            <ChevronDown
+                                className={`h-4 w-4 transition-transform duration-150 ${
+                                    isOpen ? "rotate-180" : ""
+                                }`}
+                                aria-hidden="true"
+                            />
+                        ) : (
+                            <ChevronRight
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                            />
+                        )}
+                    </button>
+                </div>
+
+                {topLevel && itemActive && (
+                    <motion.span
+                        layoutId="navbar-active-indicator"
+                        transition={{
+                            duration: reduceMotion ? 0 : 0.22,
+                            ease: "easeOut",
+                        }}
+                        className="pointer-events-none absolute bottom-0 left-3.5 right-3.5 h-[2px] rounded-none bg-primary"
+                        aria-hidden="true"
+                    />
                 )}
+
+                <AnimatePresence>
+                    {isOpen && (
+                        <motion.div
+                            role="menu"
+                            aria-label={`${label} submenu`}
+                            initial={{ opacity: 0, y: reduceMotion ? 0 : 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: reduceMotion ? 0 : 4 }}
+                            transition={{ duration: reduceMotion ? 0 : 0.14 }}
+                            className={`absolute z-50 min-w-[248px] rounded-none border border-border bg-popover py-1.5 text-popover-foreground shadow-xl ${
+                                topLevel
+                                    ? "left-0 top-full mt-0 border-t-2 border-t-primary"
+                                    : "left-full top-0 ml-0"
+                            }`}
+                        >
+                            <div className="flex flex-col">
+                                {children!.map((child) =>
+                                    renderDesktopItem(child, depth + 1),
+                                )}
+                            </div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
             </div>
         );
     }
@@ -199,35 +285,40 @@ export default function Navbar({ active }: NavbarProps) {
         const { id, label, href, children } = item;
         const hasChildren = Boolean(children?.length);
         const expanded = Boolean(openGroups[id]);
-        const current = isActive(item) ? "page" : undefined;
+        const itemActive = isActive(item);
+        const current = itemActive ? "page" : undefined;
 
         const padding =
             depth === 0
-                ? "px-3 py-3 text-base"
+                ? "px-4 py-3 text-base"
                 : depth === 1
-                  ? "px-3 py-2 text-[15px]"
-                  : "px-3 py-2 text-sm";
+                  ? "px-4 py-2.5 text-[15px]"
+                  : "px-4 py-2 text-sm";
 
-        const className = `flex items-center gap-3 ${padding} font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${linkTone(item)}`;
+        const className = `flex items-center justify-between gap-2 rounded-none ${padding} font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+            itemActive
+                ? "border-l-2 border-primary bg-muted font-semibold text-primary"
+                : "text-foreground/85 hover:bg-muted hover:text-foreground"
+        }`;
 
-        const renderLink = (className: string) =>
+        const renderLink = (extraClass: string) =>
             isSectionItem(item) ? (
                 <a
                     href={href}
                     onClick={closeMobileMenu}
-                    className={className}
+                    className={extraClass}
                     aria-current={current}
                 >
-                    {label}
+                    <span>{label}</span>
                 </a>
             ) : (
                 <Link
                     href={href}
                     onClick={closeMobileMenu}
-                    className={className}
+                    className={extraClass}
                     aria-current={current}
                 >
-                    {label}
+                    <span>{label}</span>
                 </Link>
             );
 
@@ -237,7 +328,7 @@ export default function Navbar({ active }: NavbarProps) {
 
         return (
             <div key={id}>
-                <div className="flex items-stretch gap-1">
+                <div className="flex items-center">
                     {renderLink(`${className} flex-1`)}
 
                     <button
@@ -245,11 +336,12 @@ export default function Navbar({ active }: NavbarProps) {
                         onClick={() => toggleGroup(id)}
                         aria-expanded={expanded}
                         aria-label={`Toggle ${label} submenu`}
-                        className="flex items-center rounded-lg px-3 text-muted-foreground transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
                         <ChevronDown
-                            size={16}
-                            className={`transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+                            className={`h-4 w-4 transition-transform duration-200 ${
+                                expanded ? "rotate-180" : ""
+                            }`}
                             aria-hidden="true"
                         />
                     </button>
@@ -261,7 +353,7 @@ export default function Navbar({ active }: NavbarProps) {
                             initial={{ height: 0, opacity: 0 }}
                             animate={{ height: "auto", opacity: 1 }}
                             exit={{ height: 0, opacity: 0 }}
-                            transition={{ duration: 0.18 }}
+                            transition={{ duration: reduceMotion ? 0 : 0.18 }}
                             className="ml-4 flex flex-col overflow-hidden border-l border-border pl-2"
                         >
                             {children!.map((child) =>
@@ -277,19 +369,27 @@ export default function Navbar({ active }: NavbarProps) {
     return (
         <>
             <header
-                className={`sticky top-0 z-50 border-b border-border/70 bg-background/95 text-foreground backdrop-blur-md transition-shadow ${
-                    scrolled ? "shadow-md" : ""
+                className={`sticky top-0 z-50 border-b transition-all duration-200 ${
+                    scrolled
+                        ? "border-border bg-background/95 shadow-sm backdrop-blur-md"
+                        : "border-border/80 bg-background/95 backdrop-blur-sm"
                 }`}
             >
                 <div
-                    className={`${shell} flex h-[80px] items-stretch justify-between gap-3`}
+                    className={`${shell} flex items-stretch justify-between gap-4 transition-[height] duration-200 ${
+                        scrolled ? "h-[68px]" : "h-[78px]"
+                    }`}
                 >
                     <Link
                         href="/"
                         aria-label={`${platformName} home`}
-                        className="flex shrink-0 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex shrink-0 items-center rounded-none py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                        <AppLogoIcon className="h-20 w-auto" />
+                        <AppLogoIcon
+                            className={`w-auto transition-all duration-200 ${
+                                scrolled ? "h-11" : "h-14"
+                            }`}
+                        />
                     </Link>
 
                     <nav
@@ -306,95 +406,130 @@ export default function Navbar({ active }: NavbarProps) {
                             aria-expanded={mobileOpen}
                             aria-controls={mobileNavId}
                             aria-label="Open navigation menu"
-                            className="inline-flex size-10 items-center justify-center rounded-lg text-foreground transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-none border border-border bg-background text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                            <Menu size={24} aria-hidden="true" />
+                            <Menu className="h-5 w-5" aria-hidden="true" />
                         </button>
                     </div>
                 </div>
             </header>
 
-            {/* 👈 RENDER OFF-CANVAS VIA PORTAL TO BYPASS STACKING CONTEXT */}
             {mounted &&
                 createPortal(
                     <AnimatePresence initial={false}>
                         {mobileOpen && (
                             <>
-                                {/* Backdrop */}
                                 <motion.div
                                     key="mobile-backdrop"
                                     initial={{ opacity: 0 }}
                                     animate={{ opacity: 1 }}
                                     exit={{ opacity: 0 }}
-                                    transition={{ duration: 0.2 }}
+                                    transition={{
+                                        duration: reduceMotion ? 0 : 0.2,
+                                    }}
                                     onClick={closeMobileMenu}
-                                    className="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-sm lg:hidden"
+                                    className="fixed inset-0 z-[9998] bg-foreground/45 backdrop-blur-sm lg:hidden"
                                     aria-hidden="true"
                                 />
 
-                                {/* Sliding Panel */}
                                 <motion.nav
                                     key="mobile-panel"
                                     id={mobileNavId}
                                     initial={{ x: "-100%" }}
                                     animate={{ x: 0 }}
                                     exit={{ x: "-100%" }}
-                                    transition={{
-                                        type: "spring",
-                                        damping: 25,
-                                        stiffness: 200,
-                                    }}
-                                    className="fixed top-0 left-0 z-[9999] flex h-screen h-[100dvh] w-[85%] max-w-sm flex-col bg-background shadow-2xl lg:hidden"
+                                    transition={
+                                        reduceMotion
+                                            ? { duration: 0 }
+                                            : {
+                                                  type: "spring",
+                                                  damping: 30,
+                                                  stiffness: 280,
+                                              }
+                                    }
+                                    className="fixed inset-y-0 left-0 z-[9999] flex h-[100dvh] w-[88%] max-w-sm flex-col rounded-none border-r border-border bg-background text-foreground shadow-2xl lg:hidden"
                                     aria-label="Mobile navigation"
                                 >
-                                    {/* Panel Header */}
-                                    <div className="flex h-[80px] shrink-0 items-center justify-between border-b border-border px-4">
+                                    <div className="flex h-[76px] shrink-0 items-center justify-between border-b border-border px-5">
                                         <Link
                                             href="/"
                                             onClick={closeMobileMenu}
-                                            className="flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            aria-label={`${platformName} home`}
+                                            className="flex items-center rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                         >
-                                            <AppLogoIcon className="h-16 w-auto" />
+                                            <AppLogoIcon className="h-12 w-auto" />
                                         </Link>
                                         <button
                                             type="button"
                                             onClick={closeMobileMenu}
                                             aria-label="Close navigation menu"
-                                            className="inline-flex size-10 items-center justify-center rounded-lg text-foreground transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            className="inline-flex h-10 w-10 items-center justify-center rounded-none border border-border text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                         >
-                                            <X size={24} aria-hidden="true" />
+                                            <X
+                                                className="h-5 w-5"
+                                                aria-hidden="true"
+                                            />
                                         </button>
                                     </div>
 
-                                    {/* Scrollable Content */}
-                                    <div className="flex-1 overflow-y-auto px-4 py-4">
-                                        <div className="flex flex-col gap-1">
+                                    <div className="flex-1 space-y-6 overflow-y-auto px-4 py-5">
+                                        <div className="space-y-0.5">
+                                            <p className="px-4 pb-2 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                                                Navigation
+                                            </p>
                                             {navItems.map((item) =>
                                                 renderMobileItem(item),
                                             )}
+                                        </div>
 
-                                            {contacts.phone && (
-                                                <a
-                                                    href={`tel:${contacts.phone}`}
-                                                    onClick={closeMobileMenu}
-                                                    className="px-3 py-3 font-semibold text-muted-foreground transition-colors hover:text-accent"
-                                                >
-                                                    {contacts.phone}
-                                                </a>
-                                            )}
+                                        {(contacts.phone || contacts.email) && (
+                                            <div className="space-y-1 border-t border-border pt-5">
+                                                <p className="px-4 pb-2 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                                                    Contact
+                                                </p>
+                                                {contacts.phone && (
+                                                    <a
+                                                        href={`tel:${sanitizePhoneHref(contacts.phone)}`}
+                                                        onClick={
+                                                            closeMobileMenu
+                                                        }
+                                                        className="flex items-center gap-3 rounded-none px-4 py-2.5 text-[15px] font-medium text-foreground/85 transition-colors hover:bg-muted hover:text-foreground"
+                                                    >
+                                                        <Phone
+                                                            className="h-4 w-4 shrink-0 text-primary"
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span className="tabular-nums">
+                                                            {contacts.phone}
+                                                        </span>
+                                                    </a>
+                                                )}
+                                                {contacts.email && (
+                                                    <a
+                                                        href={`mailto:${contacts.email}`}
+                                                        onClick={
+                                                            closeMobileMenu
+                                                        }
+                                                        className="flex items-center gap-3 rounded-none px-4 py-2.5 text-[15px] font-medium text-foreground/85 transition-colors hover:bg-muted hover:text-foreground"
+                                                    >
+                                                        <Mail
+                                                            className="h-4 w-4 shrink-0 text-primary"
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span className="truncate">
+                                                            {contacts.email}
+                                                        </span>
+                                                    </a>
+                                                )}
+                                            </div>
+                                        )}
 
-                                            {contacts.email && (
-                                                <a
-                                                    href={`mailto:${contacts.email}`}
-                                                    onClick={closeMobileMenu}
-                                                    className="px-3 py-3 font-semibold text-muted-foreground transition-colors hover:text-accent"
-                                                >
-                                                    {contacts.email}
-                                                </a>
-                                            )}
-
-                                            {systemPortals.length > 0 && (
-                                                <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4">
+                                        {systemPortals.length > 0 && (
+                                            <div className="space-y-2.5 border-t border-border pt-5">
+                                                <p className="px-4 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                                                    System Portals
+                                                </p>
+                                                <div className="flex flex-col gap-2 px-2">
                                                     {systemPortals.map(
                                                         (portal) => {
                                                             const disabled =
@@ -440,32 +575,44 @@ export default function Navbar({ active }: NavbarProps) {
                                                                             closeMobileMenu();
                                                                         }
                                                                     }}
-                                                                    className="flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-center font-semibold text-primary-foreground transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                                                                    className={
+                                                                        disabled
+                                                                            ? "flex cursor-not-allowed items-center justify-center gap-2 rounded-none border border-border bg-muted px-4 py-3 text-sm font-semibold text-muted-foreground opacity-60"
+                                                                            : "flex items-center justify-between gap-2 rounded-none bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                                    }
                                                                 >
-                                                                    {portal.icon && (
-                                                                        <i
-                                                                            className={
-                                                                                portal.icon
-                                                                            }
+                                                                    <span className="flex items-center gap-2">
+                                                                        {portal.icon && (
+                                                                            <i
+                                                                                className={
+                                                                                    portal.icon
+                                                                                }
+                                                                                aria-hidden="true"
+                                                                            />
+                                                                        )}
+                                                                        {
+                                                                            portal.name
+                                                                        }
+                                                                    </span>
+                                                                    {!disabled && (
+                                                                        <ArrowUpRight
+                                                                            className="h-4 w-4 shrink-0 opacity-85"
                                                                             aria-hidden="true"
                                                                         />
                                                                     )}
-                                                                    {
-                                                                        portal.name
-                                                                    }
                                                                 </a>
                                                             );
                                                         },
                                                     )}
                                                 </div>
-                                            )}
-                                        </div>
+                                            </div>
+                                        )}
                                     </div>
                                 </motion.nav>
                             </>
                         )}
                     </AnimatePresence>,
-                    document.body, // 👈 Target the root body
+                    document.body,
                 )}
         </>
     );

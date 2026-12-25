@@ -1,12 +1,6 @@
+// resources/js/components/modules/module-form.tsx
 import { Head, useForm, usePage } from "@inertiajs/react";
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type FormEvent,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, type FormEvent } from "react";
 import { toast } from "sonner";
 import { CircleDollarSign, Info, Save, Sparkles, Star } from "lucide-react";
 
@@ -65,35 +59,6 @@ export function normalizeModuleIcon(icon?: string | null): string {
     return value.startsWith("bi-") ? value : `bi-${value}`;
 }
 
-function tabForError(field: string): TabKey | null {
-    if (
-        ["name", "code", "icon", "description", "order_number"].includes(field)
-    ) {
-        return "identity";
-    }
-
-    if (
-        [
-            "base_price",
-            "included_students",
-            "per_student_price",
-            "max_bill_amount",
-        ].includes(field)
-    ) {
-        return "pricing";
-    }
-
-    if (field === "features" || field.startsWith("features.")) {
-        return "features";
-    }
-
-    if (["featured", "is_active"].includes(field)) {
-        return "visibility";
-    }
-
-    return null;
-}
-
 /* -------------------------------------------------------------------------- */
 /* Form                                                                       */
 /* -------------------------------------------------------------------------- */
@@ -123,38 +88,38 @@ export function ModuleForm({
 
     const submittedOnce = useRef(false);
 
-    const [tab, setTab] = useState<TabKey>("identity");
+    const err = useMemo(
+        () => (errors as Record<string, string | undefined>) || {},
+        [errors],
+    );
 
     /* ---------------------------------------------------------------------- */
-    /* Flash toasts                                                           */
+    /* Helpers exposed to child tabs                                          */
     /* ---------------------------------------------------------------------- */
 
-    useEffect(() => {
-        if (effectiveFlash?.success) {
-            toast.success(effectiveFlash.success);
-        }
-        if (effectiveFlash?.error) {
-            toast.error(effectiveFlash.error);
-        }
-    }, [effectiveFlash?.success, effectiveFlash?.error]);
+    const setField = useCallback(
+        <K extends keyof ModuleFormValues>(
+            field: K,
+            value: ModuleFormValues[K],
+        ) => {
+            setData(field, value as Parameters<typeof setData<K>>[1]);
+        },
+        [setData],
+    );
 
-    /* ---------------------------------------------------------------------- */
-    /* Validation error toast                                                 */
-    /* ---------------------------------------------------------------------- */
-
-    useEffect(() => {
-        const messages = Object.values(errors).filter(Boolean);
-        if (messages.length === 0) return;
-
-        toast.error(
-            messages.length === 1
-                ? "Please fix 1 field before submitting."
-                : `Please fix ${messages.length} fields before submitting.`,
-            {
-                description: messages.slice(0, 3).join("\n"),
-            },
-        );
-    }, [errors]);
+    const patchFields = useCallback(
+        (
+            patch:
+                | Partial<ModuleFormValues>
+                | ((prev: ModuleFormValues) => Partial<ModuleFormValues>),
+        ) => {
+            setData((prev) => {
+                const delta = typeof patch === "function" ? patch(prev) : patch;
+                return { ...prev, ...delta };
+            });
+        },
+        [setData],
+    );
 
     /* ---------------------------------------------------------------------- */
     /* Tabs                                                                   */
@@ -191,11 +156,40 @@ export function ModuleForm({
     );
 
     /* ---------------------------------------------------------------------- */
+    /* Flash toasts                                                           */
+    /* ---------------------------------------------------------------------- */
+
+    useEffect(() => {
+        if (effectiveFlash?.success) {
+            toast.success(effectiveFlash.success);
+        }
+        if (effectiveFlash?.error) {
+            toast.error(effectiveFlash.error);
+        }
+    }, [effectiveFlash?.success, effectiveFlash?.error]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Validation error toast                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    useEffect(() => {
+        const messages = Object.values(err).filter(Boolean);
+        if (messages.length === 0) return;
+
+        toast.error(
+            messages.length === 1
+                ? "Please fix 1 field before submitting."
+                : `Please fix ${messages.length} fields before submitting.`,
+            { description: messages.slice(0, 3).join("\n") },
+        );
+    }, [err]);
+
+    /* ---------------------------------------------------------------------- */
     /* Validation errors → per-tab flags                                      */
     /* ---------------------------------------------------------------------- */
 
     const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(() => {
-        const keys = Object.keys(errors as Record<string, unknown>);
+        const keys = Object.keys(err);
 
         const has = (fields: string[]) =>
             fields.some((field) => keys.includes(field));
@@ -219,9 +213,10 @@ export function ModuleForm({
             ),
             visibility: has(["featured", "is_active"]),
         };
-    }, [errors]);
+    }, [err]);
 
-    const [activeTab, setActiveTab] = useTabbedForm(
+    // Single source of truth for the active tab — same as StudentForm.
+    const [rawTab, setTab] = useTabbedForm(
         tabs,
         "identity",
         errorMap,
@@ -229,98 +224,84 @@ export function ModuleForm({
         submittedOnce,
     );
 
-    // Keep the local `tab` state in sync with the hook (the hook drives
-    // auto-switching on validation errors; local state is used by the
-    // manual tablist in this file if you ever need it — we use `activeTab`
-    // everywhere below so the hook is the single source of truth).
-    useEffect(() => {
-        setTab(activeTab);
-    }, [activeTab]);
+    const tab: TabKey = rawTab ?? "identity";
+
+    /* ---------------------------------------------------------------------- */
+    /* Tab index + navigation                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const currentIndex = useMemo(() => {
+        const index = tabs.findIndex((t) => t.key === tab);
+        return index >= 0 ? index : 0;
+    }, [tabs, tab]);
+
+    const isFirst = currentIndex === 0;
+    const isLast = currentIndex === tabs.length - 1;
+
+    const goPrevious = useCallback(() => {
+        if (!isFirst) setTab(tabs[currentIndex - 1].key);
+    }, [isFirst, currentIndex, tabs, setTab]);
+
+    const goNext = useCallback(() => {
+        if (!isLast) setTab(tabs[currentIndex + 1].key);
+    }, [isLast, currentIndex, tabs, setTab]);
 
     /* ---------------------------------------------------------------------- */
     /* Submit                                                                 */
     /* ---------------------------------------------------------------------- */
 
-    const submit = useCallback(
-        (event: FormEvent<HTMLFormElement>) => {
-            event.preventDefault();
+    const handleSubmit = useCallback(
+        (event?: FormEvent<HTMLFormElement>) => {
+            event?.preventDefault();
             if (processing) return;
 
             submittedOnce.current = true;
+
+            const submitter =
+                event &&
+                ((event.nativeEvent as SubmitEvent)
+                    .submitter as HTMLButtonElement | null);
+            const intent = submitter?.value;
+
             transform((formData) => formToModulePayload(formData));
 
-            const options = {
+            const opts = {
                 preserveScroll: true,
                 onSuccess: () => {
-                    if (!isEdit) {
+                    if (intent === "create-another") {
                         reset();
+                        setTab("identity");
                     }
                 },
             };
 
-            if (isEdit && module) {
-                put(modulesUpdate(module.id).url, options);
-            } else {
-                post(modulesStore().url, options);
-            }
+            if (isEdit && module) put(modulesUpdate(module.id).url, opts);
+            else post(modulesStore().url, opts);
         },
-        [processing, transform, isEdit, module, put, post, reset],
+        [processing, transform, isEdit, module, put, post, reset, setTab],
     );
+
+    /* ---------------------------------------------------------------------- */
+    /* Reset                                                                  */
+    /* ---------------------------------------------------------------------- */
 
     const resetForm = useCallback(() => {
         if (processing) return;
+
         reset();
+        setTab("identity");
         toast.info("Form reset.");
-    }, [processing, reset]);
+    }, [processing, reset, setTab]);
 
     /* ---------------------------------------------------------------------- */
-    /* Shared tab props (kept identical to the old ModuleForm contract)       */
+    /* Shared tab props                                                       */
     /* ---------------------------------------------------------------------- */
 
-    const renderTabContent = (key: TabKey) => {
-        switch (key) {
-            case "identity":
-                return (
-                    <IdentityTab
-                        data={data}
-                        errors={errors as Record<string, string | undefined>}
-                        setData={setData}
-                        module={module}
-                        isEdit={isEdit}
-                    />
-                );
-
-            case "pricing":
-                return (
-                    <PricingTab
-                        data={data}
-                        errors={errors as Record<string, string | undefined>}
-                        setData={setData}
-                    />
-                );
-
-            case "features":
-                return (
-                    <FeaturesTab
-                        features={data.features}
-                        errors={errors as Record<string, string | undefined>}
-                        setFeatures={(rows) => setData("features", rows)}
-                    />
-                );
-
-            case "visibility":
-                return (
-                    <VisibilityTab
-                        featured={data.featured}
-                        is_active={data.is_active}
-                        onFeaturedChange={(value) => setData("featured", value)}
-                        onActiveChange={(value) => setData("is_active", value)}
-                    />
-                );
-
-            default:
-                return null;
-        }
+    const shared = {
+        data,
+        errors: err,
+        setData: setField,
+        patch: patchFields,
     };
 
     /* ---------------------------------------------------------------------- */
@@ -364,61 +345,61 @@ export function ModuleForm({
                     backHref={modulesIndex().url}
                 />
 
-                <FormErrors
-                    errors={errors as Record<string, string | undefined>}
-                />
+                <FormErrors errors={err} />
 
                 <TabbedForm
                     tabs={tabs}
-                    active={activeTab}
-                    onSelect={setActiveTab}
+                    active={tab}
+                    onSelect={setTab}
                     errorMap={errorMap}
-                    onSubmit={submit}
+                    onSubmit={handleSubmit}
                     footer={
                         <FormFooter
-                            leftSlot={
-                                <>
-                                    Section{" "}
-                                    <span className="font-medium text-foreground">
-                                        {tabs.findIndex(
-                                            (t) => t.key === activeTab,
-                                        ) + 1}
-                                    </span>{" "}
-                                    of {tabs.length}
-                                </>
+                            currentIndex={currentIndex}
+                            totalTabs={tabs.length}
+                            isFirst={isFirst}
+                            isLast={isLast}
+                            processing={processing}
+                            submitLabel={
+                                isEdit ? "Save changes" : "Create module"
                             }
-                        >
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={resetForm}
-                                disabled={processing}
-                            >
-                                Reset form
-                            </Button>
-
-                            <Button
-                                type="submit"
-                                size="sm"
-                                disabled={processing}
-                                className="min-w-[150px]"
-                            >
-                                <Save className="mr-2 h-4 w-4" />
-                                {processing
-                                    ? "Saving…"
-                                    : isEdit
-                                      ? "Save changes"
-                                      : "Create module"}
-                            </Button>
-                        </FormFooter>
+                            processingLabel="Saving…"
+                            onPrevious={goPrevious}
+                            onNext={goNext}
+                            onSubmit={() => handleSubmit()}
+                        />
                     }
                 >
-                    {activeTab === "identity" && renderTabContent("identity")}
-                    {activeTab === "pricing" && renderTabContent("pricing")}
-                    {activeTab === "features" && renderTabContent("features")}
-                    {activeTab === "visibility" &&
-                        renderTabContent("visibility")}
+                    {tab === "identity" && (
+                        <IdentityTab
+                            {...shared}
+                            module={module}
+                            isEdit={isEdit}
+                        />
+                    )}
+
+                    {tab === "pricing" && <PricingTab {...shared} />}
+
+                    {tab === "features" && (
+                        <FeaturesTab
+                            features={data.features}
+                            errors={err}
+                            setFeatures={(rows) => setField("features", rows)}
+                        />
+                    )}
+
+                    {tab === "visibility" && (
+                        <VisibilityTab
+                            featured={data.featured}
+                            is_active={data.is_active}
+                            onFeaturedChange={(value) =>
+                                setField("featured", value)
+                            }
+                            onActiveChange={(value) =>
+                                setField("is_active", value)
+                            }
+                        />
+                    )}
                 </TabbedForm>
             </div>
         </>

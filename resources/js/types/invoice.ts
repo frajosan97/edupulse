@@ -1,6 +1,5 @@
 // resources/js/types/invoice.ts
 
-import type { InertiaFormProps } from "@inertiajs/react";
 import type { InvoiceStatus } from "./enums";
 import type { Payment } from "./payment";
 
@@ -108,8 +107,19 @@ export interface InvoiceFormData {
     items: InvoiceLineInput[];
 }
 
-export type SetDataFn<T extends Record<string, any> = InvoiceFormData> =
-    InertiaFormProps<T>["setData"];
+/**
+ * The `setData` contract used by invoice form tabs.
+ *
+ * Every tab calls it as `setData(field, value)` — none use the updater
+ * overload. Keeping this narrow means `InvoiceForm`'s `setField` helper is
+ * directly assignable without casts or a combined setter.
+ */
+export type SetDataFn<T extends Record<string, any> = InvoiceFormData> = <
+    K extends keyof T,
+>(
+    field: K,
+    value: T[K],
+) => void;
 
 /* -------------------------------------------------------------------------- */
 /* Shared form option types                                                   */

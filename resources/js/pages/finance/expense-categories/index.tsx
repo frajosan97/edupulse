@@ -1,0 +1,509 @@
+// resources/js/Pages/tenant/finance/expense-categories/index.tsx
+import { Head, router, usePage } from "@inertiajs/react";
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useState,
+    type ComponentType,
+} from "react";
+import {
+    BookOpen,
+    CheckCircle2,
+    Loader2,
+    Pencil,
+    Plus,
+    Tags,
+    Trash2,
+    XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { DataTable } from "@/components/data-table";
+import type {
+    DataTableColumn,
+    DataTableFilters,
+    RouteAction,
+} from "@/types/data-table";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { cn } from "@/lib/utils";
+
+import {
+    index as categoriesIndex,
+    destroy as categoriesDestroy,
+} from "@/routes/expense-categories";
+
+import type {
+    ExpenseCategory,
+    ExpenseCategoryFormOptions,
+} from "@/types/finance";
+import type { PaginatedData } from "@/types";
+
+import ExpenseCategoryDialog from "@/components/modals/tenant/finance/expense-category-dialog";
+
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
+interface ExpenseCategoryLocalFilters extends DataTableFilters {
+    is_active: "" | boolean;
+}
+
+interface RowAbilities {
+    update: boolean;
+    delete: boolean;
+}
+
+interface Props {
+    categories: PaginatedData<ExpenseCategory>;
+    filters?: Partial<ExpenseCategoryLocalFilters>;
+    options?: ExpenseCategoryFormOptions;
+    can: { create: boolean };
+    abilities?: Record<number, RowAbilities>;
+}
+
+interface StatusConfig {
+    label: string;
+    className: string;
+    icon: ComponentType<{ className?: string }>;
+}
+
+type QueryParams = Record<string, string | number | boolean>;
+
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
+const DEFAULT_FILTERS: ExpenseCategoryLocalFilters = {
+    search: "",
+    is_active: "",
+    sort: "name",
+    dir: "asc",
+    per_page: 25,
+};
+
+const NONE = "__none__";
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
+function resolveFilters(
+    filters?: Partial<ExpenseCategoryLocalFilters>,
+): ExpenseCategoryLocalFilters {
+    return {
+        search: filters?.search ?? "",
+        is_active:
+            filters?.is_active === true || filters?.is_active === false
+                ? filters.is_active
+                : "",
+        sort: filters?.sort || DEFAULT_FILTERS.sort,
+        dir:
+            filters?.dir === "asc" || filters?.dir === "desc"
+                ? filters.dir
+                : DEFAULT_FILTERS.dir,
+        per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
+    };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
+}
+
+function ActiveBadge({ isActive }: { isActive: boolean }) {
+    return (
+        <Badge
+            variant="outline"
+            className={cn(
+                "gap-1.5 font-medium",
+                isActive
+                    ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    : "border-border bg-muted text-muted-foreground",
+            )}
+        >
+            {isActive ? (
+                <CheckCircle2 className="h-3 w-3" />
+            ) : (
+                <XCircle className="h-3 w-3" />
+            )}
+            {isActive ? "Active" : "Inactive"}
+        </Badge>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Filter bar                                                                 */
+/* -------------------------------------------------------------------------- */
+
+interface FilterBarProps {
+    filters: ExpenseCategoryLocalFilters;
+    routeAction: RouteAction;
+}
+
+function ExpenseCategoryFilterBar({ filters, routeAction }: FilterBarProps) {
+    const apply = useCallback(
+        (patch: Partial<ExpenseCategoryLocalFilters>) => {
+            const next = compactParams({ ...filters, ...patch, page: "" });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [filters, routeAction],
+    );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={
+                    filters.is_active === ""
+                        ? NONE
+                        : filters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    apply({
+                        is_active: value === NONE ? "" : value === "true",
+                    })
+                }
+            >
+                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-40">
+                    <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All statuses</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
+
+export default function ExpenseCategoryIndex({
+    categories,
+    filters,
+    options,
+    can,
+    abilities = {},
+}: Props) {
+    const { flash } = usePage<{
+        flash?: {
+            toast?: {
+                type?: "success" | "error" | "warning" | "info";
+                message?: string;
+            } | null;
+        } | null;
+    }>().props;
+
+    const resolvedFilters = useMemo(() => resolveFilters(filters), [filters]);
+
+    const [modalOpen, setModalOpen] = useState(false);
+    const [editing, setEditing] = useState<ExpenseCategory | null>(null);
+
+    const [deleteTarget, setDeleteTarget] = useState<ExpenseCategory | null>(
+        null,
+    );
+    const [deleting, setDeleting] = useState(false);
+
+    useEffect(() => {
+        const n = flash?.toast;
+        if (!n?.message) return;
+        switch (n.type) {
+            case "success":
+                toast.success(n.message);
+                break;
+            case "warning":
+                toast.warning(n.message);
+                break;
+            case "info":
+                toast.info(n.message);
+                break;
+            default:
+                toast.error(n.message);
+        }
+    }, [flash?.toast?.message, flash?.toast?.type]);
+
+    const routeAction: RouteAction = useMemo(
+        () => ({
+            url: (params) =>
+                categoriesIndex({
+                    query: (params ?? {}) as QueryParams,
+                }).url,
+        }),
+        [],
+    );
+
+    const openCreate = useCallback(() => {
+        setEditing(null);
+        setModalOpen(true);
+    }, []);
+
+    const openEdit = useCallback((category: ExpenseCategory) => {
+        setEditing(category);
+        setModalOpen(true);
+    }, []);
+
+    const handleModalChange = useCallback((open: boolean) => {
+        setModalOpen(open);
+        if (!open) setEditing(null);
+    }, []);
+
+    const handleModalSuccess = useCallback(() => {
+        setModalOpen(false);
+        setEditing(null);
+    }, []);
+
+    const openDelete = useCallback((category: ExpenseCategory) => {
+        setDeleteTarget(category);
+    }, []);
+
+    const closeDelete = useCallback(() => {
+        if (!deleting) setDeleteTarget(null);
+    }, [deleting]);
+
+    const confirmDelete = useCallback(() => {
+        if (!deleteTarget || deleting) return;
+        setDeleting(true);
+        router.delete(categoriesDestroy.url(deleteTarget.id), {
+            preserveScroll: true,
+            onSuccess: () => setDeleteTarget(null),
+            onError: () => toast.error("Failed to delete expense category."),
+            onFinish: () => setDeleting(false),
+        });
+    }, [deleteTarget, deleting]);
+
+    const columns: DataTableColumn<ExpenseCategory>[] = useMemo(
+        () => [
+            {
+                key: "name",
+                label: "Name",
+                sortable: true,
+                icon: Tags,
+                headerClassName: "w-[30%]",
+                cell: (c) => (
+                    <div>
+                        <div className="font-medium">{c.name}</div>
+                        <div className="text-xs text-muted-foreground">
+                            {c.code}
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                key: "chart_account",
+                label: "Chart Account",
+                sortable: false,
+                icon: BookOpen,
+                headerClassName: "hidden w-[26%] md:table-cell",
+                className: "hidden md:table-cell",
+                cell: (c) => (
+                    <div className="text-sm">
+                        {c.chart_account ? (
+                            <>
+                                <span className="font-mono text-xs text-muted-foreground">
+                                    {c.chart_account.account_code}
+                                </span>{" "}
+                                — {c.chart_account.name}
+                            </>
+                        ) : (
+                            <span className="text-muted-foreground">—</span>
+                        )}
+                    </div>
+                ),
+            },
+            {
+                key: "is_active",
+                label: "Status",
+                sortable: true,
+                headerClassName: "w-[16%]",
+                cell: (c) => <ActiveBadge isActive={c.is_active} />,
+            },
+        ],
+        [],
+    );
+
+    const hasActiveFilters = Boolean(
+        resolvedFilters.search || resolvedFilters.is_active !== "",
+    );
+
+    return (
+        <>
+            <Head title="Expense Categories" />
+            <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
+                <PageHeader
+                    title="Expense Categories"
+                    icon={
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground ring-1 ring-primary/20">
+                            <Tags className="h-6 w-6" />
+                        </div>
+                    }
+                    meta={
+                        <p className="text-sm text-muted-foreground">
+                            Categories used to group expenses and route them to
+                            chart-of-accounts ledger entries.
+                        </p>
+                    }
+                    actions={
+                        can.create && (
+                            <Button onClick={openCreate}>
+                                <Plus className="mr-2 h-4 w-4" />
+                                New category
+                            </Button>
+                        )
+                    }
+                />
+
+                <DataTable<ExpenseCategory, ExpenseCategoryLocalFilters>
+                    paginator={categories}
+                    filters={resolvedFilters}
+                    columns={columns}
+                    routeAction={routeAction}
+                    rowKey={(c) => c.id}
+                    searchPlaceholder="Search expense categories…"
+                    emptyIcon={Tags}
+                    emptyTitle="No expense categories found"
+                    emptyDescription={
+                        hasActiveFilters
+                            ? "No categories match your current filters."
+                            : "Create categories to group expenses."
+                    }
+                    emptyAction={
+                        can.create && (
+                            <Button size="sm" onClick={openCreate}>
+                                <Plus className="mr-2 h-4 w-4" />
+                                New category
+                            </Button>
+                        )
+                    }
+                    toolbar={
+                        <ExpenseCategoryFilterBar
+                            filters={resolvedFilters}
+                            routeAction={routeAction}
+                        />
+                    }
+                    actions={(category) => {
+                        const ability = abilities[category.id];
+                        if (!ability) return null;
+
+                        return (
+                            <>
+                                {ability.update && (
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8"
+                                        onClick={() => openEdit(category)}
+                                        aria-label={`Edit ${category.name}`}
+                                    >
+                                        <Pencil className="h-4 w-4" />
+                                    </Button>
+                                )}
+                                {ability.delete && (
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                        onClick={() => openDelete(category)}
+                                        aria-label={`Delete ${category.name}`}
+                                    >
+                                        <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                )}
+                            </>
+                        );
+                    }}
+                />
+            </div>
+
+            <ExpenseCategoryDialog
+                open={modalOpen}
+                onOpenChange={handleModalChange}
+                category={editing}
+                chartAccounts={options?.chart_accounts ?? []}
+                onSuccess={handleModalSuccess}
+            />
+
+            <AlertDialog
+                open={!!deleteTarget}
+                onOpenChange={(open) => {
+                    if (!open) closeDelete();
+                }}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            Delete expense category?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            You are about to delete{" "}
+                            <strong>{deleteTarget?.name}</strong>. Categories
+                            used by existing expenses cannot be deleted.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={deleting}>
+                            Cancel
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={(e) => {
+                                e.preventDefault();
+                                confirmDelete();
+                            }}
+                            disabled={deleting}
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                            {deleting ? (
+                                <>
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    Deleting...
+                                </>
+                            ) : (
+                                <>
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    Delete Category
+                                </>
+                            )}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </>
+    );
+}
+
+ExpenseCategoryIndex.layout = {
+    breadcrumbs: [{ title: "Expense Categories", href: "/expense-categories" }],
+};

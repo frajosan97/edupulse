@@ -7,6 +7,7 @@ namespace App\Http\Requests\Tenant;
 use App\Models\ClassModel;
 use App\Models\Constituency;
 use App\Models\Location;
+use App\Models\Student;
 use App\Models\User;
 use App\Models\Ward;
 use Illuminate\Foundation\Http\FormRequest;
@@ -17,7 +18,7 @@ class StoreStudentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('create', User::class);
+        return $this->user()->can('create', Student::class);
     }
 
     protected function prepareForValidation(): void

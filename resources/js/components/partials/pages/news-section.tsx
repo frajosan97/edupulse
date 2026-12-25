@@ -1,12 +1,15 @@
-import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+// resources/js/components/news-section.tsx
+import { useMemo, useState, type ReactNode } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import {
-    Search,
     ArrowRight,
-    ChevronRight,
     Calendar,
-    User,
+    Newspaper,
     Pin,
+    RotateCcw,
+    Search,
+    User,
+    X,
 } from "lucide-react";
 
 import Section from "@/components/section";
@@ -19,409 +22,523 @@ export type NewsCategory =
     | "research";
 
 export interface NewsItem {
-    id: string;
+    id: string | number;
     title: string;
     excerpt: string;
     content?: string;
     category: NewsCategory;
     author: string;
     publishDate: string;
-    imageUrl?: string;
+    imageUrl?: string | null;
     isPinned?: boolean;
     tags?: string[];
-    readMoreUrl?: string;
+    readMoreUrl?: string | null;
 }
 
-export const NEWS_DATA: NewsItem[] = [
-    {
-        id: "n-001",
-        title: "Fall 2024 Registration Now Open",
-        excerpt:
-            "Enrollment for Fall 2024 courses begins today. Visit the student portal to review your program requirements and register before the deadline.",
-        category: "academic",
-        author: "Registrar Office",
-        publishDate: "2024-06-01T08:00:00Z",
-        imageUrl:
-            "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=800&q=80&auto=format&fit=crop",
-        isPinned: true,
-        tags: ["registration", "fall2024"],
-        readMoreUrl: "/news/fall-2024-registration",
-    },
-    {
-        id: "n-002",
-        title: "Annual Sports Day — Save the Date",
-        excerpt:
-            "Join us for the biggest sporting event of the year on June 15th. Track events, team sports, and the inter-faculty trophy are all back.",
-        category: "sports",
-        author: "Athletics Department",
-        publishDate: "2024-05-28T10:30:00Z",
-        imageUrl:
-            "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=800&q=80&auto=format&fit=crop",
-        readMoreUrl: "/news/sports-day-2024",
-    },
-    {
-        id: "n-003",
-        title: "Library Extended Hours During Exams",
-        excerpt:
-            "The main library will stay open until 2 AM during final exam week. Group study rooms can be booked through the library portal.",
-        category: "announcement",
-        author: "Library Services",
-        publishDate: "2024-05-20T14:15:00Z",
-        imageUrl:
-            "https://images.unsplash.com/photo-1521587760476-6c12a4b040da?w=800&q=80&auto=format&fit=crop",
-        tags: ["exams", "library"],
-        readMoreUrl: "/news/library-hours",
-    },
-    {
-        id: "n-004",
-        title: "New Research Grant Awarded to CS Department",
-        excerpt:
-            "The Department of Computer Science has received a major grant to advance AI research in healthcare diagnostics.",
-        category: "research",
-        author: "Research Office",
-        publishDate: "2024-05-12T09:00:00Z",
-        imageUrl:
-            "https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=800&q=80&auto=format&fit=crop",
-        readMoreUrl: "/news/research-grant",
-    },
-    {
-        id: "n-005",
-        title: "Cultural Week Kicks Off Next Monday",
-        excerpt:
-            "A week of performances, food fairs, and exhibitions celebrating our diverse student community. All students and staff are welcome.",
-        category: "events",
-        author: "Student Affairs",
-        publishDate: "2024-05-05T11:45:00Z",
-        imageUrl:
-            "https://images.unsplash.com/photo-1533174072545-7a4b6ad7a6c3?w=800&q=80&auto=format&fit=crop",
-        readMoreUrl: "/news/cultural-week",
-    },
-    {
-        id: "n-006",
-        title: "Important: Fee Payment Deadline Reminder",
-        excerpt:
-            "All continuing students are reminded to complete fee payment by the end of this month to avoid registration holds.",
-        category: "announcement",
-        author: "Finance Office",
-        publishDate: "2024-05-01T07:00:00Z",
-        imageUrl:
-            "https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=800&q=80&auto=format&fit=crop",
-        readMoreUrl: "/news/fee-deadline",
-    },
-];
+export interface NewsSectionProps {
+    items?: NewsItem[];
+    title?: string;
+    description?: string;
+    columns?: 2 | 3 | 4;
+    maxItems?: number;
+    showSearch?: boolean;
+    showFilters?: boolean;
+    showViewAll?: boolean;
+    viewAllUrl?: string;
+    className?: string;
+    contentClassName?: string;
+    useShell?: boolean;
+    margin?: string;
+    actionElement?: ReactNode;
+}
 
-const FILTERS: { id: "all" | NewsCategory; label: string }[] = [
-    { id: "all", label: "All" },
-    { id: "academic", label: "Academic" },
-    { id: "events", label: "Events" },
-    { id: "sports", label: "Sports" },
-    { id: "announcement", label: "Announcements" },
-    { id: "research", label: "Research" },
-];
-
-const CATEGORY_STYLES: Record<
+const CATEGORY_META: Record<
     NewsCategory,
-    { label: string; className: string }
+    { label: string; pip: string; text: string }
 > = {
     academic: {
         label: "Academic",
-        className: "bg-primary/10 text-primary",
+        pip: "bg-primary",
+        text: "text-primary",
     },
     events: {
         label: "Events",
-        className: "bg-secondary/10 text-secondary",
+        pip: "bg-accent",
+        text: "text-foreground/90",
     },
     sports: {
         label: "Sports",
-        className: "bg-accent/15 text-accent-foreground",
+        pip: "bg-foreground/70",
+        text: "text-foreground/85",
     },
     announcement: {
         label: "Announcement",
-        className: "bg-primary/10 text-primary",
+        pip: "bg-primary/75",
+        text: "text-primary",
     },
     research: {
         label: "Research",
-        className: "bg-secondary/10 text-secondary",
+        pip: "bg-muted-foreground",
+        text: "text-muted-foreground",
     },
 };
 
-const itemMotion = {
-    hidden: { opacity: 0, y: 24 },
-    show: {
-        opacity: 1,
-        y: 0,
-        transition: {
-            duration: 0.5,
-            ease: [0.22, 1, 0.36, 1] as const,
-        },
-    },
-};
+const CATEGORY_ORDER: NewsCategory[] = [
+    "academic",
+    "announcement",
+    "events",
+    "research",
+    "sports",
+];
 
-function formatDate(iso: string) {
-    return new Date(iso).toLocaleDateString("en-KE", {
+function formatPublishDate(value: string): string {
+    if (!value) return "";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
+        return value;
+    }
+    return parsed.toLocaleDateString(undefined, {
         year: "numeric",
         month: "short",
         day: "numeric",
     });
 }
 
-function NewsCard({ item }: { item: NewsItem }) {
-    const category = CATEGORY_STYLES[item.category];
-
-    return (
-        <motion.article
-            variants={itemMotion}
-            className="group flex h-full flex-col overflow-hidden bg-card shadow-[0_4px_20px_-4px_rgba(0,0,0,0.08)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_10px_30px_-5px_rgba(0,0,0,0.14)]"
-        >
-            {item.imageUrl && (
-                <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
-                    <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-
-                    {item.isPinned && (
-                        <span className="absolute right-3 top-3 inline-flex items-center gap-1.5 bg-primary px-3 py-1.5 text-[11px] font-bold tracking-wider text-primary-foreground">
-                            <Pin size={12} strokeWidth={2.5} />
-                            PINNED
-                        </span>
-                    )}
-                </div>
-            )}
-
-            <div className="flex flex-1 flex-col px-6 pb-6 pt-6">
-                <span
-                    className={`mb-4 inline-flex self-start px-3 py-1.5 text-[11px] font-bold uppercase tracking-widest ${category.className}`}
-                >
-                    {category.label}
-                </span>
-
-                <h3 className="text-lg font-bold leading-snug tracking-tight text-primary transition-colors duration-200 group-hover:text-accent sm:text-xl">
-                    {item.title}
-                </h3>
-
-                <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-                    {item.excerpt}
-                </p>
-
-                {item.tags && item.tags.length > 0 && (
-                    <div className="mt-4 flex flex-wrap gap-x-3 gap-y-2">
-                        {item.tags.map((tag) => (
-                            <span
-                                key={tag}
-                                className="text-xs font-medium text-muted-foreground"
-                            >
-                                #{tag}
-                            </span>
-                        ))}
-                    </div>
-                )}
-
-                <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-4 text-xs text-muted-foreground">
-                    <span className="inline-flex items-center gap-1.5">
-                        <User
-                            size={13}
-                            className="shrink-0 text-secondary"
-                            aria-hidden="true"
-                        />
-                        {item.author}
-                    </span>
-
-                    <span className="inline-flex items-center gap-1.5">
-                        <Calendar
-                            size={13}
-                            className="shrink-0 text-secondary"
-                            aria-hidden="true"
-                        />
-                        <time dateTime={item.publishDate}>
-                            {formatDate(item.publishDate)}
-                        </time>
-                    </span>
-                </div>
-            </div>
-
-            <a
-                href={item.readMoreUrl || "#"}
-                className="flex w-full items-center justify-center gap-2 bg-primary py-4 text-sm font-bold tracking-widest text-primary-foreground transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-            >
-                READ MORE
-                <ChevronRight
-                    size={18}
-                    strokeWidth={2.5}
-                    className="transition-transform duration-200 group-hover:translate-x-1"
-                    aria-hidden="true"
-                />
-            </a>
-        </motion.article>
-    );
-}
-
-interface NewsSectionProps {
-    items?: NewsItem[];
-    showSearch?: boolean;
-    showFilters?: boolean;
-    showViewAll?: boolean;
-    viewAllUrl?: string;
-    maxItems?: number;
-    columns?: 3 | 4;
+function getGridClasses(columns: 2 | 3 | 4): string {
+    if (columns === 2) {
+        return "grid-cols-1 md:grid-cols-2";
+    }
+    if (columns === 4) {
+        return "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4";
+    }
+    return "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3";
 }
 
 export default function NewsSection({
-    items = NEWS_DATA,
+    items = [],
+    title = "Latest News & Updates",
+    description = "Stories, announcements, and highlights from across our community.",
+    columns = 3,
+    maxItems,
     showSearch = true,
     showFilters = true,
-    showViewAll = false,
+    showViewAll = true,
     viewAllUrl = "/news",
-    maxItems,
-    columns = 4,
+    className,
+    contentClassName,
+    useShell = true,
+    margin,
+    actionElement,
 }: NewsSectionProps) {
+    const reduceMotion = useReducedMotion();
     const [activeCategory, setActiveCategory] = useState<"all" | NewsCategory>(
         "all",
     );
     const [query, setQuery] = useState("");
+    const [failedImages, setFailedImages] = useState<Record<string, boolean>>(
+        {},
+    );
 
-    const filtered = useMemo(() => {
-        const normalizedQuery = query.trim().toLowerCase();
+    const categoryCounts = useMemo(() => {
+        const counts = new Map<NewsCategory, number>();
+        for (const item of items) {
+            counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+        }
+        return counts;
+    }, [items]);
 
-        const result = items.filter((item) => {
-            const matchesCategory =
-                activeCategory === "all" || item.category === activeCategory;
+    const availableCategories = useMemo(
+        () =>
+            CATEGORY_ORDER.filter((cat) => (categoryCounts.get(cat) ?? 0) > 0),
+        [categoryCounts],
+    );
 
-            const matchesQuery =
-                !normalizedQuery ||
-                item.title.toLowerCase().includes(normalizedQuery) ||
-                item.excerpt.toLowerCase().includes(normalizedQuery) ||
-                (item.tags ?? []).some((tag) =>
-                    tag.toLowerCase().includes(normalizedQuery),
-                );
+    const filteredItems = useMemo(() => {
+        const trimmed = query.trim().toLowerCase();
 
-            return matchesCategory && matchesQuery;
+        const matches = items.filter((item) => {
+            if (activeCategory !== "all" && item.category !== activeCategory) {
+                return false;
+            }
+            if (!trimmed) {
+                return true;
+            }
+
+            const haystack = [
+                item.title,
+                item.excerpt,
+                item.author,
+                CATEGORY_META[item.category]?.label ?? item.category,
+                ...(item.tags ?? []),
+            ]
+                .join(" ")
+                .toLowerCase();
+
+            return haystack.includes(trimmed);
         });
 
-        result.sort((a, b) => {
-            if (a.isPinned && !b.isPinned) return -1;
-            if (!a.isPinned && b.isPinned) return 1;
-
-            return (
-                new Date(b.publishDate).getTime() -
-                new Date(a.publishDate).getTime()
-            );
+        const sorted = [...matches].sort((a, b) => {
+            if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
+                return a.isPinned ? -1 : 1;
+            }
+            const timeA = Date.parse(a.publishDate);
+            const timeB = Date.parse(b.publishDate);
+            const safeA = Number.isNaN(timeA) ? 0 : timeA;
+            const safeB = Number.isNaN(timeB) ? 0 : timeB;
+            return safeB - safeA;
         });
 
-        return maxItems ? result.slice(0, maxItems) : result;
+        return typeof maxItems === "number" && maxItems > 0
+            ? sorted.slice(0, maxItems)
+            : sorted;
     }, [items, activeCategory, query, maxItems]);
+
+    const hasActiveFilters =
+        activeCategory !== "all" || query.trim().length > 0;
+
+    const resetFilters = () => {
+        setActiveCategory("all");
+        setQuery("");
+    };
+
+    const handleImageError = (id: string | number) => {
+        const key = String(id);
+        setFailedImages((prev) =>
+            prev[key] ? prev : { ...prev, [key]: true },
+        );
+    };
+
+    if (!items || items.length === 0) return null;
+
+    const showToolbar =
+        (showFilters && availableCategories.length > 1) || showSearch;
+
+    const resolvedAction =
+        actionElement ??
+        (showViewAll && viewAllUrl ? (
+            <a
+                href={viewAllUrl}
+                className="group inline-flex items-center gap-2 rounded-none text-sm font-bold uppercase tracking-[0.1em] text-primary transition-colors hover:text-primary/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+                <span>View all news</span>
+                <ArrowRight
+                    className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-1"
+                    aria-hidden="true"
+                />
+            </a>
+        ) : undefined);
 
     return (
         <Section
-            title="News & Announcements"
-            description="Stay updated with the latest news, events and developments from our institution."
-            columns={1}
-            className="bg-muted/30 py-5 sm:py-6"
-            contentClassName="block"
-            useShell={true}
-            margin="mb-8"
-            actionElement={
-                <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+            title={title}
+            description={description}
+            className={className}
+            contentClassName={contentClassName}
+            useShell={useShell}
+            margin={margin}
+            actionElement={resolvedAction}
+        >
+            {/* Sharp underline category filter tabs + search input */}
+            {showToolbar && (
+                <div className="mb-10 flex flex-col gap-4 border-b border-border pb-3 lg:flex-row lg:items-end lg:justify-between">
+                    {showFilters && availableCategories.length > 1 ? (
+                        <div
+                            role="tablist"
+                            aria-label="Filter news by category"
+                            className="flex items-center gap-6 overflow-x-auto pb-1 lg:pb-0"
+                        >
+                            {(
+                                ["all", ...availableCategories] as Array<
+                                    "all" | NewsCategory
+                                >
+                            ).map((cat) => {
+                                const isActive = activeCategory === cat;
+                                const count =
+                                    cat === "all"
+                                        ? items.length
+                                        : (categoryCounts.get(cat) ?? 0);
+                                const label =
+                                    cat === "all"
+                                        ? "All"
+                                        : CATEGORY_META[cat].label;
+
+                                return (
+                                    <button
+                                        key={cat}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={isActive}
+                                        onClick={() => setActiveCategory(cat)}
+                                        className={`relative inline-flex items-center gap-2 whitespace-nowrap rounded-none pb-2.5 text-sm uppercase tracking-[0.08em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                                            isActive
+                                                ? "font-bold text-primary"
+                                                : "font-semibold text-muted-foreground hover:text-foreground"
+                                        }`}
+                                    >
+                                        <span>{label}</span>
+                                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                                            ({count})
+                                        </span>
+                                        {isActive && (
+                                            <span
+                                                aria-hidden="true"
+                                                className="absolute inset-x-0 -bottom-[13px] hidden h-[2px] rounded-none bg-primary lg:block"
+                                            />
+                                        )}
+                                        {isActive && (
+                                            <span
+                                                aria-hidden="true"
+                                                className="absolute inset-x-0 bottom-0 h-[2px] rounded-none bg-primary lg:hidden"
+                                            />
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <div />
+                    )}
+
                     {showSearch && (
-                        <div className="relative w-full sm:w-64">
+                        <div className="relative w-full lg:max-w-xs">
                             <Search
-                                size={16}
-                                strokeWidth={2}
-                                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                                 aria-hidden="true"
                             />
-
                             <input
                                 type="search"
                                 value={query}
-                                onChange={(event) =>
-                                    setQuery(event.target.value)
-                                }
-                                placeholder="Search news..."
-                                aria-label="Search news"
-                                className="h-10 w-full border border-border bg-card pl-9 pr-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+                                onChange={(e) => setQuery(e.target.value)}
+                                placeholder="Search articles, authors, tags..."
+                                aria-label="Search news articles"
+                                className="h-11 w-full rounded-none border border-border bg-background pl-10 pr-10 text-[15px] text-foreground placeholder:text-muted-foreground transition-colors focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                             />
+                            {query && (
+                                <button
+                                    type="button"
+                                    onClick={() => setQuery("")}
+                                    aria-label="Clear search"
+                                    className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                    <X className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                            )}
                         </div>
                     )}
-
-                    {showViewAll && (
-                        <a
-                            href={viewAllUrl}
-                            className="group inline-flex shrink-0 items-center gap-2 text-sm font-bold uppercase tracking-widest text-primary transition-colors hover:text-accent"
-                        >
-                            View All
-                            <ArrowRight
-                                size={16}
-                                strokeWidth={2.5}
-                                className="transition-transform duration-200 group-hover:translate-x-1"
-                                aria-hidden="true"
-                            />
-                        </a>
-                    )}
-                </div>
-            }
-        >
-            {showFilters && (
-                <div className="mb-8 flex flex-wrap gap-2">
-                    {FILTERS.map((filter) => {
-                        const isActive = activeCategory === filter.id;
-
-                        return (
-                            <button
-                                key={filter.id}
-                                type="button"
-                                onClick={() => setActiveCategory(filter.id)}
-                                aria-pressed={isActive}
-                                className={`px-4 py-2 text-xs font-bold uppercase tracking-widest transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
-                                    isActive
-                                        ? "bg-primary text-primary-foreground"
-                                        : "bg-muted text-muted-foreground hover:text-primary"
-                                }`}
-                            >
-                                {filter.label}
-                            </button>
-                        );
-                    })}
                 </div>
             )}
 
-            {filtered.length === 0 ? (
-                <div className="border border-dashed border-border bg-card px-6 py-16 text-center">
-                    <Search
-                        size={28}
-                        className="mx-auto mb-4 text-muted-foreground"
-                        aria-hidden="true"
-                    />
-
-                    <h3 className="text-base font-semibold text-foreground">
-                        No news found
+            {/* Empty filter/search state */}
+            {filteredItems.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-none border border-dashed border-border bg-card/60 px-6 py-20 text-center">
+                    <div className="inline-flex h-12 w-12 items-center justify-center rounded-none border border-border bg-muted text-muted-foreground">
+                        <Newspaper className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <h3 className="mt-5 text-xl font-bold tracking-[-0.02em] text-foreground">
+                        No matching articles found
                     </h3>
-
-                    <p className="mt-2 text-sm text-muted-foreground">
-                        No articles match your search or selected category.
+                    <p className="mt-2 max-w-md text-[15px] leading-relaxed text-muted-foreground">
+                        Try adjusting your search query or switching to another
+                        category.
                     </p>
+                    {hasActiveFilters && (
+                        <button
+                            type="button"
+                            onClick={resetFilters}
+                            className="mt-6 inline-flex items-center gap-2 rounded-none border border-primary bg-background px-5 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-primary transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                            Reset filters
+                        </button>
+                    )}
                 </div>
             ) : (
                 <motion.div
-                    key={`${activeCategory}-${query}`}
-                    initial="hidden"
-                    whileInView="show"
-                    viewport={{ once: true, margin: "-80px" }}
+                    key={`${activeCategory}-${query.trim().toLowerCase()}`}
+                    initial={reduceMotion ? false : { opacity: 0 }}
+                    animate="show"
                     variants={{
-                        hidden: {},
                         show: {
-                            transition: { staggerChildren: 0.1 },
+                            opacity: 1,
+                            transition: reduceMotion
+                                ? { duration: 0 }
+                                : { staggerChildren: 0.05 },
                         },
                     }}
-                    className={`grid gap-6 sm:grid-cols-2 ${
-                        columns === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"
-                    }`}
+                    className={`grid gap-7 ${getGridClasses(columns)}`}
                 >
-                    {filtered.map((item) => (
-                        <NewsCard key={item.id} item={item} />
-                    ))}
+                    {filteredItems.map((item) => {
+                        const meta = CATEGORY_META[item.category] ?? {
+                            label: item.category,
+                            pip: "bg-muted-foreground",
+                            text: "text-muted-foreground",
+                        };
+                        const href =
+                            item.readMoreUrl?.trim() || `#news-${item.id}`;
+                        const showImage =
+                            Boolean(item.imageUrl) &&
+                            !failedImages[String(item.id)];
+                        const formattedDate = formatPublishDate(
+                            item.publishDate,
+                        );
+
+                        return (
+                            <motion.article
+                                key={item.id}
+                                variants={{
+                                    show: {
+                                        opacity: 1,
+                                        y: 0,
+                                        transition: {
+                                            duration: reduceMotion ? 0 : 0.28,
+                                            ease: "easeOut",
+                                        },
+                                    },
+                                }}
+                                initial={
+                                    reduceMotion ? false : { opacity: 0, y: 12 }
+                                }
+                                className="group flex h-full flex-col overflow-hidden rounded-none border border-border bg-card text-card-foreground transition-colors duration-200 hover:border-primary/50"
+                            >
+                                {/* Media */}
+                                <a
+                                    href={href}
+                                    tabIndex={-1}
+                                    aria-hidden="true"
+                                    className="relative block aspect-[16/10] overflow-hidden border-b border-border bg-muted"
+                                >
+                                    {showImage ? (
+                                        <img
+                                            src={item.imageUrl as string}
+                                            alt={item.title}
+                                            loading="lazy"
+                                            onError={() =>
+                                                handleImageError(item.id)
+                                            }
+                                            className={`h-full w-full object-cover ${
+                                                reduceMotion
+                                                    ? ""
+                                                    : "transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                                            }`}
+                                        />
+                                    ) : (
+                                        <div className="flex h-full w-full items-center justify-center bg-muted text-muted-foreground/60">
+                                            <Newspaper
+                                                className="h-10 w-10"
+                                                strokeWidth={1.4}
+                                                aria-hidden="true"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {item.isPinned && (
+                                        <span className="absolute left-0 top-0 inline-flex items-center gap-1.5 rounded-none bg-primary px-3 py-1.5 text-xs font-bold uppercase tracking-[0.12em] text-primary-foreground">
+                                            <Pin
+                                                className="h-3.5 w-3.5"
+                                                aria-hidden="true"
+                                            />
+                                            Pinned
+                                        </span>
+                                    )}
+                                </a>
+
+                                {/* Body */}
+                                <div className="flex flex-1 flex-col p-6 sm:p-7">
+                                    {/* Category + Date */}
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                                        <span
+                                            className={`inline-flex items-center gap-2 font-bold uppercase tracking-[0.08em] ${meta.text}`}
+                                        >
+                                            <span
+                                                className={`h-2 w-2 rounded-none ${meta.pip}`}
+                                                aria-hidden="true"
+                                            />
+                                            {meta.label}
+                                        </span>
+                                        {formattedDate && (
+                                            <>
+                                                <span
+                                                    className="text-muted-foreground/60"
+                                                    aria-hidden="true"
+                                                >
+                                                    /
+                                                </span>
+                                                <time
+                                                    dateTime={item.publishDate}
+                                                    className="inline-flex items-center gap-1.5 tabular-nums text-muted-foreground"
+                                                >
+                                                    <Calendar
+                                                        className="h-3.5 w-3.5"
+                                                        aria-hidden="true"
+                                                    />
+                                                    {formattedDate}
+                                                </time>
+                                            </>
+                                        )}
+                                    </div>
+
+                                    {/* Title */}
+                                    <h3 className="mt-3.5 text-xl font-extrabold leading-snug tracking-[-0.02em] text-foreground sm:text-[22px]">
+                                        <a
+                                            href={href}
+                                            className="line-clamp-2 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                        >
+                                            {item.title}
+                                        </a>
+                                    </h3>
+
+                                    {/* Excerpt */}
+                                    <p className="mt-3 line-clamp-3 text-[15px] leading-[1.65] text-muted-foreground">
+                                        {item.excerpt}
+                                    </p>
+
+                                    {/* Author */}
+                                    {item.author && (
+                                        <div className="mt-5 flex items-center gap-2 text-[13px] font-medium text-muted-foreground">
+                                            <User
+                                                className="h-4 w-4 shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                            <span className="truncate">
+                                                {item.author}
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    {item.tags && item.tags.length > 0 && (
+                                        <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                                            {item.tags
+                                                .slice(0, 3)
+                                                .map((tag) => (
+                                                    <button
+                                                        key={tag}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setQuery(tag)
+                                                        }
+                                                        className="rounded-none text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                    >
+                                                        #{tag}
+                                                    </button>
+                                                ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Clean Hairline Footer */}
+                                <a
+                                    href={href}
+                                    className="mt-auto flex items-center justify-between rounded-none border-t border-border bg-muted/25 px-6 py-4 text-sm font-bold uppercase tracking-[0.1em] text-primary transition-colors duration-150 hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-7"
+                                >
+                                    <span>Read article</span>
+                                    <ArrowRight
+                                        className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-1"
+                                        aria-hidden="true"
+                                    />
+                                </a>
+                            </motion.article>
+                        );
+                    })}
                 </motion.div>
             )}
         </Section>

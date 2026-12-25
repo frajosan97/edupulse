@@ -73,9 +73,15 @@ class ChartOfAccount extends Model
         return $this->hasMany(self::class, 'parent_id');
     }
 
+    /**
+     * Journal entry lines that post to this account.
+     *
+     * Explicit FK: `journal_entry_lines.chart_account_id` — Laravel's
+     * convention guess (`chart_of_account_id`) doesn't exist on that table.
+     */
     public function journalLines(): HasMany
     {
-        return $this->hasMany(JournalEntryLine::class);
+        return $this->hasMany(JournalEntryLine::class, 'chart_account_id');
     }
 
     public function financialAccounts(): HasMany

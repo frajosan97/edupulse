@@ -1,20 +1,10 @@
-import { motion } from "framer-motion";
-import { ArrowUpRight, GraduationCap, Clock } from "lucide-react";
+// resources/js/components/programmes-section.tsx
+import { useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowUpRight, Clock, GraduationCap } from "lucide-react";
 
 import Section from "@/components/section";
 import type { Programme } from "@/types/programme";
-
-const itemMotion = {
-    hidden: { opacity: 0, y: 24 },
-    show: {
-        opacity: 1,
-        y: 0,
-        transition: {
-            duration: 0.5,
-            ease: [0.22, 1, 0.36, 1] as const,
-        },
-    },
-};
 
 const GRID_COLS: Record<2 | 3 | 4, string> = {
     2: "lg:grid-cols-2",
@@ -33,16 +23,31 @@ interface ProgrammesSectionProps {
 }
 
 export default function ProgrammesSection({
-    programmes,
+    programmes = [],
     heading = "Courses & Programmes",
     subheading = "Explore the programmes shaping tomorrow's professionals.",
     viewAllUrl = "/programmes",
     maxItems,
     columns = 4,
 }: ProgrammesSectionProps) {
+    const reduceMotion = useReducedMotion();
+    const [failedImages, setFailedImages] = useState<Record<string, boolean>>(
+        {},
+    );
+
     if (!programmes.length) return null;
 
-    const visible = maxItems ? programmes.slice(0, maxItems) : programmes;
+    const visible =
+        typeof maxItems === "number" && maxItems > 0
+            ? programmes.slice(0, maxItems)
+            : programmes;
+
+    const handleImageError = (id: string | number) => {
+        const key = String(id);
+        setFailedImages((prev) =>
+            prev[key] ? prev : { ...prev, [key]: true },
+        );
+    };
 
     return (
         <Section
@@ -51,111 +56,150 @@ export default function ProgrammesSection({
             actionLabel="All Programmes"
             actionHref={viewAllUrl}
             actionIcon={ArrowUpRight}
-            margin="mb-8"
+            margin="mb-10"
             columns={1}
-            className="bg-muted py-5 sm:py-6"
+            className="bg-muted/50 py-12 sm:py-16"
             contentClassName="block"
             useShell={true}
         >
             <motion.div
-                initial="hidden"
+                initial={reduceMotion ? false : "hidden"}
                 whileInView="show"
-                viewport={{ once: true, margin: "-80px" }}
+                viewport={{ once: true, amount: "some" }}
                 variants={{
                     hidden: {},
-                    show: { transition: { staggerChildren: 0.1 } },
+                    show: {
+                        transition: reduceMotion
+                            ? { duration: 0 }
+                            : { staggerChildren: 0.07 },
+                    },
                 }}
-                className={`grid gap-x-6 gap-y-16 sm:grid-cols-2 ${GRID_COLS[columns]}`}
+                className={`grid gap-6 sm:grid-cols-2 ${GRID_COLS[columns]}`}
             >
                 {visible.map((programme) => {
                     const title = programme.name ?? "";
                     const school = programme.department?.name ?? "";
+                    const awardType = programme.award_type?.trim() ?? "";
                     const url = `/programmes/${programme.code || programme.id}`;
+                    const showImage =
+                        Boolean(programme.image_url) &&
+                        !failedImages[String(programme.id)];
 
                     return (
                         <motion.article
                             key={programme.id}
-                            variants={itemMotion}
-                            className="group relative"
+                            variants={{
+                                hidden: { opacity: 0, y: 16 },
+                                show: {
+                                    opacity: 1,
+                                    y: 0,
+                                    transition: {
+                                        duration: reduceMotion ? 0 : 0.4,
+                                        ease: [0.22, 1, 0.36, 1],
+                                    },
+                                },
+                            }}
+                            className="group h-full"
                         >
                             <a
                                 href={url}
-                                className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-4"
                                 aria-label={`View ${title}`}
+                                className="flex h-full flex-col overflow-hidden rounded-none border border-border bg-card text-card-foreground transition-colors duration-200 hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                             >
-                                {/* Image — only renders when the programme has one */}
-                                {programme.image_url ? (
-                                    <div className="relative aspect-[4/5] overflow-hidden bg-muted">
+                                {/* Media */}
+                                <div className="relative aspect-[16/10] overflow-hidden border-b border-border bg-muted">
+                                    {showImage ? (
                                         <img
-                                            src={programme.image_url}
+                                            src={programme.image_url as string}
                                             alt={title}
                                             loading="lazy"
-                                            className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                                            onError={() =>
+                                                handleImageError(programme.id)
+                                            }
+                                            className={`h-full w-full object-cover ${
+                                                reduceMotion
+                                                    ? ""
+                                                    : "transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                                            }`}
                                         />
-                                        <div className="absolute inset-0 bg-primary/0 transition-colors duration-500 group-hover:bg-primary/30" />
-                                    </div>
-                                ) : (
-                                    <div className="relative flex aspect-[4/5] items-center justify-center overflow-hidden bg-muted">
-                                        <GraduationCap
-                                            size={64}
-                                            strokeWidth={1.25}
-                                            className="text-muted-foreground/40"
-                                            aria-hidden="true"
-                                        />
-                                    </div>
-                                )}
+                                    ) : (
+                                        <div className="flex h-full w-full items-center justify-center bg-primary/5 text-primary/35">
+                                            <GraduationCap
+                                                className="h-14 w-14"
+                                                strokeWidth={1.35}
+                                                aria-hidden="true"
+                                            />
+                                        </div>
+                                    )}
 
-                                {/* Programme level */}
-                                <span className="absolute left-4 top-4 bg-background/95 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-primary backdrop-blur-sm">
-                                    {programme.award_type}
-                                </span>
+                                    {awardType && (
+                                        <span className="absolute left-0 top-0 inline-flex items-center rounded-none bg-background/95 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-foreground backdrop-blur-sm">
+                                            {awardType}
+                                        </span>
+                                    )}
+                                </div>
 
-                                {/* Details */}
-                                <div className="relative z-10 mx-4 -mt-10 bg-card px-5 pb-5 pt-5 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.15)] transition-all duration-500 group-hover:-translate-y-1 group-hover:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.2)]">
+                                {/* Content */}
+                                <div className="flex flex-1 flex-col p-6">
                                     {school && (
-                                        <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">
-                                            {school}
+                                        <p className="mb-2 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.1em] text-muted-foreground">
+                                            <span
+                                                className="h-2 w-2 shrink-0 rounded-none bg-primary"
+                                                aria-hidden="true"
+                                            />
+                                            <span className="truncate">
+                                                {school}
+                                            </span>
                                         </p>
                                     )}
 
-                                    <h3 className="text-base font-bold leading-snug tracking-tight text-primary transition-colors duration-200 group-hover:text-accent sm:text-lg">
+                                    <h3 className="line-clamp-2 text-lg font-extrabold leading-snug tracking-[-0.02em] text-foreground transition-colors duration-200 group-hover:text-primary sm:text-xl">
                                         {title}
                                     </h3>
 
-                                    <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
-                                        <div className="flex items-center gap-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                                            {programme.duration_label && (
-                                                <span className="flex items-center gap-1">
-                                                    <GraduationCap
-                                                        size={12}
-                                                        strokeWidth={2.5}
-                                                        className="text-secondary"
-                                                    />
-                                                    {programme.duration_label}
-                                                </span>
-                                            )}
+                                    {/* Hairline Metadata Footer */}
+                                    <div className="mt-auto pt-5">
+                                        <div className="flex items-center justify-between gap-3 border-t border-border/80 pt-4 text-[13px] text-muted-foreground sm:text-sm">
+                                            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+                                                {programme.duration_label && (
+                                                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium">
+                                                        <GraduationCap
+                                                            className="h-4 w-4 shrink-0 text-primary"
+                                                            strokeWidth={2}
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span>
+                                                            {
+                                                                programme.duration_label
+                                                            }
+                                                        </span>
+                                                    </span>
+                                                )}
 
-                                            {programme.total_credit_hours ? (
-                                                <span className="flex items-center gap-1">
-                                                    <Clock
-                                                        size={12}
-                                                        strokeWidth={2.5}
-                                                        className="text-secondary"
-                                                    />
-                                                    {
-                                                        programme.total_credit_hours
-                                                    }{" "}
-                                                    credits
-                                                </span>
-                                            ) : null}
+                                                {programme.total_credit_hours ? (
+                                                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium tabular-nums">
+                                                        <Clock
+                                                            className="h-4 w-4 shrink-0 text-muted-foreground"
+                                                            strokeWidth={2}
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span>
+                                                            {
+                                                                programme.total_credit_hours
+                                                            }{" "}
+                                                            credits
+                                                        </span>
+                                                    </span>
+                                                ) : null}
+                                            </div>
+
+                                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-none border border-border bg-muted/50 text-primary transition-colors duration-200 group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground">
+                                                <ArrowUpRight
+                                                    className="h-4 w-4 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                                                    aria-hidden="true"
+                                                />
+                                            </span>
                                         </div>
-
-                                        <ArrowUpRight
-                                            size={18}
-                                            strokeWidth={2.5}
-                                            className="shrink-0 text-primary opacity-0 transition-all duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-accent group-hover:opacity-100"
-                                            aria-hidden="true"
-                                        />
                                     </div>
                                 </div>
                             </a>

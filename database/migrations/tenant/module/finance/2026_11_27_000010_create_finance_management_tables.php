@@ -80,6 +80,72 @@ return new class extends Migration {
             $table->index(['account_type', 'is_active']);
         });
 
+        /*
+        |--------------------------------------------------------------------------
+        | Payment Methods
+        |--------------------------------------------------------------------------
+        | Tenant-defined payment methods.
+        |
+        | type:
+        |   mpesa_paybill, mpesa_till, bank_manual, pesapal, ...
+        |
+        | Credentials (consumer_key, passkey, shortcode, etc.) are stored
+        | separately in payment_method_credentials as encrypted key/value pairs.
+        */
+
+        Schema::create('payment_methods', function (Blueprint $table) {
+            $table->id();
+
+            $table->string('type', 50);
+            $table->string('name', 100);
+
+            $table->boolean('is_active')->default(false);
+            $table->boolean('is_default')->default(false);
+
+            $table->text('instructions')->nullable();
+            $table->integer('sort_order')->default(0);
+
+            $table->timestamps();
+
+            $table->index(['type', 'is_active']);
+            $table->index('is_default');
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Payment Method Credentials
+        |--------------------------------------------------------------------------
+        | Encrypted key/value credentials for each payment method.
+        |
+        | Examples:
+        |   mpesa_paybill: shortcode, consumer_key, consumer_secret,
+        |                  passkey, callback_url, environment
+        |   mpesa_till:    shortcode, consumer_key, consumer_secret,
+        |                  passkey, callback_url, environment
+        |   bank_manual:   bank_name, account_number, account_name
+        |
+        | value is encrypted at the model layer (Laravel encrypted cast).
+        */
+
+        Schema::create('payment_method_credentials', function (Blueprint $table) {
+            $table->id();
+
+            $table->foreignId('payment_method_id')
+                ->constrained('payment_methods')
+                ->cascadeOnDelete();
+
+            $table->string('key', 100);
+            $table->text('value');
+
+            $table->timestamps();
+
+            $table->unique(
+                ['payment_method_id', 'key'],
+                'payment_method_credential_unique'
+            );
+        });
+
 
         /*
         |--------------------------------------------------------------------------
@@ -603,7 +669,10 @@ return new class extends Migration {
 
             $table->string('receipt_number', 100)->unique();
 
-            $table->string('payment_method', 30);
+            $table->foreignId('payment_method_id')
+                ->nullable()
+                ->constrained('payment_methods')
+                ->nullOnDelete();
 
             $table->string('reference_number', 150)->nullable();
 
@@ -626,7 +695,7 @@ return new class extends Migration {
             $table->timestamps();
 
             $table->index(['student_id', 'paid_at']);
-            $table->index(['payment_method', 'status']);
+            $table->index(['payment_method_id', 'status']);
             $table->index('reference_number');
         });
 
@@ -1095,6 +1164,9 @@ return new class extends Migration {
 
         Schema::dropIfExists('journal_entry_lines');
         Schema::dropIfExists('journal_entries');
+
+        Schema::dropIfExists('payment_method_credentials');
+        Schema::dropIfExists('payment_methods');
 
         Schema::dropIfExists('financial_accounts');
         Schema::dropIfExists('chart_of_accounts');

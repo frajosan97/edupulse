@@ -22,6 +22,7 @@ use App\Models\StudentClassEnrolment;
 use App\Models\Subject;
 use App\Models\Unit;
 use App\Models\User;
+use App\Support\DashboardRegistry;
 use App\Support\Institution\InstitutionContext;
 use App\Support\Modules\ModuleRegistry;
 use App\Support\Modules\TenantModules;
@@ -50,29 +51,35 @@ class DashboardController extends Controller
 
         $modules = TenantModules::map();
 
-        $page = sprintf('%s/dashboards/%s', $folder, $role->name);
+        // Dashboard key => props builder.
+        // Multiple roles share a key, so this map is smaller than a role map.
+        $dashboardBuilders = [
+            'admin' => fn() => $this->adminProps($modules),
+            'finance' => fn() => $this->financeProps($modules),
+            'student' => fn() => $this->studentProps($user, $modules),
+            'parent' => fn() => $this->parentProps($user, $modules),
+            'teaching' => fn() => $this->teachingProps($user, $modules),
+            'registrar' => fn() => $this->registrarProps($modules),
+            'hod' => fn() => $this->hodProps($user, $modules),
+            'librarian' => fn() => $this->librarianProps($modules),
+            'hr' => fn() => $this->hrProps($modules),
+            'transport' => fn() => $this->transportProps($modules),
+            'hostel' => fn() => $this->hostelProps($modules),
+        ];
 
-        $props = match ($role->name) {
-            User::ROLE_ADMIN => $this->adminProps($modules),
-            User::ROLE_FINANCE => $this->financeProps($modules),
-            User::ROLE_STUDENT => $this->studentProps($user, $modules),
-            User::ROLE_PARENT => $this->parentProps($user, $modules),
-            User::ROLE_TEACHER,
-            User::ROLE_LECTURER,
-            User::ROLE_PROFESSOR => $this->teachingProps($user, $modules),
-            User::ROLE_REGISTRAR,
-            User::ROLE_ADMISSIONS_OFFICER => $this->registrarProps($modules),
-            User::ROLE_HOD => $this->hodProps($user, $modules),
-            User::ROLE_LIBRARIAN => $this->librarianProps($modules),
-            User::ROLE_HR_MANAGER => $this->hrProps($modules),
-            User::ROLE_TRANSPORT_MANAGER => $this->transportProps($modules),
-            User::ROLE_HOSTEL_MANAGER,
-            User::ROLE_BOARDING_MASTER => $this->hostelProps($modules),
-            default => [],
-        };
+        $dashboardKey = DashboardRegistry::dashboardFor($role->name);
+        abort_unless(
+            $dashboardKey !== null && isset($dashboardBuilders[$dashboardKey]),
+            403,
+            'No dashboard is configured for this role.'
+        );
+
+        $page = sprintf('common/dashboards/%s', $dashboardKey);
+        $props = $dashboardBuilders[$dashboardKey]();
 
         return Inertia::render($page, array_merge([
             'role' => $role->name,
+            'dashboard' => $dashboardKey,
             'institution_level' => $level,
             'institution_folder' => $folder,
             'is_school_level' => $isSchool,
@@ -107,16 +114,20 @@ class DashboardController extends Controller
         }
     }
 
-    private function when(string $module, callable $fn, mixed $default = null): mixed
-    {
-        return TenantModules::has($module)
-            ? $this->safe($fn, $default)
-            : $default;
-    }
-
     private function withModule(string $module, array $modules): bool
     {
         return (bool) ($modules[$module] ?? false);
+    }
+
+    /**
+     * Run a callback only when the module is enabled; otherwise return default.
+     * Uses the same $modules snapshot as withModule() so the whole request is consistent.
+     */
+    private function when(string $module, callable $fn, array $modules, mixed $default = null): mixed
+    {
+        return $this->withModule($module, $modules)
+            ? $this->safe($fn, $default)
+            : $default;
     }
 
     private function activeStudentCount(): int
@@ -124,10 +135,6 @@ class DashboardController extends Controller
         return Student::query()->where('student_status', 'active')->count();
     }
 
-    /**
-     * Current banner image URL — used as the salutation card background.
-     * Respects SchoolImage scopes: currentlyVisible + ofType('banner') + ordered.
-     */
     private function bannerUrl(): ?string
     {
         return $this->safe(function (): ?string {
@@ -139,6 +146,16 @@ class DashboardController extends Controller
 
             return $image?->url;
         });
+    }
+
+    /**
+     * Folder-prefixed absolute path, e.g. folderPath('/finance/invoices').
+     */
+    private function folderPath(string $path): string
+    {
+        $folder = trim(InstitutionContext::folder(), '/');
+        $path = '/' . ltrim($path, '/');
+        return $folder === '' ? $path : '/' . $folder . $path;
     }
 
     /* -----------------------------------------------------------------
@@ -153,6 +170,7 @@ class DashboardController extends Controller
         $hasAcademics = $this->withModule(ModuleRegistry::ACADEMICS, $modules);
         $hasExams = $this->withModule(ModuleRegistry::EXAMS, $modules);
         $hasFinance = $this->withModule(ModuleRegistry::FINANCE, $modules);
+        $hasHR = $this->withModule(ModuleRegistry::HR, $modules);
 
         $currentYear = $hasAcademics
             ? $this->safe(fn() => AcademicYear::getCurrent()?->only(['id', 'name', 'code']))
@@ -163,33 +181,45 @@ class DashboardController extends Controller
 
         /* ---- Stats --------------------------------------------------- */
 
-        // Base counts — one batch per table where possible
         $stats = [
             'students' => $hasAcademics ? $this->safe(fn() => Student::count(), 0) : 0,
             'active_students' => $hasAcademics ? $this->safe(fn() => $this->activeStudentCount(), 0) : 0,
-            'staff' => $this->safe(fn() => User::staff()->count(), 0),
-            'teaching' => $this->safe(fn() => User::teaching()->count(), 0),
-            'active' => $this->safe(fn() => User::staff()->active()->count(), 0),
+            'staff' => $hasHR ? $this->safe(fn() => User::staff()->count(), 0) : 0,
+            'teaching' => $hasHR ? $this->safe(fn() => User::teaching()->count(), 0) : 0,
+            'active' => $hasHR ? $this->safe(fn() => User::staff()->active()->count(), 0) : 0,
             'exams' => $hasExams ? $this->safe(fn() => Exam::active()->count(), 0) : 0,
             'new_this_month' => $hasAcademics
-                ? $this->safe(fn() => Student::whereMonth('created_at', now()->month)
-                    ->whereYear('created_at', now()->year)->count(), 0)
+                ? $this->safe(fn() => Student::whereBetween('created_at', [
+                    now()->startOfMonth(),
+                    now()->endOfMonth(),
+                ])->count(), 0)
                 : 0,
         ];
 
-        // School-level
         if ($isSchool) {
             $stats['classes'] = $hasAcademics ? $this->safe(fn() => ClassModel::active()->count(), 0) : 0;
             $stats['streams'] = $hasAcademics ? $this->safe(fn() => ClassStream::active()->count(), 0) : 0;
             $stats['subjects'] = $hasAcademics ? $this->safe(fn() => Subject::active()->count(), 0) : 0;
         }
 
-        // Tertiary-level
         if ($isTertiary) {
             $stats['programmes'] = $hasAcademics ? $this->safe(fn() => Programme::active()->count(), 0) : 0;
             $stats['courses'] = $hasAcademics ? $this->safe(fn() => Course::count(), 0) : 0;
             $stats['units'] = $hasAcademics ? $this->safe(fn() => Unit::count(), 0) : 0;
         }
+
+        // Level-normalized summary for the salutation card / stat cards.
+        $levelStats = $isTertiary
+            ? [
+                ['label' => 'Programmes', 'value' => $stats['programmes'] ?? 0],
+                ['label' => 'Courses', 'value' => $stats['courses'] ?? 0],
+                ['label' => 'Units', 'value' => $stats['units'] ?? 0],
+            ]
+            : [
+                ['label' => 'Classes', 'value' => $stats['classes'] ?? 0],
+                ['label' => 'Streams', 'value' => $stats['streams'] ?? 0],
+                ['label' => 'Subjects', 'value' => $stats['subjects'] ?? 0],
+            ];
 
         /* ---- Finance ------------------------------------------------ */
 
@@ -221,6 +251,7 @@ class DashboardController extends Controller
 
         return [
             'stats' => $stats,
+            'levelStats' => $levelStats,
             'finance' => $finance,
             'currentYear' => $currentYear,
             'currentPeriod' => $currentPeriod,
@@ -240,7 +271,11 @@ class DashboardController extends Controller
     private function financeSummary(): array
     {
         $row = $this->safe(fn() => FeeInvoice::query()
-            ->selectRaw('COALESCE(SUM(total), 0) as invoiced, COALESCE(SUM(balance), 0) as outstanding')
+            ->whereNotIn('status', ['draft', 'cancelled'])
+            ->selectRaw('
+                COALESCE(SUM(total), 0) as invoiced,
+                COALESCE(SUM(CASE WHEN balance > 0 THEN balance ELSE 0 END), 0) as outstanding
+            ')
             ->first());
 
         $collected = $this->safe(fn() => (float) Payment::confirmed()->sum('amount'), 0.0);
@@ -253,9 +288,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * Aggregated outstanding buckets in one query.
-     */
     private function outstandingBreakdown(): array
     {
         $now = now()->toDateString();
@@ -288,57 +320,93 @@ class DashboardController extends Controller
     private function recentPayments(): array
     {
         return Payment::confirmed()
-            ->with('student.user:id,first_name,last_name')
+            ->with([
+                'student.user:id,first_name,last_name',
+                'paymentMethod:id,name',
+            ])
             ->latest('paid_at')
             ->limit(6)
             ->get()
-            ->map(fn(Payment $p) => [
+            ->map(fn($p) => [
                 'id' => $p->id,
                 'receipt_number' => $p->receipt_number,
                 'student' => trim(($p->student?->user?->first_name ?? '') . ' ' . ($p->student?->user?->last_name ?? '')),
                 'amount' => (float) $p->amount,
-                'method' => $p->payment_method,
+                'method' => $p->paymentMethod?->name,
                 'paid_at' => $p->paid_at?->toIso8601String(),
             ])
             ->all();
     }
 
+    /**
+     * Gender distribution — read from `users.gender` (never `students.gender`).
+     * Lower-cased + trimmed so "Male" / "male" / " male " collapse into one bucket.
+     * Guarded against soft-deleted users on the joined side.
+     */
     private function genderBreakdown(): array
     {
-        return Student::query()
-            ->join('users', 'users.id', '=', 'students.user_id')
-            ->selectRaw("COALESCE(NULLIF(users.gender, ''), 'unknown') as gender, COUNT(*) as count")
-            ->groupBy('gender')
-            ->pluck('count', 'gender')
-            ->all();
+        return $this->safe(function (): array {
+            return Student::query()
+                ->join('users', 'users.id', '=', 'students.user_id')
+                ->whereNull('users.deleted_at')
+                ->selectRaw("LOWER(COALESCE(NULLIF(TRIM(users.gender), ''), 'unknown')) as gender, COUNT(*) as count")
+                ->groupBy('gender')
+                ->pluck('count', 'gender')
+                ->all();
+        }, []);
     }
 
+    /**
+     * Single grouped query instead of 6 separate count queries.
+     * Returns the last 6 months in ascending order.
+     */
     private function enrolmentTrend(): array
     {
-        return collect(range(5, 0))->map(function (int $i) {
+        $start = Carbon::now()->subMonths(5)->startOfMonth();
+
+        $rows = Student::query()
+            ->selectRaw("DATE_FORMAT(created_at, '%Y-%m') as bucket, COUNT(*) as total")
+            ->where('created_at', '>=', $start)
+            ->groupBy('bucket')
+            ->pluck('total', 'bucket');
+
+        return collect(range(5, 0))->map(function (int $i) use ($rows) {
             $month = Carbon::now()->subMonths($i);
+            $key = $month->format('Y-m');
             return [
                 'label' => $month->format('M'),
-                'value' => Student::whereYear('created_at', $month->year)
-                    ->whereMonth('created_at', $month->month)
-                    ->count(),
+                'value' => (int) ($rows[$key] ?? 0),
             ];
         })->all();
     }
 
+    /**
+     * Single grouped query per series instead of 12 separate aggregates.
+     */
     private function feeCollectionTrend(): array
     {
-        return collect(range(5, 0))->map(function (int $i) {
+        $start = Carbon::now()->subMonths(5)->startOfMonth();
+        $end = Carbon::now()->endOfMonth();
+
+        $collected = Payment::confirmed()
+            ->selectRaw("DATE_FORMAT(paid_at, '%Y-%m') as bucket, SUM(amount) as total")
+            ->whereBetween('paid_at', [$start, $end])
+            ->groupBy('bucket')
+            ->pluck('total', 'bucket');
+
+        $invoiced = FeeInvoice::query()
+            ->selectRaw("DATE_FORMAT(created_at, '%Y-%m') as bucket, SUM(total) as total")
+            ->whereBetween('created_at', [$start, $end])
+            ->groupBy('bucket')
+            ->pluck('total', 'bucket');
+
+        return collect(range(5, 0))->map(function (int $i) use ($collected, $invoiced) {
             $month = Carbon::now()->subMonths($i);
+            $key = $month->format('Y-m');
             return [
                 'label' => $month->format('M'),
-                'collected' => (float) Payment::confirmed()
-                    ->whereYear('paid_at', $month->year)
-                    ->whereMonth('paid_at', $month->month)
-                    ->sum('amount'),
-                'invoiced' => (float) FeeInvoice::whereYear('created_at', $month->year)
-                    ->whereMonth('created_at', $month->month)
-                    ->sum('total'),
+                'collected' => round((float) ($collected[$key] ?? 0), 2),
+                'invoiced' => round((float) ($invoiced[$key] ?? 0), 2),
             ];
         })->all();
     }
@@ -363,25 +431,35 @@ class DashboardController extends Controller
 
         $today = Carbon::today();
 
+        $base = $this->financeSummary();
+
         return [
             'moduleDisabled' => false,
             'finance' => [
-                'invoiced' => (float) FeeInvoice::sum('total'),
-                'collected' => (float) Payment::confirmed()->sum('amount'),
-                'outstanding' => (float) FeeInvoice::where('balance', '>', 0)->sum('balance'),
+                'invoiced' => $base['invoiced'],
+                'collected' => $base['collected'],
+                'outstanding' => $base['outstanding'],
                 'overdue' => (float) FeeInvoice::overdue()->sum('balance'),
-                'today_collections' => (float) Payment::confirmed()->whereDate('paid_at', $today)->sum('amount'),
+                'today_collections' => (float) Payment::confirmed()
+                    ->whereBetween('paid_at', [$today->copy()->startOfDay(), $today->copy()->endOfDay()])
+                    ->sum('amount'),
                 'this_month' => (float) Payment::confirmed()
-                    ->whereMonth('paid_at', $today->month)
-                    ->whereYear('paid_at', $today->year)
+                    ->whereBetween('paid_at', [
+                        $today->copy()->startOfMonth(),
+                        $today->copy()->endOfMonth(),
+                    ])
                     ->sum('amount'),
             ],
+            // Join payment_methods because tenant payments store payment_method_id,
+            // not a denormalized payment_method string.
             'byMethod' => $this->safe(fn() => Payment::confirmed()
-                ->selectRaw('payment_method, SUM(amount) as total, COUNT(*) as count')
-                ->groupBy('payment_method')
+                ->join('payment_methods', 'payment_methods.id', '=', 'payments.payment_method_id')
+                ->selectRaw('payment_methods.name as method, SUM(payments.amount) as total, COUNT(*) as count')
+                ->groupBy('payment_methods.id', 'payment_methods.name')
+                ->orderByDesc('total')
                 ->get()
                 ->map(fn($r) => [
-                    'method' => $r->payment_method,
+                    'method' => (string) $r->method,
                     'total' => (float) $r->total,
                     'count' => (int) $r->count,
                 ])
@@ -392,7 +470,7 @@ class DashboardController extends Controller
                 ->latest()
                 ->limit(8)
                 ->get()
-                ->map(fn(FeeInvoice $i) => [
+                ->map(fn($i) => [
                     'id' => $i->id,
                     'invoice_number' => $i->invoice_number,
                     'student' => trim(($i->student?->user?->first_name ?? '') . ' ' . ($i->student?->user?->last_name ?? '')),
@@ -422,6 +500,8 @@ class DashboardController extends Controller
         }
 
         $financeEnabled = $this->withModule(ModuleRegistry::FINANCE, $modules);
+        $examsEnabled = $this->withModule(ModuleRegistry::EXAMS, $modules);
+        $academicsOn = $this->withModule(ModuleRegistry::ACADEMICS, $modules);
 
         $finance = $financeEnabled
             ? [
@@ -432,7 +512,7 @@ class DashboardController extends Controller
             ]
             : ['invoiced' => 0.0, 'paid' => 0.0, 'balance' => 0.0, 'available' => false];
 
-        $recentMarks = $this->withModule(ModuleRegistry::EXAMS, $modules)
+        $recentMarks = $examsEnabled
             ? $this->safe(fn() => $student->examMarks()
                 ->with('exam:id,name,code,exam_type')
                 ->latest()
@@ -453,19 +533,24 @@ class DashboardController extends Controller
 
         $class = null;
         $programme = null;
+        $unitsTaken = null;
 
-        if ($isSchool && $this->withModule(ModuleRegistry::ACADEMICS, $modules)) {
+        if ($isSchool && $academicsOn) {
             $class = $this->safe(fn() => $student->classEnrolments()
                 ->whereIn('status', ['enrolled', 'repeated'])
                 ->with('class')
                 ->first()?->class?->only(['id', 'name', 'code']));
         }
 
-        if ($isTertiary && $this->withModule(ModuleRegistry::ACADEMICS, $modules)) {
+        if ($isTertiary && $academicsOn) {
             $programme = $this->safe(fn() => $student->programmeEnrolments()
                 ->whereIn('status', ['enrolled', 'deferred'])
                 ->with('programme')
                 ->first()?->programme?->only(['id', 'name', 'code']));
+
+            $unitsTaken = $this->safe(fn() => $student->unitEnrolments()
+                ->whereIn('status', ['enrolled', 'registered', 'active'])
+                ->count(), 0);
         }
 
         return [
@@ -475,10 +560,11 @@ class DashboardController extends Controller
                 'student_status' => $student->student_status,
                 'class' => $class,
                 'programme' => $programme,
+                'units_taken' => $unitsTaken,
             ],
             'finance' => $finance,
             'recentMarks' => $recentMarks,
-            'currentYear' => $this->withModule(ModuleRegistry::ACADEMICS, $modules)
+            'currentYear' => $academicsOn
                 ? $this->safe(fn() => AcademicYear::getCurrent()?->only(['id', 'name', 'code']))
                 : null,
         ];
@@ -495,31 +581,56 @@ class DashboardController extends Controller
 
         $wards = $this->safe(fn() => $user->wards()
             ->with('user:id,first_name,last_name')
-            ->get()
-            ->map(function (Student $s) use ($financeEnabled, $examsEnabled) {
-                $balance = $financeEnabled
-                    ? (float) FeeInvoice::where('student_id', $s->id)->where('balance', '>', 0)->sum('balance')
-                    : null;
+            ->get(), collect());
 
-                $avg = $examsEnabled
-                    ? round((float) $s->examMarks()->avg('percentage'), 1)
-                    : null;
+        if ($wards->isEmpty()) {
+            return [
+                'wards' => [],
+                'total_ward_balance' => 0.0,
+                'average_score' => null,
+            ];
+        }
 
-                return [
-                    'id' => $s->id,
-                    'name' => trim(($s->user?->first_name ?? '') . ' ' . ($s->user?->last_name ?? '')),
-                    'admission_number' => $s->admission_number,
-                    'balance' => $balance,
-                    'average_score' => $avg,
-                ];
-            })
-            ->all(), []);
+        $wardIds = $wards->pluck('id')->all();
+
+        // One grouped query for balances (instead of one per ward).
+        $balances = $financeEnabled
+            ? FeeInvoice::query()
+                ->whereIn('student_id', $wardIds)
+                ->where('balance', '>', 0)
+                ->selectRaw('student_id, SUM(balance) as total')
+                ->groupBy('student_id')
+                ->pluck('total', 'student_id')
+            : collect();
+
+        // One grouped query for average exam scores (instead of one per ward).
+        $averages = $examsEnabled
+            ? ExamMark::query()
+                ->whereIn('student_id', $wardIds)
+                ->selectRaw('student_id, AVG(percentage) as avg_pct')
+                ->groupBy('student_id')
+                ->pluck('avg_pct', 'student_id')
+            : collect();
+
+        $rows = $wards->map(function (Student $s) use ($financeEnabled, $examsEnabled, $balances, $averages) {
+            return [
+                'id' => $s->id,
+                'name' => trim(($s->user?->first_name ?? '') . ' ' . ($s->user?->last_name ?? '')),
+                'admission_number' => $s->admission_number,
+                'balance' => $financeEnabled ? (float) ($balances[$s->id] ?? 0) : null,
+                'average_score' => $examsEnabled
+                    ? round((float) ($averages[$s->id] ?? 0), 1)
+                    : null,
+            ];
+        })->all();
+
+        $validAverages = collect($rows)->pluck('average_score')->filter(fn($v) => $v !== null);
 
         return [
-            'wards' => $wards,
-            'total_ward_balance' => collect($wards)->sum(fn($w) => (float) ($w['balance'] ?? 0)),
-            'average_score' => $wards
-                ? round(collect($wards)->avg(fn($w) => (float) ($w['average_score'] ?? 0)), 1)
+            'wards' => $rows,
+            'total_ward_balance' => collect($rows)->sum(fn($w) => (float) ($w['balance'] ?? 0)),
+            'average_score' => $validAverages->isNotEmpty()
+                ? round((float) $validAverages->avg(), 1)
                 : null,
         ];
     }
@@ -531,8 +642,10 @@ class DashboardController extends Controller
     private function teachingProps(User $user, array $modules): array
     {
         $teacher = $this->safe(fn() => $user->teacher);
+        $academicsOn = $this->withModule(ModuleRegistry::ACADEMICS, $modules);
+        $examsOn = $this->withModule(ModuleRegistry::EXAMS, $modules);
 
-        $assignments = $teacher && $this->withModule(ModuleRegistry::ACADEMICS, $modules)
+        $assignments = $teacher && $academicsOn
             ? $this->safe(fn() => $teacher->subjectAssignments()
                 ->with(['subject:id,name,code', 'class:id,name,code'])
                 ->get()
@@ -544,12 +657,12 @@ class DashboardController extends Controller
                 ->all(), [])
             : [];
 
-        $upcomingExams = $this->withModule(ModuleRegistry::EXAMS, $modules)
+        $upcomingExams = $examsOn
             ? $this->safe(fn() => Exam::active()
                 ->orderBy('start_date')
                 ->limit(5)
                 ->get()
-                ->map(fn(Exam $e) => [
+                ->map(fn($e) => [
                     'id' => $e->id,
                     'name' => $e->name,
                     'code' => $e->code,
@@ -561,7 +674,7 @@ class DashboardController extends Controller
                 ->all(), [])
             : [];
 
-        $pendingMarks = $this->withModule(ModuleRegistry::EXAMS, $modules)
+        $pendingMarks = $examsOn
             ? $this->safe(fn() => ExamMark::where('status', 'draft')->count(), 0)
             : 0;
 
@@ -587,32 +700,35 @@ class DashboardController extends Controller
         $today = Carbon::today();
         $isSchool = InstitutionContext::isSchool();
         $isTertiary = InstitutionContext::isTertiary();
+        $academicsOn = $this->withModule(ModuleRegistry::ACADEMICS, $modules);
 
         $stats = [
-            'students' => $this->when(ModuleRegistry::ACADEMICS, fn() => Student::count(), 0),
-            'new_this_month' => $this->when(ModuleRegistry::ACADEMICS, fn() => Student::whereMonth('created_at', $today->month)
-                ->whereYear('created_at', $today->year)->count(), 0),
-            'active_students' => $this->when(ModuleRegistry::ACADEMICS, fn() => $this->activeStudentCount(), 0),
+            'students' => $this->when(ModuleRegistry::ACADEMICS, fn() => Student::count(), $modules, 0),
+            'new_this_month' => $this->when(ModuleRegistry::ACADEMICS, fn() => Student::whereBetween('created_at', [
+                $today->copy()->startOfMonth(),
+                $today->copy()->endOfMonth(),
+            ])->count(), $modules, 0),
+            'active_students' => $this->when(ModuleRegistry::ACADEMICS, fn() => $this->activeStudentCount(), $modules, 0),
         ];
 
         if ($isSchool) {
-            $stats['classes'] = $this->when(ModuleRegistry::ACADEMICS, fn() => ClassModel::active()->count(), 0);
-            $stats['streams'] = $this->when(ModuleRegistry::ACADEMICS, fn() => ClassStream::active()->count(), 0);
+            $stats['classes'] = $this->when(ModuleRegistry::ACADEMICS, fn() => ClassModel::active()->count(), $modules, 0);
+            $stats['streams'] = $this->when(ModuleRegistry::ACADEMICS, fn() => ClassStream::active()->count(), $modules, 0);
         }
 
         if ($isTertiary) {
-            $stats['programmes'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Programme::active()->count(), 0);
-            $stats['courses'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Course::count(), 0);
+            $stats['programmes'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Programme::active()->count(), $modules, 0);
+            $stats['courses'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Course::count(), $modules, 0);
         }
 
         return [
             'stats' => $stats,
-            'recentStudents' => $this->withModule(ModuleRegistry::ACADEMICS, $modules)
+            'recentStudents' => $academicsOn
                 ? $this->safe(fn() => Student::with('user:id,first_name,last_name')
                     ->latest()
                     ->limit(8)
                     ->get()
-                    ->map(fn(Student $s) => [
+                    ->map(fn($s) => [
                         'id' => $s->id,
                         'admission_number' => $s->admission_number,
                         'name' => trim(($s->user?->first_name ?? '') . ' ' . ($s->user?->last_name ?? '')),
@@ -631,19 +747,20 @@ class DashboardController extends Controller
     {
         $isSchool = InstitutionContext::isSchool();
         $isTertiary = InstitutionContext::isTertiary();
+        $hasHR = $this->withModule(ModuleRegistry::HR, $modules);
 
         $stats = [
-            'teachers' => $this->safe(fn() => User::teaching()->count(), 0),
+            'teachers' => $hasHR ? $this->safe(fn() => User::teaching()->count(), 0) : 0,
         ];
 
         if ($isSchool) {
-            $stats['subjects'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Subject::active()->count(), 0);
-            $stats['classes'] = $this->when(ModuleRegistry::ACADEMICS, fn() => ClassModel::active()->count(), 0);
+            $stats['subjects'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Subject::active()->count(), $modules, 0);
+            $stats['classes'] = $this->when(ModuleRegistry::ACADEMICS, fn() => ClassModel::active()->count(), $modules, 0);
         }
 
         if ($isTertiary) {
-            $stats['units'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Unit::count(), 0);
-            $stats['programmes'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Programme::active()->count(), 0);
+            $stats['units'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Unit::count(), $modules, 0);
+            $stats['programmes'] = $this->when(ModuleRegistry::ACADEMICS, fn() => Programme::active()->count(), $modules, 0);
         }
 
         return [
@@ -677,12 +794,14 @@ class DashboardController extends Controller
 
     private function hrProps(array $modules): array
     {
+        $hasHR = $this->withModule(ModuleRegistry::HR, $modules);
+
         return [
-            'moduleDisabled' => !$this->withModule(ModuleRegistry::HR, $modules),
+            'moduleDisabled' => !$hasHR,
             'stats' => [
-                'staff' => $this->safe(fn() => User::staff()->count(), 0),
-                'teaching' => $this->safe(fn() => User::teaching()->count(), 0),
-                'active' => $this->safe(fn() => User::staff()->active()->count(), 0),
+                'staff' => $hasHR ? $this->safe(fn() => User::staff()->count(), 0) : 0,
+                'teaching' => $hasHR ? $this->safe(fn() => User::teaching()->count(), 0) : 0,
+                'active' => $hasHR ? $this->safe(fn() => User::staff()->active()->count(), 0) : 0,
             ],
         ];
     }
@@ -722,7 +841,7 @@ class DashboardController extends Controller
     }
 
     /* -----------------------------------------------------------------
-     | Alerts — level-aware
+     | Alerts — level-aware and folder-prefixed links
      |-----------------------------------------------------------------*/
 
     private function alerts(array $modules): array
@@ -736,7 +855,7 @@ class DashboardController extends Controller
                     'type' => 'warning',
                     'title' => 'Overdue invoices',
                     'message' => "{$overdue} invoice(s) are past due.",
-                    'href' => '/finance/invoices?status=overdue',
+                    'href' => $this->folderPath('/finance/invoices') . '?status=overdue',
                 ];
             }
 
@@ -746,7 +865,7 @@ class DashboardController extends Controller
                     'type' => 'info',
                     'title' => 'Pending refunds',
                     'message' => "{$pendingRefunds} refund request(s) awaiting approval.",
-                    'href' => '/finance/refunds?status=pending',
+                    'href' => $this->folderPath('/finance/refunds') . '?status=pending',
                 ];
             }
         }
@@ -758,7 +877,7 @@ class DashboardController extends Controller
                     'type' => 'info',
                     'title' => 'Pending marks entry',
                     'message' => "{$draft} exam mark(s) still in draft.",
-                    'href' => '/exams/marks?status=draft',
+                    'href' => $this->folderPath('/exams/marks') . '?status=draft',
                 ];
             }
         }
@@ -775,7 +894,7 @@ class DashboardController extends Controller
                     'type' => 'danger',
                     'title' => 'CBC students missing pathway',
                     'message' => "{$cbcMissingPathway} CBC student(s) have no pathway assigned.",
-                    'href' => '/students?missing_pathway=1',
+                    'href' => $this->folderPath('/students') . '?missing_pathway=1',
                 ];
             }
         }

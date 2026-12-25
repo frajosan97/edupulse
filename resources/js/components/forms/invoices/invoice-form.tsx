@@ -1,27 +1,11 @@
 // resources/js/components/invoices/invoice-form.tsx
-import { Head, Link, useForm } from "@inertiajs/react";
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type FormEvent,
-} from "react";
+import { Head, useForm } from "@inertiajs/react";
+import { useCallback, useEffect, useMemo, useRef, type FormEvent } from "react";
 import { toast } from "sonner";
-import {
-    CalendarClock,
-    FileText,
-    Loader2,
-    Package,
-    Save,
-    User,
-    X,
-} from "lucide-react";
+import { CalendarClock, FileText, Package, User } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
 import { FormErrors } from "@/components/form-errors";
-import { Button } from "@/components/ui/button";
 import {
     FormFooter,
     TabbedForm,
@@ -85,28 +69,25 @@ type InvoicePayload = Omit<InvoiceFormData, "items"> & {
 /*                                  Helpers                                   */
 /* -------------------------------------------------------------------------- */
 
-function tabForError(field: string): TabKey | null {
-    if (
-        [
-            "invoice_number",
-            "status",
-            "invoice_date",
-            "due_date",
-            "currency",
-        ].includes(field)
-    ) {
-        return "details";
-    }
-    if (field === "tenant_id") {
-        return "tenant";
-    }
-    if (field === "items" || field.startsWith("items.")) {
-        return "items";
-    }
-    if (["period_start", "period_end", "description"].includes(field)) {
-        return "notes";
-    }
-    return null;
+function defaultsFrom(
+    invoice?: Invoice,
+    defaultTenantId?: string,
+): InvoiceFormData {
+    return {
+        tenant_id: invoice?.tenant?.id ?? defaultTenantId ?? "",
+        invoice_number: invoice?.invoice_number ?? "",
+        invoice_date: toDate(invoice?.invoice_date) ?? today(),
+        due_date: toDate(invoice?.due_date) ?? inDays(30),
+        period_start: toDate(invoice?.period_start),
+        period_end: toDate(invoice?.period_end),
+        currency: invoice?.currency ?? "KES",
+        description: invoice?.description ?? null,
+        status: normalizeStatus(invoice?.status) as InvoiceFormData["status"],
+        items:
+            invoice?.items && invoice.items.length > 0
+                ? invoice.items.map(lineFromModel)
+                : [emptyLine()],
+    };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -123,32 +104,34 @@ export function InvoiceForm({
     const isEdit = mode === "edit" && !!invoice;
 
     const { data, setData, post, put, processing, errors, reset } =
-        useForm<InvoiceFormData>({
-            tenant_id: invoice?.tenant?.id ?? defaultTenantId ?? "",
-            invoice_number: invoice?.invoice_number ?? "",
-            invoice_date: toDate(invoice?.invoice_date) ?? today(),
-            due_date: toDate(invoice?.due_date) ?? inDays(30),
-            period_start: toDate(invoice?.period_start),
-            period_end: toDate(invoice?.period_end),
-            currency: invoice?.currency ?? "KES",
-            description: invoice?.description ?? null,
-            status: normalizeStatus(
-                invoice?.status,
-            ) as InvoiceFormData["status"],
-            items:
-                invoice?.items && invoice.items.length > 0
-                    ? invoice.items.map(lineFromModel)
-                    : [emptyLine()],
-        });
+        useForm<InvoiceFormData>(defaultsFrom(invoice, defaultTenantId));
 
     const submittedOnce = useRef(false);
-
-    const [tab, setTab] = useState<TabKey>("details");
 
     const err = useMemo(
         () => (errors as Record<string, string | undefined>) || {},
         [errors],
     );
+
+    /* ---------------------------------------------------------------------- */
+    /* Helpers exposed to child tabs                                          */
+    /* ---------------------------------------------------------------------- */
+
+    // Assignable to `SetDataFn` because `SetDataFn` now only carries the
+    // (key, value) overload.
+    const setField = useCallback(
+        <K extends keyof InvoiceFormData>(
+            field: K,
+            value: InvoiceFormData[K],
+        ) => {
+            setData(field, value as Parameters<typeof setData<K>>[1]);
+        },
+        [setData],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Derived                                                                */
+    /* ---------------------------------------------------------------------- */
 
     const selectedTenant = useMemo(() => {
         const targetId = String(data.tenant_id ?? "");
@@ -156,7 +139,7 @@ export function InvoiceForm({
     }, [tenants, data.tenant_id]);
 
     /* ---------------------------------------------------------------------- */
-    /*                                 Tabs                                   */
+    /* Tabs                                                                   */
     /* ---------------------------------------------------------------------- */
 
     const tabs = useMemo<FormTab<TabKey>[]>(
@@ -190,7 +173,7 @@ export function InvoiceForm({
     );
 
     /* ---------------------------------------------------------------------- */
-    /*                         Validation notifications                       */
+    /* Validation notifications                                               */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
@@ -206,7 +189,7 @@ export function InvoiceForm({
     }, [err]);
 
     /* ---------------------------------------------------------------------- */
-    /*                       Validation tab navigation                        */
+    /* Validation errors → per-tab flags                                      */
     /* ---------------------------------------------------------------------- */
 
     const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(() => {
@@ -230,7 +213,8 @@ export function InvoiceForm({
         };
     }, [err]);
 
-    const [activeTab, setActiveTab] = useTabbedForm(
+    // Single source of truth for the active tab — same as StudentForm.
+    const [rawTab, setTab] = useTabbedForm(
         tabs,
         "details",
         errorMap,
@@ -238,23 +222,41 @@ export function InvoiceForm({
         submittedOnce,
     );
 
-    useEffect(() => {
-        setTab(activeTab);
-    }, [activeTab]);
+    const tab: TabKey = rawTab ?? "details";
 
     /* ---------------------------------------------------------------------- */
-    /*                                 Submit                                 */
+    /* Tab index + navigation                                                 */
     /* ---------------------------------------------------------------------- */
 
-    const submit = useCallback(
-        (event: FormEvent<HTMLFormElement>) => {
-            event.preventDefault();
+    const currentIndex = useMemo(() => {
+        const index = tabs.findIndex((t) => t.key === tab);
+        return index >= 0 ? index : 0;
+    }, [tabs, tab]);
+
+    const isFirst = currentIndex === 0;
+    const isLast = currentIndex === tabs.length - 1;
+
+    const goPrevious = useCallback(() => {
+        if (!isFirst) setTab(tabs[currentIndex - 1].key);
+    }, [isFirst, currentIndex, tabs, setTab]);
+
+    const goNext = useCallback(() => {
+        if (!isLast) setTab(tabs[currentIndex + 1].key);
+    }, [isLast, currentIndex, tabs, setTab]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Submit                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const handleSubmit = useCallback(
+        (event?: FormEvent<HTMLFormElement>) => {
+            event?.preventDefault();
             if (processing) return;
 
             submittedOnce.current = true;
 
             if (!data.tenant_id) {
-                setActiveTab("tenant");
+                setTab("tenant");
                 toast.error("Please select a tenant.");
                 return;
             }
@@ -263,88 +265,66 @@ export function InvoiceForm({
                 (i) => i.description.trim() && i.quantity > 0,
             );
             if (!hasValid) {
-                setActiveTab("items");
+                setTab("items");
                 toast.error("Add at least one valid line item.");
                 return;
             }
+
+            const submitter =
+                event &&
+                ((event.nativeEvent as SubmitEvent)
+                    .submitter as HTMLButtonElement | null);
+            const intent = submitter?.value;
 
             const payload: InvoicePayload = {
                 ...data,
                 items: data.items.map(({ key, ...rest }) => rest),
             };
 
-            const options = {
+            const opts = {
                 preserveScroll: true,
                 data: payload as Partial<InvoiceFormData>,
                 onSuccess: () => {
-                    if (!isEdit) {
+                    if (intent === "create-another") {
                         reset();
+                        setTab("details");
                     }
                 },
             };
 
             if (isEdit && invoice) {
-                put(invoicesUpdate(invoice.id).url, options as never);
+                put(invoicesUpdate(invoice.id).url, opts as never);
             } else {
-                post(invoicesStore().url, options as never);
+                post(invoicesStore().url, opts as never);
             }
         },
-        [processing, data, isEdit, invoice, put, post, reset, setActiveTab],
+        [processing, data, isEdit, invoice, put, post, reset, setTab],
     );
 
     /* ---------------------------------------------------------------------- */
-    /*                                  Reset                                 */
+    /* Reset                                                                  */
     /* ---------------------------------------------------------------------- */
 
     const resetForm = useCallback(() => {
         if (processing) return;
 
         reset();
-        setActiveTab("details");
+        setTab("details");
         toast.info("Form reset.");
-    }, [processing, reset, setActiveTab]);
+    }, [processing, reset, setTab]);
 
     /* ---------------------------------------------------------------------- */
-    /*                              Tab Content                               */
+    /* Shared tab props                                                       */
     /* ---------------------------------------------------------------------- */
 
-    const renderTabContent = (key: TabKey) => {
-        switch (key) {
-            case "details":
-                return (
-                    <DetailsTab data={data} setData={setData} errors={err} />
-                );
-            case "tenant":
-                return (
-                    <TenantTab
-                        tenantId={String(data.tenant_id ?? "")}
-                        selectedTenant={selectedTenant}
-                        tenants={tenants}
-                        setData={setData}
-                        error={err.tenant_id}
-                    />
-                );
-            case "items":
-                return (
-                    <ItemsTab
-                        data={data}
-                        setData={setData}
-                        modules={modules}
-                        errors={err}
-                        onRemoveBlocked={() =>
-                            toast.warning("At least one line item is required.")
-                        }
-                    />
-                );
-            case "notes":
-                return <NotesTab data={data} setData={setData} errors={err} />;
-            default:
-                return null;
-        }
+    const shared = {
+        data,
+        errors: err,
+        setData: setField,
     };
 
     /* ---------------------------------------------------------------------- */
-    /*                                   UI                                   */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -379,68 +359,54 @@ export function InvoiceForm({
 
                 <TabbedForm
                     tabs={tabs}
-                    active={activeTab}
-                    onSelect={setActiveTab}
+                    active={tab}
+                    onSelect={setTab}
                     errorMap={errorMap}
-                    onSubmit={submit}
+                    onSubmit={handleSubmit}
                     footer={
                         <FormFooter
-                            leftSlot={
-                                <>
-                                    Section{" "}
-                                    <span className="font-medium text-foreground">
-                                        {tabs.findIndex(
-                                            (t) => t.key === activeTab,
-                                        ) + 1}
-                                    </span>{" "}
-                                    of {tabs.length}
-                                </>
+                            currentIndex={currentIndex}
+                            totalTabs={tabs.length}
+                            isFirst={isFirst}
+                            isLast={isLast}
+                            processing={processing}
+                            submitLabel={
+                                isEdit ? "Save changes" : "Create invoice"
                             }
-                        >
-                            <Button variant="outline" size="sm" asChild>
-                                <Link href={invoicesIndex().url}>
-                                    <X className="mr-2 h-4 w-4" />
-                                    Cancel
-                                </Link>
-                            </Button>
-
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={resetForm}
-                                disabled={processing}
-                            >
-                                Reset form
-                            </Button>
-
-                            <Button
-                                type="submit"
-                                size="sm"
-                                disabled={processing}
-                                className="min-w-[150px]"
-                            >
-                                {processing ? (
-                                    <>
-                                        <Loader2 className="mr-1.5 size-4 animate-spin" />
-                                        Saving…
-                                    </>
-                                ) : (
-                                    <>
-                                        <Save className="mr-1.5 size-4" />
-                                        {isEdit
-                                            ? "Save changes"
-                                            : "Create invoice"}
-                                    </>
-                                )}
-                            </Button>
-                        </FormFooter>
+                            processingLabel="Saving…"
+                            onPrevious={goPrevious}
+                            onNext={goNext}
+                            onSubmit={() => handleSubmit()}
+                        />
                     }
                 >
-                    {activeTab === "details" && renderTabContent("details")}
-                    {activeTab === "tenant" && renderTabContent("tenant")}
-                    {activeTab === "items" && renderTabContent("items")}
-                    {activeTab === "notes" && renderTabContent("notes")}
+                    {tab === "details" && <DetailsTab {...shared} />}
+
+                    {tab === "tenant" && (
+                        <TenantTab
+                            tenantId={String(data.tenant_id ?? "")}
+                            selectedTenant={selectedTenant}
+                            tenants={tenants}
+                            setData={setField}
+                            error={err.tenant_id}
+                        />
+                    )}
+
+                    {tab === "items" && (
+                        <ItemsTab
+                            data={data}
+                            setData={setField}
+                            modules={modules}
+                            errors={err}
+                            onRemoveBlocked={() =>
+                                toast.warning(
+                                    "At least one line item is required.",
+                                )
+                            }
+                        />
+                    )}
+
+                    {tab === "notes" && <NotesTab {...shared} />}
                 </TabbedForm>
             </div>
         </>

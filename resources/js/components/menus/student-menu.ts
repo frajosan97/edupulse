@@ -61,9 +61,6 @@ export const studentMenu: SidebarMenuGroup[] = [
             { title: "Fees & Payments", href: "/fees", icon: Wallet },
             { title: "Fee Statement", href: "/fee-statement", icon: Receipt },
             { title: "Invoices", href: "/invoices", icon: FileText },
-            { title: "Payment Plans", href: "/payment-plans", icon: CreditCard },
-            { title: "Bursaries & Scholarships", href: "/bursaries", icon: HeartHandshake },
-            { title: "HELB / Loans", href: "/helb", icon: CreditCard, institutionTypes: ["college", "university"] },
         ],
     },
 
@@ -76,9 +73,6 @@ export const studentMenu: SidebarMenuGroup[] = [
         items: [
             { title: "My Hostel", href: "/hostel", icon: Home },
             { title: "Bed & Room", href: "/bed", icon: BedDouble },
-            { title: "Leave / Exit Pass", href: "/leave", icon: CalendarRange },
-            { title: "Meals", href: "/meals", icon: Utensils },
-            { title: "Accommodation Fees", href: "/hostel-fees", icon: Wallet },
             { title: "Health & Clinic", href: "/health", icon: Stethoscope },
             { title: "Discipline & Conduct", href: "/discipline", icon: ShieldCheck },
         ],

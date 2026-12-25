@@ -15,22 +15,6 @@ class Payment extends Model
 {
     use HasFactory;
 
-    public const METHOD_CASH = 'cash';
-    public const METHOD_BANK_TRANSFER = 'bank_transfer';
-    public const METHOD_CHEQUE = 'cheque';
-    public const METHOD_MPESA = 'mpesa';
-    public const METHOD_CARD = 'card';
-    public const METHOD_OTHER = 'other';
-
-    public const METHODS = [
-        self::METHOD_CASH,
-        self::METHOD_BANK_TRANSFER,
-        self::METHOD_CHEQUE,
-        self::METHOD_MPESA,
-        self::METHOD_CARD,
-        self::METHOD_OTHER,
-    ];
-
     public const STATUS_PENDING = 'pending';
     public const STATUS_COMPLETED = 'completed';
     public const STATUS_FAILED = 'failed';
@@ -45,7 +29,6 @@ class Payment extends Model
 
     public const SORTS = [
         'receipt_number',
-        'payment_method',
         'amount',
         'paid_at',
         'status',
@@ -61,9 +44,9 @@ class Payment extends Model
     protected $fillable = [
         'student_id',
         'financial_account_id',
+        'payment_method_id',
         'journal_entry_id',
         'receipt_number',
-        'payment_method',
         'reference_number',
         'amount',
         'currency',
@@ -91,6 +74,11 @@ class Payment extends Model
     public function financialAccount(): BelongsTo
     {
         return $this->belongsTo(FinancialAccount::class);
+    }
+
+    public function paymentMethod(): BelongsTo
+    {
+        return $this->belongsTo(PaymentMethod::class);
     }
 
     public function journalEntry(): BelongsTo
@@ -135,9 +123,9 @@ class Payment extends Model
         return $q->where('student_id', $studentId);
     }
 
-    public function scopeOfMethod(Builder $q, string $method): Builder
+    public function scopeByPaymentMethod(Builder $q, int $paymentMethodId): Builder
     {
-        return $q->where('payment_method', $method);
+        return $q->where('payment_method_id', $paymentMethodId);
     }
 
     public function scopeFiltered(Builder $q, array $filters): Builder
@@ -166,9 +154,8 @@ class Payment extends Model
             $q->where('financial_account_id', (int) $filters['financial_account_id']);
         }
 
-        $method = (string) ($filters['payment_method'] ?? '');
-        if (in_array($method, self::METHODS, true)) {
-            $q->where('payment_method', $method);
+        if (!empty($filters['payment_method_id'])) {
+            $q->where('payment_method_id', (int) $filters['payment_method_id']);
         }
 
         $status = (string) ($filters['status'] ?? '');

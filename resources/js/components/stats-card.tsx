@@ -132,9 +132,9 @@ function StatCardItem({
     const heading = title ?? label;
 
     const toneClasses: Record<StatCardTone, string> = {
-        success: "border-emerald-500/30",
-        warning: "border-amber-500/30",
-        danger: "border-red-500/30",
+        success: "border-secondary/40",
+        warning: "border-accent/40",
+        danger: "border-destructive/40",
     };
 
     return (

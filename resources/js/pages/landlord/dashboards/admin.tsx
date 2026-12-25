@@ -20,19 +20,20 @@ import {
     Building2,
     CreditCard,
     ReceiptText,
+    RefreshCw,
     UserCheck,
 } from "lucide-react";
 
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card";
 import { StatsCards, type StatCardData } from "@/components/stats-card";
-import { cn, formatCurrency } from "@/lib/utils";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import {
+    SalutationCard,
+    SalutationFooterItem,
+} from "@/components/dashboard/salutation-card";
 import { EmptyState } from "@/components/ui/empty-state";
+import * as MiniCalendarModule from "@/components/widgets/mini-calendar";
+import type { CalendarEventItem } from "@/types/dashboard";
+import { cn, formatCurrency } from "@/lib/utils";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                              */
@@ -89,9 +90,13 @@ type Props = {
     userRoles?: UserRole[];
     topTenants?: TopTenant[];
     recentActivity?: Activity[];
+    events?: CalendarEventItem[];
+    todayIso?: string;
 };
 
-type ResolvedProps = Required<Props>;
+type ResolvedProps = Required<Omit<Props, "todayIso">> & {
+    todayIso?: string;
+};
 
 /* ------------------------------------------------------------------ */
 /* Formatting                                                         */
@@ -113,29 +118,84 @@ const currencyFormatter = (value: unknown, name: unknown): [string, string] => {
     return [formatCurrency(Number.isFinite(n) ? n : 0), String(name ?? "")];
 };
 
+/* ------------------------------------------------------------------ */
+/* Theme-aware chart tokens                                           */
+/* ------------------------------------------------------------------ */
+
+const CHART = {
+    primary: "var(--primary)",
+    chart1: "var(--chart-1)",
+    chart2: "var(--chart-2)",
+    chart3: "var(--chart-3)",
+    chart4: "var(--chart-4)",
+    chart5: "var(--chart-5)",
+    muted: "var(--muted-foreground)",
+    border: "var(--border)",
+    grid: "var(--border)",
+} as const;
+
 const tooltipContentStyle: React.CSSProperties = {
-    background: "hsl(var(--popover))",
-    border: "1px solid hsl(var(--border))",
+    background: "var(--popover)",
+    color: "var(--popover-foreground)",
+    border: "1px solid var(--border)",
     borderRadius: 8,
     fontSize: 12,
 };
 
 const INVOICE_COLORS: Record<keyof InvoiceBreakdown, string> = {
-    draft: "hsl(215 20% 65%)",
-    issued: "hsl(217 91% 60%)",
-    partially_paid: "hsl(38 92% 50%)",
-    paid: "hsl(142 71% 45%)",
-    cancelled: "hsl(0 84% 60%)",
+    draft: CHART.muted,
+    issued: CHART.chart1,
+    partially_paid: CHART.chart3,
+    paid: CHART.chart2,
+    cancelled: "var(--destructive)",
 };
 
 const METHOD_COLORS = [
-    "hsl(217 91% 60%)",
-    "hsl(142 71% 45%)",
-    "hsl(38 92% 50%)",
-    "hsl(280 65% 60%)",
-    "hsl(0 84% 60%)",
-    "hsl(199 89% 48%)",
+    CHART.chart1,
+    CHART.chart2,
+    CHART.chart3,
+    CHART.chart4,
+    CHART.chart5,
+    CHART.muted,
 ] as const;
+
+/* ------------------------------------------------------------------ */
+/* Dynamic component resolver (matches admin.tsx pattern)             */
+/* ------------------------------------------------------------------ */
+
+function resolveComponent<T extends React.ComponentType<any>>(
+    mod: Record<string, unknown>,
+    name: string,
+): T {
+    const isRenderable = (c: unknown): c is T =>
+        typeof c === "function" ||
+        (typeof c === "object" && c !== null && "$$typeof" in c);
+
+    if (isRenderable(mod[name])) return mod[name] as T;
+    if (isRenderable(mod.default)) return mod.default as T;
+
+    const def = mod.default;
+    if (def && typeof def === "object" && isRenderable((def as any)[name])) {
+        return (def as any)[name] as T;
+    }
+
+    const lower = name.toLowerCase();
+    for (const key of Object.keys(mod)) {
+        if (key.toLowerCase() === lower && isRenderable(mod[key])) {
+            return mod[key] as T;
+        }
+    }
+
+    throw new Error(
+        `[LandlordAdminDashboard] Could not resolve component "${name}" from module. ` +
+            `Available exports: ${Object.keys(mod).join(", ") || "(none)"}. ` +
+            `Fix the export/import shape in that module.`,
+    );
+}
+
+const MiniCalendar = resolveComponent<
+    React.ComponentType<{ events: CalendarEventItem[]; todayIso?: string }>
+>(MiniCalendarModule, "MiniCalendar");
 
 /* ------------------------------------------------------------------ */
 /* Section wrapper                                                    */
@@ -144,6 +204,7 @@ const METHOD_COLORS = [
 type SectionCardProps = {
     title: string;
     description?: string;
+    action?: React.ReactNode;
     children: React.ReactNode;
     className?: string;
 };
@@ -151,21 +212,32 @@ type SectionCardProps = {
 function SectionCard({
     title,
     description,
+    action,
     children,
     className,
 }: SectionCardProps) {
     return (
-        <Card className={cn("flex flex-col", className)}>
-            <CardHeader className="pb-2">
-                <CardTitle className="text-base font-semibold">
-                    {title}
-                </CardTitle>
-                {description && (
-                    <CardDescription>{description}</CardDescription>
-                )}
-            </CardHeader>
-            <CardContent className="flex-1 pt-2">{children}</CardContent>
-        </Card>
+        <section
+            className={cn(
+                "border border-border rounded-xl bg-card flex flex-col",
+                className,
+            )}
+        >
+            <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-border">
+                <div>
+                    <h2 className="text-sm font-semibold text-foreground">
+                        {title}
+                    </h2>
+                    {description && (
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                            {description}
+                        </p>
+                    )}
+                </div>
+                {action}
+            </div>
+            <div className="flex-1 p-6">{children}</div>
+        </section>
     );
 }
 
@@ -184,12 +256,12 @@ function RevenueTrendChart({ data }: { data: RevenuePoint[] }) {
                     <linearGradient id="billedFill" x1="0" y1="0" x2="0" y2="1">
                         <stop
                             offset="5%"
-                            stopColor="hsl(217 91% 60%)"
+                            stopColor={CHART.chart1}
                             stopOpacity={0.35}
                         />
                         <stop
                             offset="95%"
-                            stopColor="hsl(217 91% 60%)"
+                            stopColor={CHART.chart1}
                             stopOpacity={0}
                         />
                     </linearGradient>
@@ -202,19 +274,19 @@ function RevenueTrendChart({ data }: { data: RevenuePoint[] }) {
                     >
                         <stop
                             offset="5%"
-                            stopColor="hsl(142 71% 45%)"
+                            stopColor={CHART.chart2}
                             stopOpacity={0.3}
                         />
                         <stop
                             offset="95%"
-                            stopColor="hsl(142 71% 45%)"
+                            stopColor={CHART.chart2}
                             stopOpacity={0}
                         />
                     </linearGradient>
                 </defs>
                 <CartesianGrid
                     strokeDasharray="3 3"
-                    className="stroke-border"
+                    stroke={CHART.grid}
                     vertical={false}
                 />
                 <XAxis
@@ -222,11 +294,13 @@ function RevenueTrendChart({ data }: { data: RevenuePoint[] }) {
                     tickLine={false}
                     axisLine={false}
                     fontSize={12}
+                    stroke={CHART.muted}
                 />
                 <YAxis
                     tickLine={false}
                     axisLine={false}
                     fontSize={12}
+                    stroke={CHART.muted}
                     tickFormatter={(v: number) =>
                         v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)
                     }
@@ -240,7 +314,7 @@ function RevenueTrendChart({ data }: { data: RevenuePoint[] }) {
                     type="monotone"
                     dataKey="billed"
                     name="Billed"
-                    stroke="hsl(217 91% 60%)"
+                    stroke={CHART.chart1}
                     fill="url(#billedFill)"
                     strokeWidth={2}
                 />
@@ -248,7 +322,7 @@ function RevenueTrendChart({ data }: { data: RevenuePoint[] }) {
                     type="monotone"
                     dataKey="collected"
                     name="Collected"
-                    stroke="hsl(142 71% 45%)"
+                    stroke={CHART.chart2}
                     fill="url(#collectedFill)"
                     strokeWidth={2}
                 />
@@ -266,7 +340,7 @@ function TenantGrowthChart({ data }: { data: GrowthPoint[] }) {
             >
                 <CartesianGrid
                     strokeDasharray="3 3"
-                    className="stroke-border"
+                    stroke={CHART.grid}
                     vertical={false}
                 />
                 <XAxis
@@ -274,18 +348,20 @@ function TenantGrowthChart({ data }: { data: GrowthPoint[] }) {
                     tickLine={false}
                     axisLine={false}
                     fontSize={12}
+                    stroke={CHART.muted}
                 />
                 <YAxis
                     tickLine={false}
                     axisLine={false}
                     fontSize={12}
+                    stroke={CHART.muted}
                     allowDecimals={false}
                 />
                 <Tooltip contentStyle={tooltipContentStyle} />
                 <Bar
                     dataKey="tenants"
                     name="Tenants"
-                    fill="hsl(217 91% 60%)"
+                    fill={CHART.primary}
                     radius={[6, 6, 0, 0]}
                 />
             </BarChart>
@@ -303,7 +379,7 @@ function ModuleDistributionChart({ data }: { data: ModuleSlice[] }) {
             >
                 <CartesianGrid
                     strokeDasharray="3 3"
-                    className="stroke-border"
+                    stroke={CHART.grid}
                     horizontal={false}
                 />
                 <XAxis
@@ -311,6 +387,7 @@ function ModuleDistributionChart({ data }: { data: ModuleSlice[] }) {
                     tickLine={false}
                     axisLine={false}
                     fontSize={12}
+                    stroke={CHART.muted}
                     allowDecimals={false}
                 />
                 <YAxis
@@ -319,12 +396,13 @@ function ModuleDistributionChart({ data }: { data: ModuleSlice[] }) {
                     tickLine={false}
                     axisLine={false}
                     fontSize={12}
+                    stroke={CHART.muted}
                     width={110}
                 />
                 <Tooltip contentStyle={tooltipContentStyle} />
                 <Bar
                     dataKey="tenants"
-                    fill="hsl(199 89% 48%)"
+                    fill={CHART.chart4}
                     radius={[0, 6, 6, 0]}
                 />
             </BarChart>
@@ -340,7 +418,7 @@ function InvoiceBreakdownChart({
     total: number;
 }) {
     if (total === 0) {
-        return <EmptyState description="No invoices yet" />;
+        return <EmptyState title="No invoices yet" />;
     }
 
     return (
@@ -378,7 +456,9 @@ function InvoiceBreakdownChart({
                         <span className="capitalize text-muted-foreground">
                             {entry.name}
                         </span>
-                        <span className="font-medium">{entry.value}</span>
+                        <span className="font-medium text-foreground">
+                            {entry.value}
+                        </span>
                     </span>
                 ))}
             </div>
@@ -388,7 +468,7 @@ function InvoiceBreakdownChart({
 
 function PaymentMethodChart({ data }: { data: PaymentMethod[] }) {
     if (data.length === 0) {
-        return <EmptyState description="No payments yet" />;
+        return <EmptyState title="No payments yet" />;
     }
 
     return (
@@ -432,7 +512,7 @@ function PaymentMethodChart({ data }: { data: PaymentMethod[] }) {
                         <span className="capitalize text-muted-foreground">
                             {entry.name}
                         </span>
-                        <span className="font-medium">
+                        <span className="font-medium text-foreground">
                             {formatCurrency(entry.value)}
                         </span>
                     </span>
@@ -462,43 +542,43 @@ function DashboardContent(props: ResolvedProps) {
         () => [
             {
                 id: "tenants",
-                label: "Tenants",
+                title: "Tenants",
                 value: numberFmt.format(stats.tenants.total),
                 icon: Building2,
-                hint: `${stats.tenants.active} active · ${stats.tenants.new_this_month} new this month`,
+                description: `${stats.tenants.active} active · ${stats.tenants.new_this_month} new this month`,
                 accent: true,
                 tone: stats.tenants.trend_pct < 0 ? "danger" : undefined,
             },
             {
                 id: "modules",
-                label: "Modules",
+                title: "Modules",
                 value: numberFmt.format(stats.modules.total),
                 icon: Boxes,
-                hint: `${stats.modules.active} active`,
+                description: `${stats.modules.active} active`,
             },
             {
                 id: "invoices",
-                label: "Billed this month",
+                title: "Billed this month",
                 value: formatCurrency(stats.invoices.billed_this_month),
                 icon: ReceiptText,
                 accent: true,
-                hint: `${stats.invoices.trend_pct >= 0 ? "+" : ""}${stats.invoices.trend_pct.toFixed(1)}% vs last month · ${stats.invoices.overdue} overdue`,
+                description: `${stats.invoices.trend_pct >= 0 ? "+" : ""}${stats.invoices.trend_pct.toFixed(1)}% vs last month · ${stats.invoices.overdue} overdue`,
                 tone: stats.invoices.overdue > 0 ? "danger" : "success",
             },
             {
                 id: "payments",
-                label: "Collected this month",
+                title: "Collected this month",
                 value: formatCurrency(stats.payments.collected_this_month),
                 icon: CreditCard,
-                hint: `vs ${formatCurrency(stats.payments.collected_last_month)} last month · ${stats.payments.trend_pct >= 0 ? "+" : ""}${stats.payments.trend_pct.toFixed(1)}%`,
+                description: `vs ${formatCurrency(stats.payments.collected_last_month)} last month · ${stats.payments.trend_pct >= 0 ? "+" : ""}${stats.payments.trend_pct.toFixed(1)}%`,
                 tone: stats.payments.trend_pct < 0 ? "danger" : "success",
             },
             {
                 id: "users",
-                label: "Users",
+                title: "Users",
                 value: numberFmt.format(stats.users.total),
                 icon: UserCheck,
-                hint: `${stats.users.new_this_month} new this month`,
+                description: `${stats.users.new_this_month} new this month`,
             },
         ],
         [stats],
@@ -528,12 +608,119 @@ function DashboardContent(props: ResolvedProps) {
         [props.paymentMethods],
     );
 
+    /* ---- Salutation ------------------------------------------------ */
+
+    const salutationSummary = (
+        <>
+            {numberFmt.format(stats.tenants.total)} tenants (
+            {stats.tenants.active} active) ·{" "}
+            {formatCurrency(stats.payments.collected_this_month)} collected this
+            month across {totalInvoices} invoices
+            {stats.invoices.overdue > 0
+                ? ` with ${stats.invoices.overdue} overdue`
+                : ""}
+            .
+        </>
+    );
+
+    const salutationFooter = (
+        <>
+            <SalutationFooterItem>
+                {numberFmt.format(stats.tenants.total)} tenants
+            </SalutationFooterItem>
+            <SalutationFooterItem separator>
+                {formatCurrency(stats.payments.collected_this_month)} collected
+            </SalutationFooterItem>
+            <SalutationFooterItem separator>
+                {stats.invoices.overdue} overdue
+            </SalutationFooterItem>
+        </>
+    );
+
+    /* ---- Shell / user ---------------------------------------------- */
+
+    const shellInstitution = {
+        name: "Landlord Console",
+        type: "landlord",
+        logo_url: null,
+        banner_url: null,
+    };
+
+    const shellUser = {
+        name: "Landlord",
+        email: "",
+        avatar_url: null,
+        role_label: "Landlord",
+    };
+
     return (
         <>
-            <Head title="Dashboard" />
+            <Head title="Landlord Dashboard" />
 
-            <div className="flex h-full flex-1 flex-col gap-6 overflow-x-auto p-4 md:p-6">
-                <StatsCards data={cards} />
+            <DashboardShell
+                institution={shellInstitution}
+                user={shellUser}
+                institution_folder=""
+                role="landlord"
+                title="Landlord dashboard"
+                subtitle="Portfolio overview"
+                actions={
+                    <button
+                        type="button"
+                        onClick={handleRefresh}
+                        disabled={isRefreshing}
+                        className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-card-foreground hover:border-primary hover:text-primary transition-colors disabled:opacity-60"
+                    >
+                        <RefreshCw
+                            className={cn(
+                                "w-3.5 h-3.5",
+                                isRefreshing && "animate-spin",
+                            )}
+                        />
+                        Refresh
+                    </button>
+                }
+            >
+                {/* Salutation + Refresh action (left) | MiniCalendar (right) */}
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                    <div className="lg:col-span-8 flex flex-col gap-4">
+                        <SalutationCard
+                            userName={shellUser.name}
+                            institutionName={shellInstitution.name}
+                            meta={[
+                                "Portfolio",
+                                `${stats.tenants.total} tenants`,
+                            ]}
+                            summary={salutationSummary}
+                            footer={salutationFooter}
+                        />
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <button
+                                type="button"
+                                onClick={handleRefresh}
+                                disabled={isRefreshing}
+                                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-card-foreground hover:border-primary hover:text-primary transition-colors whitespace-nowrap disabled:opacity-60"
+                            >
+                                <RefreshCw
+                                    className={cn(
+                                        "w-3.5 h-3.5 shrink-0",
+                                        isRefreshing && "animate-spin",
+                                    )}
+                                />
+                                Refresh data
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="lg:col-span-4">
+                        <MiniCalendar
+                            events={props.events}
+                            todayIso={props.todayIso}
+                        />
+                    </div>
+                </section>
+
+                <StatsCards data={cards} cols={5} staggerDelay={0.06} />
 
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
                     <SectionCard
@@ -555,7 +742,7 @@ function DashboardContent(props: ResolvedProps) {
                         description="Active tenants per module"
                     >
                         {props.moduleDistribution.length === 0 ? (
-                            <EmptyState description="No data" />
+                            <EmptyState title="No data" />
                         ) : (
                             <ModuleDistributionChart
                                 data={props.moduleDistribution}
@@ -588,7 +775,7 @@ function DashboardContent(props: ResolvedProps) {
                         className="xl:col-span-2"
                     >
                         {props.topTenants.length === 0 ? (
-                            <EmptyState description="No revenue yet" />
+                            <EmptyState title="No revenue yet" />
                         ) : (
                             <ul className="divide-y divide-border">
                                 {props.topTenants.map((t, i) => (
@@ -596,15 +783,15 @@ function DashboardContent(props: ResolvedProps) {
                                         key={t.id}
                                         className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0"
                                     >
-                                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
+                                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-foreground">
                                             {i + 1}
                                         </span>
                                         <div className="min-w-0 flex-1">
-                                            <p className="truncate text-sm font-medium">
+                                            <p className="truncate text-sm font-medium text-foreground">
                                                 {t.name}
                                             </p>
                                         </div>
-                                        <span className="shrink-0 text-sm font-medium">
+                                        <span className="shrink-0 text-sm font-medium text-foreground">
                                             {formatCurrency(t.revenue)}
                                         </span>
                                     </li>
@@ -618,7 +805,7 @@ function DashboardContent(props: ResolvedProps) {
                         description={`${numberFmt.format(stats.users.total)} total users`}
                     >
                         {props.userRoles.length === 0 ? (
-                            <EmptyState description="No users yet" />
+                            <EmptyState title="No users yet" />
                         ) : (
                             <ul className="divide-y divide-border">
                                 {props.userRoles.map((r) => (
@@ -626,7 +813,7 @@ function DashboardContent(props: ResolvedProps) {
                                         key={r.role}
                                         className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
                                     >
-                                        <span className="text-sm font-medium capitalize">
+                                        <span className="text-sm font-medium capitalize text-foreground">
                                             {r.role}
                                         </span>
                                         <span className="text-sm text-muted-foreground">
@@ -644,7 +831,7 @@ function DashboardContent(props: ResolvedProps) {
                     description="Latest invoices, payments, and new tenants"
                 >
                     {props.recentActivity.length === 0 ? (
-                        <EmptyState description="Nothing yet" />
+                        <EmptyState title="Nothing yet" />
                     ) : (
                         <ul className="divide-y divide-border">
                             {props.recentActivity.map((a, i) => {
@@ -652,8 +839,8 @@ function DashboardContent(props: ResolvedProps) {
                                     a.type === "invoice"
                                         ? "bg-primary/10 text-primary"
                                         : a.type === "payment"
-                                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                          : "bg-amber-500/10 text-amber-600 dark:text-amber-400";
+                                          ? "bg-secondary/10 text-secondary"
+                                          : "bg-accent/10 text-accent-foreground";
 
                                 const Icon =
                                     a.type === "invoice"
@@ -676,7 +863,7 @@ function DashboardContent(props: ResolvedProps) {
                                             <Icon className="h-4 w-4" />
                                         </div>
                                         <div className="min-w-0 flex-1">
-                                            <p className="truncate text-sm font-medium">
+                                            <p className="truncate text-sm font-medium text-foreground">
                                                 {a.title}
                                             </p>
                                             <p className="truncate text-xs text-muted-foreground">
@@ -685,7 +872,7 @@ function DashboardContent(props: ResolvedProps) {
                                         </div>
                                         <div className="shrink-0 text-right">
                                             {a.amount !== null && (
-                                                <p className="text-sm font-medium">
+                                                <p className="text-sm font-medium text-foreground">
                                                     {formatCurrency(a.amount)}
                                                 </p>
                                             )}
@@ -699,7 +886,7 @@ function DashboardContent(props: ResolvedProps) {
                         </ul>
                     )}
                 </SectionCard>
-            </div>
+            </DashboardShell>
         </>
     );
 }
@@ -745,6 +932,8 @@ export default function LandlordAdminDashboard(props: Props) {
         userRoles: props.userRoles ?? [],
         topTenants: props.topTenants ?? [],
         recentActivity: props.recentActivity ?? [],
+        events: props.events ?? [],
+        todayIso: props.todayIso,
     };
 
     return <DashboardContent {...resolved} />;

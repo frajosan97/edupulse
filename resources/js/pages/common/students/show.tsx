@@ -1,9 +1,7 @@
+// resources/js/Pages/tenant/students/show.tsx
 import { Head, Link, router, usePage } from "@inertiajs/react";
-import { AnimatePresence, motion } from "framer-motion";
 import {
-    Banknote,
     Calendar,
-    CheckCircle2,
     ClipboardCheck,
     GraduationCap,
     Info,
@@ -13,12 +11,10 @@ import {
     Phone,
     Receipt,
     School,
-    ShieldCheck,
     Trash2,
     User as UserIcon,
     UserCog,
     Wallet,
-    XCircle,
     type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -32,10 +28,8 @@ import { UnitsTab } from "@/components/partials/student/tabs/units-tab";
 import { ExamsTab } from "@/components/partials/student/tabs/exams-tab";
 import { FeesTab } from "@/components/partials/student/tabs/fees-tab";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -57,26 +51,122 @@ import {
 
 import type { Student } from "@/types/student";
 
-const easeOut = [0.16, 1, 0.3, 1] as const;
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
 
 type ShowTab = "profile" | "subjects" | "units" | "exams" | "fees";
 
+interface StudentSummary {
+    average_score?: number | string | null;
+    total_fees?: number | string | null;
+    fee_arrears?: number | string | null;
+    currency?: string | null;
+}
+
 interface Props {
     student: Student;
+    summary?: StudentSummary | null;
     can?: {
         update: boolean;
         delete: boolean;
     };
 }
 
+/* -------------------------------------------------------------------------- */
+/* Constants & Helpers                                                        */
+/* -------------------------------------------------------------------------- */
+
+const STATUS_META: Record<
+    string,
+    { label: string; dot: string; text: string }
+> = {
+    active: {
+        label: "Active",
+        dot: "bg-emerald-600",
+        text: "text-emerald-700 dark:text-emerald-400",
+    },
+    inactive: {
+        label: "Inactive",
+        dot: "bg-amber-500",
+        text: "text-amber-700 dark:text-amber-400",
+    },
+    suspended: {
+        label: "Suspended",
+        dot: "bg-rose-600",
+        text: "text-rose-700 dark:text-rose-400",
+    },
+    graduated: {
+        label: "Graduated",
+        dot: "bg-sky-600",
+        text: "text-sky-700 dark:text-sky-400",
+    },
+    withdrawn: {
+        label: "Withdrawn",
+        dot: "bg-muted-foreground/60",
+        text: "text-muted-foreground",
+    },
+};
+
+function toOptionalNumber(
+    value: number | string | null | undefined,
+): number | null {
+    if (value === null || value === undefined || value === "") return null;
+    const n = typeof value === "string" ? Number(value) : value;
+    return Number.isFinite(n) ? n : null;
+}
+
+function formatMoney(value: number, currency?: string | null): string {
+    const formatted = value.toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+    return currency?.trim() ? `${currency.trim()} ${formatted}` : formatted;
+}
+
+function StatusIndicator({ status }: { status: string | null | undefined }) {
+    const key = String(status ?? "")
+        .trim()
+        .toLowerCase();
+    const meta = STATUS_META[key] ?? {
+        label: key
+            ? key
+                  .replace(/[_-]+/g, " ")
+                  .replace(/\b\w/g, (c) => c.toUpperCase())
+            : "Unknown",
+        dot: "bg-muted-foreground/60",
+        text: "text-muted-foreground",
+    };
+
+    return (
+        <span
+            className={cn(
+                "inline-flex items-center gap-1.5 text-xs font-medium",
+                meta.text,
+            )}
+        >
+            <span
+                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", meta.dot)}
+                aria-hidden="true"
+            />
+            {meta.label}
+        </span>
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page Component                                                             */
+/* -------------------------------------------------------------------------- */
+
 export default function StudentShow({
     student,
+    summary = null,
     can = { update: false, delete: false },
 }: Props) {
     const { flash } = usePage<{
         flash?: {
             toast?: {
-                type?: "success" | "error";
+                type?: "success" | "error" | "warning" | "info";
                 message?: string;
             } | null;
             success?: string | null;
@@ -90,18 +180,25 @@ export default function StudentShow({
     const [tab, setTab] = useState<ShowTab>("profile");
 
     const displayName = student.name?.trim() || "Unnamed student";
-    const isActive = student.student_status === "active";
-    const isSchool = student.is_school_level;
-    const isTertiary = student.is_tertiary_level;
+    const isSchool = Boolean(student.is_school_level);
+    const isTertiary = Boolean(student.is_tertiary_level);
 
     useEffect(() => {
         const message = flash?.toast;
 
         if (message?.message) {
-            if (message.type === "error") {
-                toast.error(message.message);
-            } else {
-                toast.success(message.message);
+            switch (message.type) {
+                case "error":
+                    toast.error(message.message);
+                    break;
+                case "warning":
+                    toast.warning(message.message);
+                    break;
+                case "info":
+                    toast.info(message.message);
+                    break;
+                default:
+                    toast.success(message.message);
             }
             return;
         }
@@ -145,76 +242,7 @@ export default function StudentShow({
         });
     }, [refreshing]);
 
-    const statCards = useMemo<StatCardData[]>(() => {
-        const cards: StatCardData[] = [
-            {
-                id: "admission",
-                label: "Admission number",
-                value: student.admission_number || "—",
-                hint: student.admission_date
-                    ? `Admitted ${formatDate(student.admission_date)}`
-                    : "Admission date not set",
-                icon: UserIcon,
-                accent: true,
-            },
-        ];
-
-        if (isSchool) {
-            cards.push({
-                id: "class",
-                label: "Class",
-                value: student.class_enrolment?.class_name || "Not enrolled",
-                hint: student.class_enrolment?.stream_name
-                    ? `Stream: ${student.class_enrolment.stream_name}`
-                    : "No stream assigned",
-                icon: School,
-            });
-        }
-
-        if (isTertiary) {
-            cards.push({
-                id: "programme",
-                label: "Programme",
-                value:
-                    student.programme_enrolment?.programme_name ||
-                    "Not enrolled",
-                hint:
-                    student.programme_enrolment?.course_name ||
-                    "No course selected",
-                icon: UserCog,
-            });
-        }
-
-        cards.push(
-            {
-                id: "performance",
-                label: "Overall performance",
-                value: "0%",
-                hint: "Average academic performance",
-                icon: GraduationCap,
-            },
-            {
-                id: "fees",
-                label: "Total fees",
-                value: "KES 0",
-                hint: "Total fees charged",
-                icon: Wallet,
-            },
-            {
-                id: "arrears",
-                label: "Fee arrears",
-                value: "KES 0",
-                hint: "Outstanding balance requiring payment",
-                icon: Banknote,
-            },
-        );
-
-        return cards;
-    }, [student, isActive, isSchool, isTertiary]);
-
-    /* ---------------------------------------------------------------------- */
-    /* Tabs — dynamic based on institution level                              */
-    /* ---------------------------------------------------------------------- */
+    /* ---------- Tabs (dynamic by institution level) ---------- */
 
     const tabs = useMemo<
         { id: ShowTab; label: string; icon: LucideIcon }[]
@@ -247,11 +275,94 @@ export default function StudentShow({
         return base;
     }, [isSchool, isTertiary]);
 
+    const activeTab: ShowTab = tabs.some((item) => item.id === tab)
+        ? tab
+        : "profile";
+
+    /* ---------- KPI Cards (4-column aligned, no fake zeros) ---------- */
+
+    const statCards = useMemo<StatCardData[]>(() => {
+        const avgScore = toOptionalNumber(summary?.average_score);
+        const arrears = toOptionalNumber(summary?.fee_arrears);
+        const totalFees = toOptionalNumber(summary?.total_fees);
+        const currency = summary?.currency ?? null;
+
+        const enrolmentCard: StatCardData = isSchool
+            ? {
+                  id: "class",
+                  label: "Class",
+                  value: student.class_enrolment?.class_name || "Not enrolled",
+                  hint: student.class_enrolment?.stream_name
+                      ? `Stream: ${student.class_enrolment.stream_name}`
+                      : "No stream assigned",
+                  icon: School,
+              }
+            : isTertiary
+              ? {
+                    id: "programme",
+                    label: "Programme",
+                    value:
+                        student.programme_enrolment?.programme_name ||
+                        "Not enrolled",
+                    hint:
+                        student.programme_enrolment?.course_name ||
+                        "No course selected",
+                    icon: UserCog,
+                }
+              : {
+                    id: "status",
+                    label: "Enrolment status",
+                    value: student.student_status
+                        ? student.student_status
+                              .replace(/[_-]+/g, " ")
+                              .replace(/\b\w/g, (c) => c.toUpperCase())
+                        : "—",
+                    hint: student.created_at
+                        ? `Joined ${formatDate(student.created_at)}`
+                        : "Date not set",
+                    icon: School,
+                };
+
+        return [
+            {
+                id: "admission",
+                label: "Admission number",
+                value: student.admission_number || "—",
+                hint: student.admission_date
+                    ? `Admitted ${formatDate(student.admission_date)}`
+                    : "Admission date not set",
+                icon: UserIcon,
+                accent: true,
+            },
+            enrolmentCard,
+            {
+                id: "performance",
+                label: "Overall performance",
+                value: avgScore !== null ? `${Math.round(avgScore)}%` : "—",
+                hint:
+                    avgScore !== null
+                        ? "Average exam score"
+                        : "View details in Exams tab",
+                icon: GraduationCap,
+            },
+            {
+                id: "arrears",
+                label: "Fee balance",
+                value: arrears !== null ? formatMoney(arrears, currency) : "—",
+                hint:
+                    totalFees !== null
+                        ? `Total charged: ${formatMoney(totalFees, currency)}`
+                        : "View billing in Fees tab",
+                icon: Wallet,
+            },
+        ];
+    }, [student, summary, isSchool, isTertiary]);
+
     return (
         <>
             <Head title={displayName} />
 
-            <div className="mx-auto w-full max-w-6xl space-y-4 p-4 md:p-6">
+            <div className="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-6">
                 <PageHeader
                     title={displayName}
                     icon={
@@ -262,179 +373,149 @@ export default function StudentShow({
                         />
                     }
                     meta={
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                             {student.admission_number && (
                                 <span>
                                     Admission:{" "}
-                                    <span className="font-medium text-foreground">
+                                    <span className="font-mono font-medium text-foreground">
                                         {student.admission_number}
                                     </span>
                                 </span>
                             )}
 
                             {student.email && (
-                                <span className="inline-flex items-center gap-1">
-                                    <Mail className="h-3 w-3" />
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Mail className="h-3 w-3 shrink-0" />
                                     {student.email}
                                 </span>
                             )}
 
                             {student.phone && (
-                                <span className="inline-flex items-center gap-1">
-                                    <Phone className="h-3 w-3" />
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Phone className="h-3 w-3 shrink-0" />
                                     {student.phone}
                                 </span>
                             )}
                         </div>
                     }
                     statuses={
-                        <>
-                            <Badge
-                                className={cn(
-                                    "rounded-full border-none px-3 py-1 font-semibold capitalize text-white",
-                                    isActive
-                                        ? "bg-[#16a34a] hover:bg-[#16a34a]/90"
-                                        : "bg-[#eab308] hover:bg-[#eab308]/90",
-                                )}
-                            >
-                                {isActive ? (
-                                    <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                                ) : (
-                                    <XCircle className="mr-1.5 h-3.5 w-3.5" />
-                                )}
-                                {student.student_status || "Unknown"}
-                            </Badge>
-
-                            <Badge
-                                variant="outline"
-                                className="rounded-full border-slate-200 bg-white px-3 py-1 font-semibold text-slate-700 shadow-sm"
-                            >
-                                <Calendar className="mr-1.5 h-3.5 w-3.5 text-slate-500" />
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <StatusIndicator status={student.student_status} />
+                            <span className="text-border" aria-hidden="true">
+                                |
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <Calendar className="h-3.5 w-3.5 shrink-0" />
                                 Joined {formatDate(student.created_at)}
-                            </Badge>
-                        </>
+                            </span>
+                        </div>
                     }
                     backHref={studentsIndex().url}
                     onRefresh={handleRefresh}
                     isRefreshing={refreshing}
                     actions={
-                        <>
+                        <div className="flex flex-wrap items-center gap-2">
                             {can.update && (
-                                <Button
-                                    asChild
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-muted-foreground"
-                                >
+                                <Button asChild variant="outline" size="sm">
                                     <Link
                                         href={studentsEdit(student.id).url}
                                         aria-label={`Edit ${displayName}`}
                                     >
-                                        <Pencil className="h-4 w-4" />
+                                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                                        Edit
                                     </Link>
                                 </Button>
                             )}
 
                             {can.delete && (
                                 <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                    variant="outline"
+                                    size="sm"
+                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                                     onClick={() => setDeleteOpen(true)}
                                     disabled={deleting}
-                                    aria-label={`Delete ${displayName}`}
+                                    aria-label={`Remove ${displayName}`}
                                 >
-                                    <Trash2 className="h-4 w-4" />
+                                    <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                                    Remove
                                 </Button>
                             )}
-                        </>
+                        </div>
                     }
                 />
 
-                <StatsCards data={statCards} cols={statCards.length} />
+                {/* Row 1: 4 Aligned KPI Cards */}
+                <StatsCards data={statCards} cols={4} />
 
-                <motion.div
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.4, delay: 0.2, ease: easeOut }}
-                    className="rounded-xl border bg-card shadow-sm"
-                >
-                    <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b px-3">
+                {/* Row 2: Accessible Tab Bar + Content Panels */}
+                <div className="space-y-4">
+                    <div
+                        className="flex flex-wrap items-center gap-1 overflow-x-auto rounded-xl border border-border bg-muted/40 p-1"
+                        role="tablist"
+                        aria-label="Student profile sections"
+                    >
                         {tabs.map((item) => {
                             const Icon = item.icon;
-                            const active = tab === item.id;
+                            const active = activeTab === item.id;
 
                             return (
                                 <button
                                     key={item.id}
                                     type="button"
+                                    role="tab"
+                                    id={`student-tab-${item.id}`}
+                                    aria-selected={active}
+                                    aria-controls={`student-panel-${item.id}`}
                                     onClick={() => setTab(item.id)}
                                     className={cn(
-                                        "relative flex items-center gap-1.5 whitespace-nowrap px-3 py-3 text-sm font-medium transition-colors",
+                                        "inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors",
                                         active
-                                            ? "text-foreground"
+                                            ? "border border-border/80 bg-card text-foreground shadow-xs"
                                             : "text-muted-foreground hover:text-foreground",
                                     )}
                                 >
-                                    <Icon className="h-3.5 w-3.5" />
-                                    {item.label}
-
-                                    {active && (
-                                        <motion.div
-                                            layoutId="student-show-tab-underline"
-                                            className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-primary"
-                                            transition={{
-                                                type: "spring",
-                                                stiffness: 380,
-                                                damping: 30,
-                                            }}
-                                        />
-                                    )}
+                                    <Icon
+                                        className="h-3.5 w-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <span>{item.label}</span>
                                 </button>
                             );
                         })}
                     </div>
 
-                    <div className="p-4 md:p-5">
-                        <AnimatePresence mode="wait">
-                            <motion.div
-                                key={tab}
-                                initial={{ opacity: 0, y: 6 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -6 }}
-                                transition={{ duration: 0.15, ease: easeOut }}
-                            >
-                                {tab === "profile" && (
-                                    <ProfileTab student={student} />
-                                )}
-
-                                {tab === "subjects" && isSchool && (
-                                    <SubjectsTab student={student} />
-                                )}
-
-                                {tab === "units" && isTertiary && (
-                                    <UnitsTab student={student} />
-                                )}
-
-                                {tab === "exams" && (
-                                    <ExamsTab student={student} />
-                                )}
-
-                                {tab === "fees" && (
-                                    <FeesTab student={student} />
-                                )}
-                            </motion.div>
-                        </AnimatePresence>
+                    <div
+                        id={`student-panel-${activeTab}`}
+                        role="tabpanel"
+                        aria-labelledby={`student-tab-${activeTab}`}
+                        className="rounded-xl border border-border bg-card p-4 md:p-5"
+                    >
+                        {activeTab === "profile" && (
+                            <ProfileTab student={student} />
+                        )}
+                        {activeTab === "subjects" && isSchool && (
+                            <SubjectsTab student={student} />
+                        )}
+                        {activeTab === "units" && isTertiary && (
+                            <UnitsTab student={student} />
+                        )}
+                        {activeTab === "exams" && (
+                            <ExamsTab student={student} />
+                        )}
+                        {activeTab === "fees" && <FeesTab student={student} />}
                     </div>
-                </motion.div>
+                </div>
 
-                <div className="flex items-start gap-2 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+                    <Info
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                    />
                     <span>
-                        Student identity and account information is managed
-                        through the user account. Student-specific information,
-                        admission details and enrolments are maintained in the
-                        student profile.
+                        Student identity and login access are managed through
+                        the linked user account. Admission details, academic
+                        enrolments, and records are maintained in this student
+                        profile.
                     </span>
                 </div>
             </div>
@@ -458,7 +539,7 @@ export default function StudentShow({
 
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleting}>
-                            Cancel
+                            Keep Student
                         </AlertDialogCancel>
 
                         <AlertDialogAction
@@ -471,11 +552,11 @@ export default function StudentShow({
                         >
                             {deleting ? (
                                 <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                                     Removing…
                                 </>
                             ) : (
-                                "Remove"
+                                "Remove Student"
                             )}
                         </AlertDialogAction>
                     </AlertDialogFooter>

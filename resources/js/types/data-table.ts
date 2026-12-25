@@ -1,55 +1,114 @@
-
+// resources/js/types/data-table.ts
 import type { ComponentType, ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
-import type { Paginator } from "@/types/paginator";
 
-export interface DataTableFilters {
-    search: string;
-    sort: string;
-    dir: "asc" | "desc";
-    per_page?: number;
-    [key: string]: string | number | boolean | undefined;
+export type SortDirection = "asc" | "desc";
+export type ColumnAlign = "left" | "center" | "right";
+export type RowDensity = "compact" | "comfortable";
+export type VerticalAlign = "top" | "middle";
+
+/**
+ * Shared RouteAction contract used by DataTable consumers.
+ *
+ * `url(params)` receives the current query params (page, sort, dir, filters)
+ * and must return the full URL string the table should navigate to.
+ */
+export interface RouteAction {
+    url: (
+        params: Record<string, string | number | boolean | undefined>,
+    ) => string;
 }
 
-export interface SimpleFilters {
+/** @deprecated prefer {@link RouteAction}. Kept for backwards compatibility. */
+export interface RouteActionLike {
+    url: (params?: Record<string, unknown>) => string;
+}
+
+export interface DataTableFilters {
     search?: string;
-    status?: string;
+    sort?: string;
+    dir?: SortDirection;
+    per_page?: number;
+    page?: number;
+    [key: string]: unknown;
+}
+
+export interface PaginatorLink {
+    url: string | null;
+    label: string;
+    active: boolean;
+}
+
+export interface LengthAwarePaginator<T> {
+    data: T[];
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
+    from: number | null;
+    to: number | null;
+    links: PaginatorLink[];
+    path?: string;
+    first_page_url?: string | null;
+    last_page_url?: string | null;
+    prev_page_url?: string | null;
+    next_page_url?: string | null;
 }
 
 export interface DataTableColumn<T> {
     key: string;
-    label: ReactNode;
-    cell: (row: T) => ReactNode;
+    /** Optional backend sort field if different from key */
+    sortKey?: string;
+    label: string;
     sortable?: boolean;
-    icon?: LucideIcon;
+    align?: ColumnAlign;
+    /** Fixed or min width utility/CSS value, e.g. "240px" or "18%" */
+    width?: string;
+    minWidth?: string;
+    truncate?: boolean;
+    sticky?: "left" | "right";
+    icon?: ComponentType<{
+        className?: string;
+        "aria-hidden"?: boolean | "true" | "false";
+    }>;
     headerClassName?: string;
     className?: string;
-}
-
-export interface RouteAction {
-    url: (params?: Record<string, unknown>) => string;
+    cell: (row: T) => ReactNode;
 }
 
 export interface DataTableSelection<T> {
     selectedRowKeys: Array<string | number>;
     onChange: (keys: Array<string | number>) => void;
     isRowSelectable?: (row: T) => boolean;
+    /** Rendered inside the contextual bar when >= 1 row is selected */
+    bulkActions?: (
+        selectedKeys: Array<string | number>,
+        clear: () => void,
+    ) => ReactNode;
 }
 
 export interface DataTableProps<
     T,
     F extends DataTableFilters = DataTableFilters,
 > {
-    paginator: Paginator<T>;
+    paginator: LengthAwarePaginator<T>;
     filters: F;
     columns: DataTableColumn<T>[];
-    routeAction: RouteAction;
+    routeAction: RouteAction | RouteActionLike;
     routeParams?: Record<string, unknown>;
     rowKey: (row: T) => string | number;
+    showSearch?: boolean;
     searchPlaceholder?: string;
     toolbar?: ReactNode;
     actions?: (row: T) => ReactNode;
-    emptyIcon?: LucideIcon | ComponentType<{ className?: string }>;
+    actionsHeader?: string;
+    stickyActions?: boolean;
+    stickyHeader?: boolean;
+    maxHeight?: string;
+    density?: RowDensity;
+    showDensityToggle?: boolean;
+    verticalAlign?: VerticalAlign;
+    loading?: boolean;
+    emptyIcon?: ComponentType<{ className?: string }>;
     emptyTitle?: string;
     emptyDescription?: string;
     emptyAction?: ReactNode;
@@ -57,10 +116,10 @@ export interface DataTableProps<
     extraParams?: Record<string, unknown>;
     showFilters?: boolean;
     defaultSort?: string;
-    defaultDir?: "asc" | "desc";
+    defaultDir?: SortDirection;
+    onRowClick?: (row: T) => void;
     onChange?: (patch: Partial<F> & Record<string, unknown>) => void;
     onPageChange?: (page: number) => void;
-
-    /** Optional controlled row selection. */
     selection?: DataTableSelection<T>;
+    className?: string;
 }

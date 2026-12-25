@@ -20,7 +20,7 @@ class RolePermissionSeeder extends Seeder
 
     /*
     |-----------------------------------------------------------------------
-    | Permission Groups
+    | Permission Groups (source of truth for every permission the system uses)
     |-----------------------------------------------------------------------
     */
 
@@ -56,10 +56,46 @@ class RolePermissionSeeder extends Seeder
         'report-cards' => ['view', 'create', 'publish', 'export'],
         'online-examinations' => ['view', 'create', 'update', 'delete', 'publish'],
 
-        'finance' => ['view', 'create', 'update', 'delete', 'approve', 'export'],
-        'invoices' => ['view', 'create', 'update', 'delete', 'export'],
-        'payments' => ['view', 'create', 'update', 'approve', 'export'],
+        /* ------------------------------------------------------------------ */
+        /* Finance & Accounting                                               */
+        /* ------------------------------------------------------------------ */
+        'finance' => [
+            'view',
+            'create',
+            'update',
+            'delete',
+            'approve',
+            'export',
+            'reconcile',
+            'close',
+            'audit',
+        ],
+        'chart-of-accounts' => ['view', 'create', 'update', 'delete'],
+        'financial-accounts' => ['view', 'create', 'update', 'delete'],
+        'journal-entries' => ['view', 'create', 'update', 'delete', 'post', 'reverse'],
+        'ledger' => ['view', 'export'],
+        'trial-balance' => ['view', 'export'],
+
+        'fee-categories' => ['view', 'create', 'update', 'delete'],
+        'fee-structures' => ['view', 'create', 'update', 'delete'],
+        'student-fee-assignments' => ['view', 'create', 'update', 'delete'],
+        'financial-aid-types' => ['view', 'create', 'update', 'delete'],
+        'student-financial-aids' => ['view', 'create', 'update', 'delete', 'approve'],
+
+        'invoices' => ['view', 'create', 'update', 'delete', 'issue', 'cancel', 'export'],
+        'invoice-adjustments' => ['view', 'create', 'update', 'delete', 'approve'],
+        'payment-methods' => ['view', 'create', 'update', 'delete'],
+        'payments' => ['view', 'create', 'update', 'reverse', 'approve', 'export'],
+        'payment-allocations' => ['view', 'create', 'delete'],
+        'student-credits' => ['view', 'create', 'update', 'allocate', 'cancel', 'delete'],
+        'student-credit-applications' => ['view', 'create', 'delete'],
+        'refunds' => ['view', 'create', 'update', 'approve', 'reject', 'process', 'cancel', 'delete'],
+
+        'expense-categories' => ['view', 'create', 'update', 'delete'],
         'expenses' => ['view', 'create', 'update', 'delete', 'approve', 'export'],
+        'expense-payments' => ['view', 'create', 'update', 'reverse'],
+        'suppliers' => ['view', 'create', 'update', 'delete'],
+
         'budgets' => ['view', 'create', 'update', 'delete', 'approve'],
 
         'attendance' => ['view', 'create', 'update', 'delete', 'export'],
@@ -219,14 +255,57 @@ class RolePermissionSeeder extends Seeder
             'student-welfare' => ['view'],
         ],
 
+            /* ------------------------------------------------------------------ */
+            /* Finance Manager — full operational control of finance              */
+            /*                                                                    */
+            /* Note on `delete`: finance CAN delete operational records (expenses, */
+            /* invoices drafts, refunds, credits, etc.) but does NOT delete        */
+            /* reference data (chart of accounts, financial accounts, fee         */
+            /* structures/categories, expense categories, suppliers) — those are  */
+            /* admin-only via the policy `before()` bypass. Marking them inactive  */
+            /* is the finance role's "soft-retire" path.                           */
+            /* ------------------------------------------------------------------ */
         User::ROLE_FINANCE => [
             'dashboard' => ['view'],
-            'students' => ['view'],
+
+            // Student records needed for billing
+            'students' => ['view', 'create', 'update'],
             'parents' => ['view'],
-            'finance' => ['view', 'create', 'update', 'delete', 'approve', 'export'],
-            'invoices' => ['view', 'create', 'update', 'delete', 'export'],
-            'payments' => ['view', 'create', 'update', 'approve', 'export'],
+            'guardians' => ['view'],
+
+            // Accounting — reference data: view/create/update (no delete)
+            'finance' => ['view', 'create', 'update', 'delete', 'approve', 'export', 'reconcile', 'close', 'audit'],
+            'chart-of-accounts' => ['view', 'create', 'update'],
+            'financial-accounts' => ['view', 'create', 'update'],
+            'journal-entries' => ['view', 'create', 'update', 'post', 'reverse'],
+            'ledger' => ['view', 'export'],
+            'trial-balance' => ['view', 'export'],
+
+            // Student fees & financial aid — reference data: no delete
+            'fee-categories' => ['view', 'create', 'update'],
+            'fee-structures' => ['view', 'create', 'update'],
+            'student-fee-assignments' => ['view', 'create', 'update'],
+            'financial-aid-types' => ['view', 'create', 'update'],
+            'student-financial-aids' => ['view', 'create', 'update', 'approve'],
+
+            // Invoicing — drafts can be deleted by finance
+            'invoices' => ['view', 'create', 'update', 'delete', 'issue', 'cancel', 'export'],
+            'invoice-adjustments' => ['view', 'create', 'update', 'approve'],
+
+            // Payments, allocations, credits, refunds
+            'payments' => ['view', 'create', 'update', 'reverse', 'approve', 'export'],
+            'payment-allocations' => ['view', 'create', 'delete'],
+            'student-credits' => ['view', 'create', 'update', 'allocate', 'cancel', 'delete'],
+            'student-credit-applications' => ['view', 'create', 'delete'],
+            'refunds' => ['view', 'create', 'update', 'approve', 'reject', 'process', 'cancel', 'delete'],
+
+            // Expenses & procurement
+            'expense-categories' => ['view', 'create', 'update'],
             'expenses' => ['view', 'create', 'update', 'delete', 'approve', 'export'],
+            'expense-payments' => ['view', 'create', 'update', 'reverse'],
+            'suppliers' => ['view', 'create', 'update'],
+
+            // Budgets & reports
             'budgets' => ['view', 'create', 'update', 'approve'],
             'reports' => ['view', 'export'],
             'analytics' => ['view', 'export'],
@@ -322,11 +401,12 @@ class RolePermissionSeeder extends Seeder
             'reports' => ['view', 'export'],
         ],
 
+            // FIX: was `'domitories'` (typo) — now correctly `'hostels'`
         User::ROLE_BOARDING_MASTER => [
             'dashboard' => ['view'],
             'students' => ['view'],
             'accommodation' => ['view', 'create', 'update', 'delete'],
-            'domitories' => ['view', 'create', 'update', 'delete'],
+            'hostels' => ['view', 'create', 'update', 'delete'],
             'reports' => ['view', 'export'],
         ],
     ];
@@ -371,15 +451,12 @@ class RolePermissionSeeder extends Seeder
     */
 
     /**
-     * Admin is the tenant super-user: it receives every permission
-     * defined for the platform, not just the ones its level's roles use.
-     *
      * @param  list<string>  $validTenantRoles
      * @return list<string>
      */
     private function buildNeededPermissions(array $validTenantRoles): array
     {
-        $needed = ['view_dashboard'];
+        $needed = [];
 
         foreach ($validTenantRoles as $roleName) {
             if ($roleName === User::ROLE_ADMIN) {
@@ -442,6 +519,27 @@ class RolePermissionSeeder extends Seeder
                 . implode(', ', $missing)
             );
         }
+
+        // NEW: catch typos in resource names inside ROLE_ACCESS by comparing
+        // against PERMISSION_GROUPS. Any resource referenced by a role that
+        // doesn't exist in PERMISSION_GROUPS is almost certainly a typo
+        // (e.g. `'domitories'` → `'hostels'`).
+        $knownResources = array_keys(self::PERMISSION_GROUPS);
+
+        foreach (self::ROLE_ACCESS as $role => $resources) {
+            $unknown = array_values(array_diff(
+                array_keys($resources),
+                $knownResources,
+            ));
+
+            if ($unknown !== []) {
+                throw new \RuntimeException(
+                    "ROLE_ACCESS[{$role}] references unknown resource(s): "
+                    . implode(', ', $unknown)
+                    . '. Check for typos against PERMISSION_GROUPS.'
+                );
+            }
+        }
     }
 
     /**
@@ -480,12 +578,12 @@ class RolePermissionSeeder extends Seeder
 
             if ($resources === null) {
                 Role::findByName($roleName, 'web')
-                    ->syncPermissions(['view_dashboard']);
+                    ->syncPermissions(['dashboard.view']);
 
                 continue;
             }
 
-            $permissions = ['view_dashboard'];
+            $permissions = ['dashboard.view'];
 
             foreach ($resources as $resource => $actions) {
                 foreach ($actions as $action) {

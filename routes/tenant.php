@@ -14,6 +14,26 @@ use App\Http\Controllers\Tenant\DepartmentController;
 use App\Http\Controllers\Tenant\ExamController;
 use App\Http\Controllers\Tenant\ExamMarkController;
 use App\Http\Controllers\Tenant\FacultyController;
+use App\Http\Controllers\Tenant\Finance\AuditTrailController;
+use App\Http\Controllers\Tenant\Finance\ChartOfAccountController;
+use App\Http\Controllers\Tenant\Finance\ExpenseCategoryController;
+use App\Http\Controllers\Tenant\Finance\ExpenseController;
+use App\Http\Controllers\Tenant\Finance\FeeCategoryController;
+use App\Http\Controllers\Tenant\Finance\FeeInvoiceController;
+use App\Http\Controllers\Tenant\Finance\FeeStructureController;
+use App\Http\Controllers\Tenant\Finance\FinanceVendorController;
+use App\Http\Controllers\Tenant\Finance\FinancialAccountController;
+use App\Http\Controllers\Tenant\Finance\GeneralLedgerController;
+use App\Http\Controllers\Tenant\Finance\JournalEntryController;
+use App\Http\Controllers\Tenant\Finance\PaymentController;
+use App\Http\Controllers\Tenant\Finance\PaymentMethodController;
+use App\Http\Controllers\Tenant\Finance\PeriodCloseController;
+use App\Http\Controllers\Tenant\Finance\ReconciliationController;
+use App\Http\Controllers\Tenant\Finance\RefundController;
+use App\Http\Controllers\Tenant\Finance\ReportsController;
+use App\Http\Controllers\Tenant\Finance\StudentCreditController;
+use App\Http\Controllers\Tenant\Finance\TrialBalanceController;
+use App\Http\Controllers\Tenant\Finance\YearEndCloseController;
 use App\Http\Controllers\Tenant\GradingClassificationController;
 use App\Http\Controllers\Tenant\GradingScaleController;
 use App\Http\Controllers\Tenant\GradingSystemController;
@@ -29,12 +49,13 @@ use App\Http\Controllers\Tenant\Settings\SchoolProfileController;
 use App\Http\Controllers\Tenant\Settings\SchoolThemeController;
 use App\Http\Controllers\Tenant\StaffController;
 use App\Http\Controllers\Tenant\StreamController;
+use App\Http\Controllers\Tenant\Student\StudentSubjectController;
+use App\Http\Controllers\Tenant\Student\StudentUnitController;
 use App\Http\Controllers\Tenant\StudentController;
-use App\Http\Controllers\Tenant\StudentSubjectController;
-use App\Http\Controllers\Tenant\StudentUnitController;
 use App\Http\Controllers\Tenant\SubjectController;
 use App\Http\Controllers\Tenant\TranscriptController;
 use App\Http\Controllers\Tenant\UnitController;
+
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
 use Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains;
@@ -80,6 +101,27 @@ Route::middleware([
 
         /*
         |-----------------------------------------------------------------------
+        | Finance — non-RESTful actions (BEFORE resources so wildcard
+        | {feeInvoice} doesn't capture "generate" / "items" segments)
+        |-----------------------------------------------------------------------
+        */
+
+        // Fee invoices — bulk generation page + submit
+        Route::prefix('fee-invoices')->name('fee-invoices.')->group(function () {
+            Route::get('/generate', [FeeInvoiceController::class, 'generateForm'])->name('generate-page');
+            Route::post('/generate', [FeeInvoiceController::class, 'generate'])->name('generate');
+            Route::post('/bulk/issue', [FeeInvoiceController::class, 'bulkIssue'])->name('bulk-issue');
+            Route::post('/bulk/cancel', [FeeInvoiceController::class, 'bulkCancel'])->name('bulk-cancel');
+            Route::post('/bulk/destroy', [FeeInvoiceController::class, 'bulkDestroy'])->name('bulk-destroy');
+        });
+
+        // Fee structures — items endpoint (for invoice dialog auto-populate)
+        Route::prefix('fee-structures')->name('fee-structures.')->group(function () {
+            Route::get('/{feeStructure}/items', [FeeStructureController::class, 'items'])->whereNumber('feeStructure')->name('items');
+        });
+
+        /*
+        |-----------------------------------------------------------------------
         | Resource Routes (CRUD Operations)
         |-----------------------------------------------------------------------
         */
@@ -105,9 +147,23 @@ Route::middleware([
             'pathways' => PathwayController::class,
             'subjects' => SubjectController::class,
             'exams' => ExamController::class,
+            'fee-invoices' => FeeInvoiceController::class,
+            'fee-structures' => FeeStructureController::class,
+            'fee-categories' => FeeCategoryController::class,
+            'expenses' => ExpenseController::class,
+            'expense-categories' => ExpenseCategoryController::class,
+            'vendors' => FinanceVendorController::class,
+            'chart-of-accounts' => ChartOfAccountController::class,
+            'financial-accounts' => FinancialAccountController::class,
+            'payments' => PaymentController::class,
+            'refunds' => RefundController::class,
+            'student-credits' => StudentCreditController::class,
+            'journal-entries' => JournalEntryController::class,
+            'payment-methods' => PaymentMethodController::class,
         ]);
 
-        Route::post('students/bulk-assign-class', [StudentController::class, 'bulkAssignClass'])->name('students.bulk-assign-class');
+        Route::post('students/bulk-assign-class', [StudentController::class, 'bulkAssignClass'])
+            ->name('students.bulk-assign-class');
 
         Route::prefix('students/{student}')->name('students.subjects.')->group(function () {
             Route::get('subjects/available', [StudentSubjectController::class, 'available'])->name('available');
@@ -178,14 +234,122 @@ Route::middleware([
 
         /*
         |-----------------------------------------------------------------------
+        | Finance — reporting & control (General Ledger, Trial Balance,
+        | Audit Trail, Reports, Reconciliation, Period Close, Year-End Close)
+        |-----------------------------------------------------------------------
+        */
+
+        // General Ledger — index + per-account ledger
+        Route::prefix('ledger')->name('ledger.')->group(function () {
+            Route::get('/', [GeneralLedgerController::class, 'index'])->name('index');
+            Route::get('/{chartOfAccount}', [GeneralLedgerController::class, 'show'])->whereNumber('chartOfAccount')->name('show');
+        });
+
+        // Trial Balance
+        Route::get('trial-balance', [TrialBalanceController::class, 'index'])
+            ->name('trial-balance.index');
+
+        // Audit Trail
+        Route::get('audit-trail', [AuditTrailController::class, 'index'])
+            ->name('audit-trail.index');
+
+        // Reports
+        Route::get('reports', [ReportsController::class, 'index'])
+            ->name('reports.index');
+
+        // Reconciliation
+        Route::get('reconciliation', [ReconciliationController::class, 'index'])
+            ->name('reconciliation.index');
+
+        // Period Close
+        Route::get('period-close', [PeriodCloseController::class, 'index'])
+            ->name('period-close.index');
+
+        // Year-End Close
+        Route::get('year-end-close', [YearEndCloseController::class, 'index'])
+            ->name('year-end-close.index');
+
+        // Payment method toggler
+        Route::post('payment-methods/{paymentMethod}/toggle', [PaymentMethodController::class, 'toggle'])
+            ->name('payment-methods.toggle');
+
+        /*
+        |-----------------------------------------------------------------------
+        | Finance — non-RESTful actions (post-resource)
+        |-----------------------------------------------------------------------
+        */
+
+        // Payments
+        Route::prefix('payments')->name('payments.')->group(function () {
+            Route::post('/{payment}/reverse', [PaymentController::class, 'reverse'])->whereNumber('payment')->name('reverse');
+            Route::post('/{payment}/allocate', [PaymentController::class, 'allocate'])->whereNumber('payment')->name('allocate');
+            Route::get('/{payment}/receipt', [PaymentController::class, 'receipt'])->whereNumber('payment')->name('receipt');
+        });
+
+        // Fee invoices — item-level actions on a specific invoice
+        Route::prefix('fee-invoices')->name('fee-invoices.')->group(function () {
+            Route::post('/{feeInvoice}/issue', [FeeInvoiceController::class, 'issue'])->whereNumber('feeInvoice')->name('issue');
+            Route::post('/{feeInvoice}/cancel', [FeeInvoiceController::class, 'cancel'])->whereNumber('feeInvoice')->name('cancel');
+            Route::post('/{feeInvoice}/recalculate', [FeeInvoiceController::class, 'recalculate'])->whereNumber('feeInvoice')->name('recalculate');
+            Route::get('/{feeInvoice}/pdf', [FeeInvoiceController::class, 'pdf'])->whereNumber('feeInvoice')->name('pdf');
+        });
+
+        // Fee structures — activate/deactivate
+        Route::prefix('fee-structures')->name('fee-structures.')->group(function () {
+            Route::post('/{feeStructure}/activate', [FeeStructureController::class, 'activate'])->whereNumber('feeStructure')->name('activate');
+            Route::post('/{feeStructure}/deactivate', [FeeStructureController::class, 'deactivate'])->whereNumber('feeStructure')->name('deactivate');
+        });
+
+        // Expenses
+        Route::prefix('expenses')->name('expenses.')->group(function () {
+            Route::post('/{expense}/submit', [ExpenseController::class, 'submit'])->whereNumber('expense')->name('submit');
+            Route::post('/{expense}/approve', [ExpenseController::class, 'approve'])->whereNumber('expense')->name('approve');
+            Route::post('/{expense}/reject', [ExpenseController::class, 'reject'])->whereNumber('expense')->name('reject');
+            Route::post('/{expense}/cancel', [ExpenseController::class, 'cancel'])->whereNumber('expense')->name('cancel');
+        });
+
+        // Refunds
+        Route::prefix('refunds')->name('refunds.')->group(function () {
+            Route::post('/{refund}/approve', [RefundController::class, 'approve'])->whereNumber('refund')->name('approve');
+            Route::post('/{refund}/reject', [RefundController::class, 'reject'])->whereNumber('refund')->name('reject');
+            Route::post('/{refund}/process', [RefundController::class, 'process'])->whereNumber('refund')->name('process');
+            Route::post('/{refund}/cancel', [RefundController::class, 'cancel'])->whereNumber('refund')->name('cancel');
+        });
+
+        // Student credits
+        Route::prefix('student-credits')->name('student-credits.')->group(function () {
+            Route::post('/{studentCredit}/apply', [StudentCreditController::class, 'apply'])->whereNumber('studentCredit')->name('apply');
+            Route::post('/{studentCredit}/cancel', [StudentCreditController::class, 'cancel'])->whereNumber('studentCredit')->name('cancel');
+        });
+
+        // Journal entries
+        Route::prefix('journal-entries')->name('journal-entries.')->group(function () {
+            Route::post('/{journalEntry}/post', [JournalEntryController::class, 'post'])->whereNumber('journalEntry')->name('post');
+            Route::post('/{journalEntry}/reverse', [JournalEntryController::class, 'reverse'])->whereNumber('journalEntry')->name('reverse');
+        });
+
+        // Chart of accounts
+        Route::prefix('chart-of-accounts')->name('chart-of-accounts.')->group(function () {
+            Route::get('/{chartOfAccount}/balance', [ChartOfAccountController::class, 'balance'])->whereNumber('chartOfAccount')->name('balance');
+        });
+
+        // Financial accounts
+        Route::prefix('financial-accounts')->name('financial-accounts.')->group(function () {
+            Route::post('/{financialAccount}/set-default', [FinancialAccountController::class, 'setDefault'])->whereNumber('financialAccount')->name('set-default');
+        });
+
+        /*
+        |-----------------------------------------------------------------------
         | Attachable Images
         |-----------------------------------------------------------------------
         */
-        Route::prefix('{ownerType}')->whereIn('ownerType', ['faculties', 'schools', 'departments', 'programmes', 'courses'])->group(function () {
-            Route::post('/{owner}/images', [SchoolImageController::class, 'store'])->whereNumber('owner')->name('images.store');
-            Route::put('/{owner}/images/{schoolImage}', [SchoolImageController::class, 'update'])->whereNumber(['owner', 'schoolImage'])->name('images.update');
-            Route::delete('/{owner}/images/{schoolImage}', [SchoolImageController::class, 'destroy'])->whereNumber(['owner', 'schoolImage'])->name('images.destroy');
-        });
+        Route::prefix('{ownerType}')
+            ->whereIn('ownerType', ['faculties', 'schools', 'departments', 'programmes', 'courses'])
+            ->group(function () {
+                Route::post('/{owner}/images', [SchoolImageController::class, 'store'])->whereNumber('owner')->name('images.store');
+                Route::put('/{owner}/images/{schoolImage}', [SchoolImageController::class, 'update'])->whereNumber(['owner', 'schoolImage'])->name('images.update');
+                Route::delete('/{owner}/images/{schoolImage}', [SchoolImageController::class, 'destroy'])->whereNumber(['owner', 'schoolImage'])->name('images.destroy');
+            });
 
         /*
         |-----------------------------------------------------------------------

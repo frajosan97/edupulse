@@ -24,7 +24,6 @@ class StudentPolicy
     {
         return $user->hasAnyRole([
             User::ROLE_ADMIN,
-            User::ROLE_SALES,
             User::ROLE_TEACHER,
             User::ROLE_FINANCE,
         ]);
@@ -37,7 +36,6 @@ class StudentPolicy
     {
         if (
             $user->hasAnyRole([
-                User::ROLE_SALES,
                 User::ROLE_FINANCE,
             ])
         ) {
@@ -57,7 +55,7 @@ class StudentPolicy
     public function create(User $user): bool
     {
         return $user->hasAnyRole([
-            User::ROLE_SALES,
+            User::ROLE_FINANCE,
         ]);
     }
 
@@ -67,7 +65,7 @@ class StudentPolicy
     public function updateAny(User $user): bool
     {
         return $user->hasAnyRole([
-            User::ROLE_SALES,
+            User::ROLE_FINANCE,
         ]);
     }
 
@@ -77,7 +75,7 @@ class StudentPolicy
     public function update(User $user, Student $student): bool
     {
         return $user->hasAnyRole([
-            User::ROLE_SALES,
+            User::ROLE_FINANCE,
         ]);
     }
 

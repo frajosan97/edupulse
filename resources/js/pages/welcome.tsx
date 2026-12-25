@@ -4,7 +4,6 @@ import About from "@/components/partials/pages/about";
 import Hero from "@/components/partials/pages/hero";
 import Pricing from "@/components/partials/pages/pricing";
 import SmsCenter from "@/components/partials/pages/sms-center";
-import Stats from "@/components/partials/pages/stats";
 import useAppData from "@/hooks/use-app-data";
 import GuestLayout from "@/layouts/guest-layout";
 import AboutPillars from "@/components/partials/pages/about-pillars";
@@ -60,9 +59,9 @@ function WelcomePage({ programmes, studentLifeImages = [] }: WelcomePageProps) {
                 {isLandlord && (
                     <>
                         {/* <Stats /> */}
-                        {/* <About /> */}
-                        {/* <SmsCenter /> */}
-                        {/* <Pricing demoUrl="/request-demo" /> */}
+                        <About />
+                        <SmsCenter />
+                        <Pricing demoUrl="/request-demo" />
                     </>
                 )}
 

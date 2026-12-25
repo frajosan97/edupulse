@@ -1,28 +1,18 @@
 // resources/js/components/tenants/tenant-form.tsx
-import { Head, Link, useForm, usePage } from "@inertiajs/react";
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type FormEvent,
-} from "react";
+import { Head, useForm, usePage } from "@inertiajs/react";
+import { useCallback, useEffect, useMemo, useRef, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
+    BadgeCheck,
     Building2,
     Globe,
     Layers,
-    Loader2,
     MapPin,
-    Save,
     UserRound,
-    X,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
 import { FormErrors } from "@/components/form-errors";
-import { Button } from "@/components/ui/button";
 import {
     FormFooter,
     TabbedForm,
@@ -40,10 +30,10 @@ import { BasicTab } from "./form-tabs/basic-tab";
 import { DomainsTab } from "./form-tabs/domains-tab";
 import { LocationTab } from "./form-tabs/location-tab";
 import { ModulesTab } from "./form-tabs/modules-tab";
+import { ReviewTab } from "./form-tabs/review-tab";
 
 import type { InstitutionType, TenantStatus } from "@/types/enums";
 import type { Module, Tenant } from "@/types";
-
 import type {
     LocationRef,
     TenantDomain,
@@ -55,7 +45,7 @@ import type {
 /*                                   Types                                    */
 /* -------------------------------------------------------------------------- */
 
-export type TabKey = "basic" | "domains" | "location" | "modules";
+export type TabKey = "basic" | "domains" | "location" | "modules" | "review";
 
 export interface LocationOption extends LocationRef {
     county_id?: number;
@@ -89,7 +79,6 @@ interface Props {
 
 function toNumber(value: number | string | null | undefined): number {
     const number = Number(value);
-
     return Number.isFinite(number) ? Math.max(0, number) : 0;
 }
 
@@ -120,7 +109,6 @@ function getInitialDomains(tenant?: Tenant): TenantDomain[] {
 
 function getInitialStatus(tenant?: Tenant): TenantStatus {
     const status = tenant?.status;
-
     return status === "active" ||
         status === "suspended" ||
         status === "cancelled" ||
@@ -131,7 +119,6 @@ function getInitialStatus(tenant?: Tenant): TenantStatus {
 
 function getInitialInstitutionType(tenant?: Tenant): InstitutionType | "" {
     const type = tenant?.institution_type;
-
     return type === "primary" ||
         type === "secondary" ||
         type === "college" ||
@@ -140,35 +127,26 @@ function getInitialInstitutionType(tenant?: Tenant): InstitutionType | "" {
         : "";
 }
 
-function tabForError(field: string): TabKey | null {
-    if (
-        [
-            "name",
-            "institution_type",
-            "contact_name",
-            "email",
-            "billing_email",
-            "phone",
-            "address",
-            "status",
-        ].includes(field)
-    ) {
-        return "basic";
-    }
+function defaultsFrom(tenant?: Tenant): TenantFormPayload {
+    return {
+        name: tenant?.name ?? "",
+        institution_type: getInitialInstitutionType(tenant),
 
-    if (field === "domains" || field.startsWith("domains.")) {
-        return "domains";
-    }
+        contact_name: tenant?.contact_name ?? "",
+        email: tenant?.email ?? "",
+        billing_email: tenant?.billing_email ?? "",
+        phone: tenant?.phone ?? "",
+        address: tenant?.address ?? "",
 
-    if (["county_id", "constituency_id", "ward_id"].includes(field)) {
-        return "location";
-    }
+        county_id: tenant?.county_id ?? null,
+        constituency_id: tenant?.constituency_id ?? null,
+        ward_id: tenant?.ward_id ?? null,
 
-    if (field === "modules" || field.startsWith("modules.")) {
-        return "modules";
-    }
+        status: getInitialStatus(tenant),
 
-    return null;
+        domains: getInitialDomains(tenant),
+        modules: getInitialModules(tenant),
+    };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -196,33 +174,62 @@ export function TenantForm({
     const effectiveFlash = flash ?? pageProps.flash;
 
     const { data, setData, post, put, processing, errors, reset, transform } =
-        useForm<TenantFormPayload>({
-            name: tenant?.name ?? "",
-            institution_type: getInitialInstitutionType(tenant),
-
-            contact_name: tenant?.contact_name ?? "",
-            email: tenant?.email ?? "",
-            billing_email: tenant?.billing_email ?? "",
-            phone: tenant?.phone ?? "",
-            address: tenant?.address ?? "",
-
-            county_id: tenant?.county_id ?? null,
-            constituency_id: tenant?.constituency_id ?? null,
-            ward_id: tenant?.ward_id ?? null,
-
-            status: getInitialStatus(tenant),
-
-            domains: getInitialDomains(tenant),
-            modules: getInitialModules(tenant),
-        });
+        useForm<TenantFormPayload>(defaultsFrom(tenant));
 
     const submittedOnce = useRef(false);
-
-    const [tab, setTab] = useState<TabKey>("basic");
 
     const err = useMemo(
         () => (errors as Record<string, string | undefined>) || {},
         [errors],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Helpers exposed to child tabs                                          */
+    /* ---------------------------------------------------------------------- */
+
+    // Combined setter: accepts (key, value) OR (updater fn) — matches the
+    // prop contract used by BasicTab / LocationTab.
+    const setDataCombined = useCallback(
+        (
+            keyOrUpdater:
+                | keyof TenantFormPayload
+                | ((data: TenantFormPayload) => TenantFormPayload),
+            value?: TenantFormPayload[keyof TenantFormPayload],
+        ) => {
+            if (typeof keyOrUpdater === "function") {
+                setData((prev) => keyOrUpdater(prev));
+            } else {
+                setData(
+                    keyOrUpdater,
+                    value as Parameters<typeof setData<typeof keyOrUpdater>>[1],
+                );
+            }
+        },
+        [setData],
+    );
+
+    const setField = useCallback(
+        <K extends keyof TenantFormPayload>(
+            field: K,
+            value: TenantFormPayload[K],
+        ) => {
+            setData(field, value as Parameters<typeof setData<K>>[1]);
+        },
+        [setData],
+    );
+
+    const patchFields = useCallback(
+        (
+            patch:
+                | Partial<TenantFormPayload>
+                | ((prev: TenantFormPayload) => Partial<TenantFormPayload>),
+        ) => {
+            setData((prev) => {
+                const delta = typeof patch === "function" ? patch(prev) : patch;
+                return { ...prev, ...delta };
+            });
+        },
+        [setData],
     );
 
     /* ---------------------------------------------------------------------- */
@@ -255,6 +262,12 @@ export function TenantForm({
                 description: "Enabled modules & billing",
                 icon: Layers,
             },
+            {
+                key: "review",
+                label: "Review",
+                description: "Confirm before saving",
+                icon: BadgeCheck,
+            },
         ],
         [],
     );
@@ -283,14 +296,13 @@ export function TenantForm({
         if (effectiveFlash?.success) {
             toast.success(effectiveFlash.success);
         }
-
         if (effectiveFlash?.error) {
             toast.error(effectiveFlash.error);
         }
     }, [effectiveFlash?.success, effectiveFlash?.error]);
 
     /* ---------------------------------------------------------------------- */
-    /*                       Validation tab navigation                        */
+    /*                     Validation errors → per-tab flags                  */
     /* ---------------------------------------------------------------------- */
 
     const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(() => {
@@ -317,10 +329,12 @@ export function TenantForm({
             modules: keys.some(
                 (key) => key === "modules" || key.startsWith("modules."),
             ),
+            review: false,
         };
     }, [err]);
 
-    const [activeTab, setActiveTab] = useTabbedForm(
+    // Single source of truth for the active tab — same as StudentForm.
+    const [rawTab, setTab] = useTabbedForm(
         tabs,
         "basic",
         errorMap,
@@ -328,20 +342,44 @@ export function TenantForm({
         submittedOnce,
     );
 
-    useEffect(() => {
-        setTab(activeTab);
-    }, [activeTab]);
+    const tab: TabKey = rawTab ?? "basic";
+
+    /* ---------------------------------------------------------------------- */
+    /* Tab index + navigation                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const currentIndex = useMemo(() => {
+        const index = tabs.findIndex((t) => t.key === tab);
+        return index >= 0 ? index : 0;
+    }, [tabs, tab]);
+
+    const isFirst = currentIndex === 0;
+    const isLast = currentIndex === tabs.length - 1;
+
+    const goPrevious = useCallback(() => {
+        if (!isFirst) setTab(tabs[currentIndex - 1].key);
+    }, [isFirst, currentIndex, tabs, setTab]);
+
+    const goNext = useCallback(() => {
+        if (!isLast) setTab(tabs[currentIndex + 1].key);
+    }, [isLast, currentIndex, tabs, setTab]);
 
     /* ---------------------------------------------------------------------- */
     /*                                 Submit                                 */
     /* ---------------------------------------------------------------------- */
 
-    const submit = useCallback(
-        (event: FormEvent<HTMLFormElement>) => {
-            event.preventDefault();
+    const handleSubmit = useCallback(
+        (event?: FormEvent<HTMLFormElement>) => {
+            event?.preventDefault();
             if (processing) return;
 
             submittedOnce.current = true;
+
+            const submitter =
+                event &&
+                ((event.nativeEvent as SubmitEvent)
+                    .submitter as HTMLButtonElement | null);
+            const intent = submitter?.value;
 
             transform((formData) => {
                 const domains = formData.domains
@@ -384,22 +422,20 @@ export function TenantForm({
                 };
             });
 
-            const options = {
+            const opts = {
                 preserveScroll: true,
                 onSuccess: () => {
-                    if (!isEdit) {
+                    if (intent === "create-another") {
                         reset();
+                        setTab("basic");
                     }
                 },
             };
 
-            if (isEdit && tenant) {
-                put(tenantsUpdate(tenant.id).url, options);
-            } else {
-                post(tenantsStore().url, options);
-            }
+            if (isEdit && tenant) put(tenantsUpdate(tenant.id).url, opts);
+            else post(tenantsStore().url, opts);
         },
-        [processing, transform, isEdit, tenant, put, post, reset],
+        [processing, transform, isEdit, tenant, put, post, reset, setTab],
     );
 
     /* ---------------------------------------------------------------------- */
@@ -410,65 +446,29 @@ export function TenantForm({
         if (processing) return;
 
         reset();
-        setActiveTab("basic");
+        setTab("basic");
         toast.info("Form reset.");
-    }, [processing, reset, setActiveTab]);
+    }, [processing, reset, setTab]);
 
     /* ---------------------------------------------------------------------- */
-    /*                              Tab Content                               */
+    /*                     Resolved location labels for review                */
     /* ---------------------------------------------------------------------- */
 
-    const renderTabContent = (key: TabKey) => {
-        switch (key) {
-            case "basic":
-                return <BasicTab data={data} errors={err} setData={setData} />;
-
-            case "domains":
-                return (
-                    <DomainsTab
-                        domains={data.domains}
-                        domainErrors={
-                            (
-                                errors as unknown as {
-                                    domains?: Array<{
-                                        domain?: string;
-                                    }>;
-                                }
-                            ).domains
-                        }
-                        setDomains={(rows) => setData("domains", rows)}
-                    />
-                );
-
-            case "location":
-                return (
-                    <LocationTab
-                        data={data}
-                        errors={errors}
-                        setData={setData}
-                        counties={counties}
-                        constituencies={constituencies}
-                        wards={wards}
-                    />
-                );
-
-            case "modules":
-                return (
-                    <ModulesTab
-                        selections={data.modules}
-                        modules={modules}
-                        moduleError={errors.modules}
-                        setSelections={(rows) => setData("modules", rows)}
-                    />
-                );
-
-            default:
-                return null;
-        }
-    };
+    const countyName = useMemo(
+        () => counties.find((c) => c.id === data.county_id)?.name,
+        [counties, data.county_id],
+    );
+    const constituencyName = useMemo(
+        () => constituencies.find((c) => c.id === data.constituency_id)?.name,
+        [constituencies, data.constituency_id],
+    );
+    const wardName = useMemo(
+        () => wards.find((w) => w.id === data.ward_id)?.name,
+        [wards, data.ward_id],
+    );
 
     /* ---------------------------------------------------------------------- */
-    /*                                   UI                                   */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -503,68 +503,80 @@ export function TenantForm({
 
                 <TabbedForm
                     tabs={tabs}
-                    active={activeTab}
-                    onSelect={setActiveTab}
+                    active={tab}
+                    onSelect={setTab}
                     errorMap={errorMap}
-                    onSubmit={submit}
+                    onSubmit={handleSubmit}
                     footer={
                         <FormFooter
-                            leftSlot={
-                                <>
-                                    Section{" "}
-                                    <span className="font-medium text-foreground">
-                                        {tabs.findIndex(
-                                            (t) => t.key === activeTab,
-                                        ) + 1}
-                                    </span>{" "}
-                                    of {tabs.length}
-                                </>
+                            currentIndex={currentIndex}
+                            totalTabs={tabs.length}
+                            isFirst={isFirst}
+                            isLast={isLast}
+                            processing={processing}
+                            submitLabel={
+                                isEdit ? "Save changes" : "Create tenant"
                             }
-                        >
-                            <Button variant="outline" size="sm" asChild>
-                                <Link href={tenantsIndex().url}>
-                                    <X className="mr-2 h-4 w-4" />
-                                    Cancel
-                                </Link>
-                            </Button>
-
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={resetForm}
-                                disabled={processing}
-                            >
-                                Reset form
-                            </Button>
-
-                            <Button
-                                type="submit"
-                                size="sm"
-                                disabled={processing}
-                                className="min-w-[150px]"
-                            >
-                                {processing ? (
-                                    <>
-                                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                        Saving…
-                                    </>
-                                ) : (
-                                    <>
-                                        <Save className="mr-1.5 h-4 w-4" />
-                                        {isEdit
-                                            ? "Save changes"
-                                            : "Create tenant"}
-                                    </>
-                                )}
-                            </Button>
-                        </FormFooter>
+                            processingLabel="Saving…"
+                            onPrevious={goPrevious}
+                            onNext={goNext}
+                            onSubmit={() => handleSubmit()}
+                        />
                     }
                 >
-                    {activeTab === "basic" && renderTabContent("basic")}
-                    {activeTab === "domains" && renderTabContent("domains")}
-                    {activeTab === "location" && renderTabContent("location")}
-                    {activeTab === "modules" && renderTabContent("modules")}
+                    {tab === "basic" && (
+                        <BasicTab
+                            data={data}
+                            errors={err}
+                            setData={setDataCombined}
+                        />
+                    )}
+
+                    {tab === "domains" && (
+                        <DomainsTab
+                            domains={data.domains}
+                            domainErrors={
+                                (
+                                    errors as unknown as {
+                                        domains?: Array<{
+                                            domain?: string;
+                                        }>;
+                                    }
+                                ).domains
+                            }
+                            setDomains={(rows) => setField("domains", rows)}
+                        />
+                    )}
+
+                    {tab === "location" && (
+                        <LocationTab
+                            data={data}
+                            errors={err}
+                            setData={setDataCombined}
+                            counties={counties}
+                            constituencies={constituencies}
+                            wards={wards}
+                        />
+                    )}
+
+                    {tab === "modules" && (
+                        <ModulesTab
+                            selections={data.modules}
+                            modules={modules}
+                            moduleError={errors.modules}
+                            setSelections={(rows) => setField("modules", rows)}
+                        />
+                    )}
+
+                    {tab === "review" && (
+                        <ReviewTab
+                            data={data}
+                            modules={modules}
+                            countyName={countyName}
+                            constituencyName={constituencyName}
+                            wardName={wardName}
+                        />
+                    )}
                 </TabbedForm>
             </div>
         </>
