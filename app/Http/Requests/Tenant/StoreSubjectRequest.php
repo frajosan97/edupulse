@@ -21,6 +21,12 @@ class StoreSubjectRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'department_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('departments', 'id')->whereNull('deleted_at'),
+            ],
+
             'name' => ['required', 'string', 'max:120'],
             'code' => [
                 'required',

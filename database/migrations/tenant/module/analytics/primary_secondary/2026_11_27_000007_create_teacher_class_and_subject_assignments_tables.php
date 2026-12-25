@@ -9,12 +9,48 @@ return new class extends Migration {
     {
         /*
         |--------------------------------------------------------------------------
+        | Departments
+        |--------------------------------------------------------------------------
+        */
+
+        Schema::create('departments', function (Blueprint $table) {
+            $table->id();
+
+            $table->string('name', 180);
+            $table->string('code', 60)->unique();
+
+            $table->text('description')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone', 30)->nullable();
+
+            $table->foreignId('head_of_department_id')
+                ->nullable()
+                ->constrained('users')
+                ->nullOnDelete();
+
+            $table->boolean('is_active')->default(true);
+
+            $table->timestamps();
+            $table->softDeletes();
+
+            $table->index('head_of_department_id');
+        });
+
+        /*
+        |--------------------------------------------------------------------------
         | Subjects
         |--------------------------------------------------------------------------
         */
 
         Schema::create('subjects', function (Blueprint $table) {
             $table->id();
+
+            // School-level (primary/secondary) departments own subjects.
+            $table->foreignId('department_id')
+                ->nullable()
+                ->constrained('departments')
+                ->nullOnDelete();
+
             $table->string('name');
             $table->string('code')->unique();
             $table->string('short_name')->nullable();
@@ -39,6 +75,7 @@ return new class extends Migration {
             $table->timestamps();
             $table->softDeletes();
 
+            $table->index('department_id');
             $table->index('name');
             $table->index('curriculum_id');
             $table->index('type');
@@ -91,7 +128,6 @@ return new class extends Migration {
                 'teacher_class_assignments_teacher_index'
             );
         });
-
 
         /*
         |--------------------------------------------------------------------------
@@ -191,5 +227,6 @@ return new class extends Migration {
         Schema::dropIfExists('teacher_subject_assignments');
         Schema::dropIfExists('teacher_class_assignments');
         Schema::dropIfExists('subjects');
+        Schema::dropIfExists('departments');
     }
 };

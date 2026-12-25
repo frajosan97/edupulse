@@ -17,6 +17,7 @@ class SubjectResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'department_id' => $this->department_id,
             'name' => $this->name,
             'code' => $this->code,
             'short_name' => $this->short_name,
@@ -36,6 +37,11 @@ class SubjectResource extends JsonResource
             'practical_weightage' => $this->practical_weightage,
             'is_active' => (bool) $this->is_active,
             'display_name' => $this->display_name,
+            'department' => $this->whenLoaded('department', fn() => $this->department ? [
+                'id' => $this->department->id,
+                'name' => $this->department->name,
+                'code' => $this->department->code,
+            ] : null),
             'curriculum' => $this->whenLoaded('curriculum', fn() => [
                 'id' => $this->curriculum->id,
                 'name' => $this->curriculum->name,

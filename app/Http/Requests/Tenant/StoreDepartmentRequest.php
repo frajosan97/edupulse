@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Tenant;
 
-use App\Enums\DivisionLevel;
-use App\Models\SchoolProfile;
+use App\Models\Department;
+use App\Models\User;
+use App\Services\Tenant\DepartmentService;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -13,50 +15,73 @@ class StoreDepartmentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('create', \App\Models\Department::class);
+        return $this->user()->can('create', Department::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
-        $level = SchoolProfile::highestLevel();
+        /** @var DepartmentService $service */
+        $service = app(DepartmentService::class);
 
-        $facultyRequired = $level === DivisionLevel::Faculty;
-        $schoolRequired = in_array($level, [DivisionLevel::Faculty, DivisionLevel::School], true);
-
-        // If both are present, at least one parent is required.
-        $needsParent = in_array($level, [DivisionLevel::Faculty, DivisionLevel::School], true);
+        $usesFaculties = $service->usesFaculties();
+        $usesSchools = $service->usesSchools();
 
         return [
-            'faculty_id' => [
-                $facultyRequired ? 'required' : 'nullable',
+            'faculty_id' => $usesFaculties
+                ? ['nullable', 'integer', Rule::exists('faculties', 'id')->whereNull('deleted_at')]
+                : ['prohibited'],
+
+            'school_id' => $usesSchools
+                ? ['nullable', 'integer', Rule::exists('schools', 'id')->whereNull('deleted_at')]
+                : ['prohibited'],
+
+            'head_of_department_id' => [
+                'nullable',
                 'integer',
-                Rule::exists('faculties', 'id')->whereNull('deleted_at'),
+                'exists:users,id',
+                $this->headOfDepartmentRule(),
             ],
-            'school_id' => [
-                $schoolRequired ? 'required' : 'nullable',
-                'integer',
-                Rule::exists('schools', 'id')->whereNull('deleted_at'),
-            ],
-            'name' => ['required', 'string', 'max:255'],
+
+            'name' => ['required', 'string', 'max:180'],
             'code' => [
                 'required',
                 'string',
-                'max:50',
+                'max:60',
                 Rule::unique('departments', 'code')->whereNull('deleted_at'),
             ],
             'description' => ['nullable', 'string', 'max:2000'],
             'email' => ['nullable', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:50'],
+            'phone' => ['nullable', 'string', 'max:30'],
             'is_active' => ['boolean'],
         ];
     }
 
-    public function withValidator($validator): void
+    /**
+     * The selected head of department must be an active staff member.
+     * Assumes Spatie-style `roles` relation with a `name` column.
+     */
+    private function headOfDepartmentRule(): Closure
     {
-        $validator->after(function ($validator) {
-            // If the institution's highest level is school, faculty_id is not needed.
-            // If it's faculty, faculty_id is required (covered by rules above).
-            // Both present: at least one must be set (already enforced by `required` on school).
-        });
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            if ($value === null || $value === '') {
+                return;
+            }
+
+            $user = User::query()->find($value);
+
+            if (!$user) {
+                return; // `exists:users,id` already covers this
+            }
+
+            if ($user->status !== User::STATUS_ACTIVE) {
+                $fail(__('The selected head of department must be an active staff member.'));
+                return;
+            }
+
+            if (!$user->hasAnyRole(User::STAFF_ROLES)) {
+                $fail(__('The selected head of department must have a staff role.'));
+            }
+        };
     }
 }

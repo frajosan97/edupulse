@@ -592,21 +592,6 @@ export default function AcademicPeriodIndex({
             },
 
             {
-                key: "sequence",
-                label: "Sequence",
-                sortable: true,
-                icon: Layers,
-                headerClassName: "hidden w-[15%] lg:table-cell",
-                className: "hidden lg:table-cell",
-
-                cell: (academicPeriod) => (
-                    <span className="text-sm tabular-nums text-muted-foreground">
-                        {academicPeriod.sequence}
-                    </span>
-                ),
-            },
-
-            {
                 key: "start_date",
                 label: "Start Date",
                 sortable: true,

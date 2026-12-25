@@ -5,15 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Tenant;
 
 use App\Data\Tenant\DepartmentFilters;
-use App\Enums\DivisionLevel;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreDepartmentRequest;
 use App\Http\Requests\Tenant\UpdateDepartmentRequest;
 use App\Http\Resources\Tenant\DepartmentResource;
 use App\Models\Department;
-use App\Models\Faculty;
-use App\Models\School;
-use App\Models\SchoolProfile;
+use App\Services\Tenant\DepartmentService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +20,11 @@ use Throwable;
 
 class DepartmentController extends Controller
 {
+    public function __construct(
+        private readonly DepartmentService $departments,
+    ) {
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Index
@@ -32,43 +34,28 @@ class DepartmentController extends Controller
     public function index(Request $request): Response
     {
         $filters = DepartmentFilters::fromRequest($request, Department::SORTS);
+        $paginator = $this->departments->paginate($filters);
+        $options = $this->departments->formOptions();
 
-        $query = Department::query()
-            ->with(['faculty', 'school'])
-            ->withCount('programmes')
-            ->filtered($filters->toArray())
-            ->when($filters->trashed === 'only', fn($q) => $q->onlyTrashed())
-            ->when($filters->trashed === 'with', fn($q) => $q->withTrashed());
-
-        $departments = $query
-            ->paginate($filters->perPage)
-            ->withQueryString();
-
-        $highest = SchoolProfile::highestLevel();
-        $showFaculties = in_array(DivisionLevel::Faculty, DivisionLevel::atOrBelow($highest), true);
-        $showSchools = in_array(DivisionLevel::School, DivisionLevel::atOrBelow($highest), true);
-
-        return Inertia::render('tertiary/department', [
-            'departments' => $departments->through(
-                fn($department) => (new DepartmentResource($department))->resolve()
+        return Inertia::render('common/department', [
+            'departments' => $paginator->through(
+                fn(Department $department) => (new DepartmentResource($department))->resolve()
             ),
 
-            'faculties' => $showFaculties
-                ? Faculty::query()->active()->ordered()->get(['id', 'name', 'code'])
-                    ->map(fn($f) => ['id' => $f->id, 'name' => $f->name, 'code' => $f->code])
-                : [],
-
-            'schools' => $showSchools
-                ? School::query()->active()->ordered()->get(['id', 'faculty_id', 'name', 'code'])
-                    ->map(fn($s) => [
-                        'id' => $s->id,
-                        'faculty_id' => $s->faculty_id,
-                        'name' => $s->name,
-                        'code' => $s->code,
-                    ])
-                : [],
+            'faculties' => $options['faculties'],
+            'schools' => $options['schools'],
+            'heads_of_department' => $options['heads_of_department'],
 
             'filters' => $filters->toArray(),
+
+            'meta' => [
+                'institution_level' => $options['institution_level'],
+                'is_school_level' => $options['is_school_level'],
+                'is_tertiary_level' => $options['is_tertiary_level'],
+                'uses_faculties' => $options['uses_faculties'],
+                'uses_schools' => $options['uses_schools'],
+                'uses_subjects' => $options['uses_subjects'],
+            ],
 
             'can' => [
                 'create' => $request->user()->can('create', Department::class),
@@ -91,6 +78,10 @@ class DepartmentController extends Controller
         $data = $request->validated();
 
         try {
+            $this->departments->assertValidInputs($data);
+
+            $data = $this->departments->filterPersistableData($data);
+
             Department::query()->create($data);
 
             Inertia::flash('toast', [
@@ -100,9 +91,11 @@ class DepartmentController extends Controller
 
             return redirect()->route('departments.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to create department.'),
+                'message' => $exception->getMessage() ?: __('Failed to create department.'),
             ]);
 
             return back()->withInput();
@@ -124,6 +117,10 @@ class DepartmentController extends Controller
         $data = $request->validated();
 
         try {
+            $this->departments->assertValidInputs($data);
+
+            $data = $this->departments->filterPersistableData($data);
+
             $department->update($data);
 
             Inertia::flash('toast', [
@@ -133,9 +130,11 @@ class DepartmentController extends Controller
 
             return redirect()->route('departments.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Failed to update department.'),
+                'message' => $exception->getMessage() ?: __('Failed to update department.'),
             ]);
 
             return back()->withInput();
@@ -152,10 +151,10 @@ class DepartmentController extends Controller
     {
         $this->authorize('delete', $department);
 
-        if (!$department->canBeDeleted()) {
+        if (!$this->departments->canBeDeleted($department)) {
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => __('Cannot delete a department that still has programmes.'),
+                'message' => __('Cannot delete a department that still has programmes or subjects.'),
             ]);
 
             return back();
@@ -171,6 +170,8 @@ class DepartmentController extends Controller
 
             return redirect()->route('departments.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to delete department.'),
@@ -202,6 +203,8 @@ class DepartmentController extends Controller
 
             return redirect()->route('departments.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to restore department.'),
@@ -233,6 +236,8 @@ class DepartmentController extends Controller
 
             return redirect()->route('departments.index');
         } catch (Throwable $exception) {
+            report($exception);
+
             Inertia::flash('toast', [
                 'type' => 'error',
                 'message' => __('Failed to permanently delete department.'),

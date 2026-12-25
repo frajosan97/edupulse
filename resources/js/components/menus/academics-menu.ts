@@ -55,6 +55,13 @@ export const academicsMenu: SidebarMenuGroup[] = [
                 permission: "curricula.view",
             },
             {
+                title: "Departments",
+                href: "/departments",
+                icon: Layers,
+                permission: "departments.view",
+                level: "department",
+            },
+            {
                 title: "Subjects",
                 href: "/subjects",
                 icon: Layers,
@@ -87,6 +94,13 @@ export const academicsMenu: SidebarMenuGroup[] = [
                 href: "/pathways",
                 icon: Route,
                 permission: "pathways.view",
+            },
+            {
+                title: "Departments",
+                href: "/departments",
+                icon: Layers,
+                permission: "departments.view",
+                level: "department",
             },
             {
                 title: "Subjects",

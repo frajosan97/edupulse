@@ -1,10 +1,11 @@
 export interface Subject {
     id: number;
+    department_id: number | null;
     name: string;
     code: string;
     short_name: string | null;
     description: string | null;
-    curriculum_id: number;
+    curriculum_id: number | null;
     pathway_id: number | null;
     grading_system_id: number | null;
     type: "core" | "elective";
@@ -19,15 +20,16 @@ export interface Subject {
     practical_weightage: number | null;
     is_active: boolean;
     display_name: string;
-    curriculum?: { id: number; name: string; code: string };
+    department?: { id: number; name: string; code: string } | null;
+    curriculum?: { id: number; name: string; code: string } | null;
     pathway?: { id: number; name: string; code: string } | null;
     grading_system?: {
         id: number;
         name: string;
         code: string;
-        type: "844" | "cbc" | "gpa";
+        type: string;
     } | null;
     deleted_at: string | null;
-    created_at: string;
-    updated_at: string;
+    created_at: string | null;
+    updated_at: string | null;
 }

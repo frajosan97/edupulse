@@ -11,6 +11,7 @@ class SubjectFilters
 {
     public function __construct(
         public readonly string $search = '',
+        public readonly ?int $departmentId = null,
         public readonly ?int $curriculumId = null,
         public readonly ?int $pathwayId = null,
         public readonly ?int $gradingSystemId = null,
@@ -52,6 +53,7 @@ class SubjectFilters
 
         return new self(
             search: trim((string) $request->query('search', '')),
+            departmentId: self::nullableInt($request->query('department_id')),
             curriculumId: self::nullableInt($request->query('curriculum_id')),
             pathwayId: self::nullableInt($request->query('pathway_id')),
             gradingSystemId: self::nullableInt($request->query('grading_system_id')),
@@ -85,6 +87,7 @@ class SubjectFilters
     {
         return [
             'search' => $this->search,
+            'department_id' => $this->departmentId,
             'curriculum_id' => $this->curriculumId,
             'pathway_id' => $this->pathwayId,
             'grading_system_id' => $this->gradingSystemId,

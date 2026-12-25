@@ -12,6 +12,8 @@ import {
     Trash2,
     XCircle,
     GraduationCap,
+    BookOpen,
+    UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -51,31 +53,43 @@ import DepartmentDialog from "@/components/modals/tenant/department-dialog";
 /* Types                                                                      */
 /* -------------------------------------------------------------------------- */
 
-interface FacultyOption {
-    id: number;
-    name: string;
-    code: string;
+interface OptionItem {
+    value: number;
+    label: string;
 }
 
-interface SchoolOption {
-    id: number;
+interface SchoolOption extends OptionItem {
     faculty_id: number | null;
-    name: string;
-    code: string;
+}
+
+interface HeadOption extends OptionItem {
+    email: string | null;
 }
 
 interface DepartmentFilters extends DataTableFilters {
     faculty_id: string;
     school_id: string;
+    head_of_department_id: string;
     is_active: "" | boolean;
     trashed: "" | "only" | "with";
 }
 
+interface Meta {
+    institution_level: string;
+    is_school_level: boolean;
+    is_tertiary_level: boolean;
+    uses_faculties: boolean;
+    uses_schools: boolean;
+    uses_subjects: boolean;
+}
+
 interface Props {
     departments: PaginatedData<Department>;
-    faculties: FacultyOption[];
+    faculties: OptionItem[];
     schools: SchoolOption[];
+    heads_of_department: HeadOption[];
     filters?: Partial<DepartmentFilters>;
+    meta: Meta;
     can: {
         create: boolean;
         update: boolean;
@@ -95,6 +109,7 @@ const DEFAULT_FILTERS: DepartmentFilters = {
     search: "",
     faculty_id: "",
     school_id: "",
+    head_of_department_id: "",
     is_active: "",
     trashed: "",
     sort: "name",
@@ -113,6 +128,9 @@ function resolveFilters(
         search: filters?.search ?? "",
         faculty_id: filters?.faculty_id ? String(filters.faculty_id) : "",
         school_id: filters?.school_id ? String(filters.school_id) : "",
+        head_of_department_id: filters?.head_of_department_id
+            ? String(filters.head_of_department_id)
+            : "",
         is_active:
             filters?.is_active === true || filters?.is_active === false
                 ? filters.is_active
@@ -169,7 +187,9 @@ export default function DepartmentIndex({
     departments,
     faculties,
     schools,
+    heads_of_department,
     filters,
+    meta,
     can,
 }: Props) {
     const { flash } = usePage<{
@@ -279,8 +299,8 @@ export default function DepartmentIndex({
     /* Columns                                                                 */
     /* ---------------------------------------------------------------------- */
 
-    const columns: DataTableColumn<Department>[] = useMemo(
-        () => [
+    const columns: DataTableColumn<Department>[] = useMemo(() => {
+        const cols: DataTableColumn<Department>[] = [
             {
                 key: "name",
                 label: "Department",
@@ -309,8 +329,11 @@ export default function DepartmentIndex({
                     </div>
                 ),
             },
+        ];
 
-            {
+        // Tertiary only: faculty column
+        if (meta.uses_faculties) {
+            cols.push({
                 key: "faculty",
                 label: "Faculty",
                 sortable: false,
@@ -323,9 +346,12 @@ export default function DepartmentIndex({
                         {department.faculty?.name ?? "—"}
                     </span>
                 ),
-            },
+            });
+        }
 
-            {
+        // Tertiary only: school column
+        if (meta.uses_schools) {
+            cols.push({
                 key: "school",
                 label: "School",
                 sortable: false,
@@ -338,38 +364,56 @@ export default function DepartmentIndex({
                         {department.school?.name ?? "—"}
                     </span>
                 ),
-            },
+            });
+        }
 
-            {
-                key: "email",
-                label: "Contact",
-                sortable: false,
-                icon: Mail,
-                headerClassName: "hidden w-[16%] xl:table-cell",
-                className: "hidden xl:table-cell",
+        // Head of department (both levels)
+        cols.push({
+            key: "head_of_department",
+            label: "Head",
+            sortable: false,
+            icon: UserRound,
+            headerClassName: "hidden w-[16%] xl:table-cell",
+            className: "hidden xl:table-cell",
 
-                cell: (department) => (
-                    <div className="space-y-1 text-sm text-muted-foreground">
-                        {department.email && (
-                            <div className="flex items-center gap-1.5">
-                                <Mail className="h-3 w-3" />
-                                <span className="truncate">
-                                    {department.email}
-                                </span>
-                            </div>
-                        )}
-                        {department.phone && (
-                            <div className="flex items-center gap-1.5">
-                                <Phone className="h-3 w-3" />
-                                <span>{department.phone}</span>
-                            </div>
-                        )}
-                        {!department.email && !department.phone && "—"}
-                    </div>
-                ),
-            },
+            cell: (department) => (
+                <span className="truncate text-sm text-muted-foreground">
+                    {department.head_of_department?.name ?? "—"}
+                </span>
+            ),
+        });
 
-            {
+        // Contact (both levels)
+        cols.push({
+            key: "email",
+            label: "Contact",
+            sortable: false,
+            icon: Mail,
+            headerClassName: "hidden w-[16%] xl:table-cell",
+            className: "hidden xl:table-cell",
+
+            cell: (department) => (
+                <div className="space-y-1 text-sm text-muted-foreground">
+                    {department.email && (
+                        <div className="flex items-center gap-1.5">
+                            <Mail className="h-3 w-3" />
+                            <span className="truncate">{department.email}</span>
+                        </div>
+                    )}
+                    {department.phone && (
+                        <div className="flex items-center gap-1.5">
+                            <Phone className="h-3 w-3" />
+                            <span>{department.phone}</span>
+                        </div>
+                    )}
+                    {!department.email && !department.phone && "—"}
+                </div>
+            ),
+        });
+
+        // Tertiary only: programmes count
+        if (meta.is_tertiary_level) {
+            cols.push({
                 key: "programmes_count",
                 label: "Programmes",
                 sortable: false,
@@ -382,22 +426,42 @@ export default function DepartmentIndex({
                         {department.programmes_count ?? 0}
                     </span>
                 ),
-            },
+            });
+        }
 
-            {
-                key: "is_active",
-                label: "Status",
-                sortable: true,
-                icon: CheckCircle2,
-                headerClassName: "w-[12%]",
+        // School-level only: subjects count
+        if (meta.uses_subjects) {
+            cols.push({
+                key: "subjects_count",
+                label: "Subjects",
+                sortable: false,
+                icon: BookOpen,
+                headerClassName: "hidden w-[10%] md:table-cell",
+                className: "hidden md:table-cell",
 
                 cell: (department) => (
-                    <ActiveBadge isActive={department.is_active} />
+                    <span className="text-sm tabular-nums text-muted-foreground">
+                        {department.subjects_count ?? 0}
+                    </span>
                 ),
-            },
-        ],
-        [],
-    );
+            });
+        }
+
+        // Status (both levels)
+        cols.push({
+            key: "is_active",
+            label: "Status",
+            sortable: true,
+            icon: CheckCircle2,
+            headerClassName: "w-[12%]",
+
+            cell: (department) => (
+                <ActiveBadge isActive={department.is_active} />
+            ),
+        });
+
+        return cols;
+    }, [meta]);
 
     /* ---------------------------------------------------------------------- */
     /* Active filters                                                          */
@@ -407,6 +471,7 @@ export default function DepartmentIndex({
         resolvedFilters.search ||
         resolvedFilters.faculty_id ||
         resolvedFilters.school_id ||
+        resolvedFilters.head_of_department_id ||
         resolvedFilters.is_active !== "" ||
         resolvedFilters.trashed,
     );
@@ -429,7 +494,9 @@ export default function DepartmentIndex({
                     }
                     meta={
                         <p className="text-sm text-muted-foreground">
-                            Manage departments within your institution.
+                            {meta.is_tertiary_level
+                                ? "Manage departments within your faculties and schools."
+                                : "Manage departments within your institution."}
                         </p>
                     }
                     actions={
@@ -504,6 +571,8 @@ export default function DepartmentIndex({
                 department={editing}
                 faculties={faculties}
                 schools={schools}
+                headsOfDepartment={heads_of_department}
+                meta={meta}
                 onSuccess={handleModalSuccess}
             />
 

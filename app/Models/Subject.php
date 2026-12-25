@@ -17,6 +17,7 @@ class Subject extends Model
 
     public const RESOURCE_COLUMNS = [
         'id',
+        'department_id',
         'curriculum_id',
         'pathway_id',
         'grading_system_id',
@@ -47,6 +48,7 @@ class Subject extends Model
     public const TYPES = ['core', 'elective'];
 
     protected $fillable = [
+        'department_id',
         'name',
         'code',
         'short_name',
@@ -84,6 +86,11 @@ class Subject extends Model
     /* ────────────────────────────────────────────────────────────────────
      | Relationships
      | ──────────────────────────────────────────────────────────────────── */
+
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class);
+    }
 
     public function curriculum(): BelongsTo
     {
@@ -137,6 +144,11 @@ class Subject extends Model
     public function scopeElective(Builder $query): Builder
     {
         return $query->where('type', 'elective');
+    }
+
+    public function scopeForDepartment(Builder $query, int $departmentId): Builder
+    {
+        return $query->where('department_id', $departmentId);
     }
 
     public function scopeForCurriculum(Builder $query, int $curriculumId): Builder
@@ -210,6 +222,10 @@ class Subject extends Model
                     ->orWhere('code', 'like', $term)
                     ->orWhere('short_name', 'like', $term);
             });
+        }
+
+        if (!empty($filters['department_id'])) {
+            $query->where('department_id', (int) $filters['department_id']);
         }
 
         if (!empty($filters['curriculum_id'])) {
@@ -287,6 +303,11 @@ class Subject extends Model
     public function isElective(): bool
     {
         return $this->type === 'elective';
+    }
+
+    public function belongsToDepartment(): bool
+    {
+        return $this->department_id !== null;
     }
 
     public function resolveGradingSystem(): ?GradingSystem

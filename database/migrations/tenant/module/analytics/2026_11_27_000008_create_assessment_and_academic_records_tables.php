@@ -197,9 +197,6 @@ return new class extends Migration {
         | 6. Exam Marks
         |--------------------------------------------------------------------------
         |
-        | One row per (exam, student). Holds the student's overall mark
-        | for the exam: totals, percentage, grade, position, status.
-        |
         */
 
         Schema::create('exam_marks', function (Blueprint $table) {
@@ -262,19 +259,6 @@ return new class extends Migration {
         | 7. Exam Mark Items
         |--------------------------------------------------------------------------
         |
-        | One row per (exam_mark, markable). `markable` is either a subject
-        | (primary/secondary) or a unit (college/university).
-        |
-        | `score` / `maximum_score` / `percentage` / `grade` on this row are
-        | the STUDENT'S TOTAL for that markable:
-        |   - if the item has components → sum of its active components
-        |   - if the item has no components → its own score (single-paper)
-        |
-        | `component` column is legacy and unused — always ''. The unique
-        | key (exam_mark_id, markable_type, markable_id, component) still
-        | works because '' is constant, effectively enforcing ONE row per
-        | (exam_mark, markable).
-        |
         */
 
         Schema::create('exam_mark_items', function (Blueprint $table) {
@@ -287,8 +271,6 @@ return new class extends Migration {
             $table->string('markable_type', 30);
             $table->unsignedBigInteger('markable_id');
 
-            // Legacy — unused. Kept so the unique key below still works
-            // without an ALTER TABLE. Always '' for new rows.
             $table->string('component', 64)->default('');
 
             $table->decimal('score', 8, 2)->nullable();
@@ -310,8 +292,6 @@ return new class extends Migration {
 
             $table->timestamps();
 
-            // One row per (exam_mark, markable) — component is always ''
-            // so the tuple effectively enforces markable uniqueness.
             $table->unique(
                 ['exam_mark_id', 'markable_type', 'markable_id', 'component'],
                 'exam_mark_item_unique'
@@ -332,16 +312,6 @@ return new class extends Migration {
         |--------------------------------------------------------------------------
         | 8. Exam Mark Item Components
         |--------------------------------------------------------------------------
-        |
-        | One row per (exam_mark_item, component). These ARE the per-paper
-        | score rows — CAT 1, CAT 2, PP1, PP2, End Term, etc.
-        |
-        | Each row holds the student's score for that paper, its out-of,
-        | the derived percentage + grade, and per-paper remarks.
-        |
-        | Summed up, these give the parent exam_mark_item's total_score /
-        | maximum_score. When an item has NO component rows, its own
-        | `score` is used directly (single-paper markable).
         |
         */
 

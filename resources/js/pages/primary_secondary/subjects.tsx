@@ -2,6 +2,7 @@ import { Head, router, usePage } from "@inertiajs/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     BookText,
+    Building2,
     CheckCircle2,
     Layers,
     Loader2,
@@ -55,7 +56,13 @@ import SubjectDialog from "@/components/modals/tenant/subject-dialog";
 /* Types                                                                      */
 /* -------------------------------------------------------------------------- */
 
+interface DepartmentOption {
+    value: number;
+    label: string;
+}
+
 interface SubjectFilters extends DataTableFilters {
+    department_id: string;
     curriculum_id: string;
     pathway_id: string;
     type: "" | "core" | "elective";
@@ -65,6 +72,7 @@ interface SubjectFilters extends DataTableFilters {
 
 interface Props {
     subjects: PaginatedData<Subject>;
+    departments: DepartmentOption[];
     curricula: CurriculumRef[];
     pathways: Pathway[];
     gradingSystems: GradingSystemRef[];
@@ -86,6 +94,7 @@ type QueryParams = Record<string, string | number | boolean>;
 
 const DEFAULT_FILTERS: SubjectFilters = {
     search: "",
+    department_id: "",
     curriculum_id: "",
     pathway_id: "",
     type: "",
@@ -96,7 +105,6 @@ const DEFAULT_FILTERS: SubjectFilters = {
     per_page: 10,
 };
 
-/** Sentinel for shadcn Select's "empty" option. */
 const NONE = "__none__";
 
 /* -------------------------------------------------------------------------- */
@@ -106,6 +114,9 @@ const NONE = "__none__";
 function resolveFilters(filters?: Partial<SubjectFilters>): SubjectFilters {
     return {
         search: filters?.search ?? "",
+        department_id: filters?.department_id
+            ? String(filters.department_id)
+            : "",
         curriculum_id: filters?.curriculum_id
             ? String(filters.curriculum_id)
             : "",
@@ -176,11 +187,12 @@ function TypeBadge({ type }: { type: "core" | "elective" }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
+/* Toolbar filters                                                            */
 /* -------------------------------------------------------------------------- */
 
 interface SubjectFilterBarProps {
     filters: SubjectFilters;
+    departments: DepartmentOption[];
     curricula: CurriculumRef[];
     pathways: Pathway[];
     routeAction: RouteAction;
@@ -188,6 +200,7 @@ interface SubjectFilterBarProps {
 
 function SubjectFilterBar({
     filters,
+    departments,
     curricula,
     pathways,
     routeAction,
@@ -209,7 +222,26 @@ function SubjectFilterBar({
     );
 
     return (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+            <Select
+                value={filters.department_id || NONE}
+                onValueChange={(value) =>
+                    apply({ department_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger className="h-9 w-[170px] border-border bg-muted/50">
+                    <SelectValue placeholder="Department" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All departments</SelectItem>
+                    {departments.map((d) => (
+                        <SelectItem key={d.value} value={String(d.value)}>
+                            {d.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
             <Select
                 value={filters.curriculum_id || NONE}
                 onValueChange={(value) =>
@@ -307,6 +339,7 @@ function SubjectFilterBar({
 
 export default function SubjectIndex({
     subjects,
+    departments,
     curricula,
     pathways,
     gradingSystems,
@@ -394,7 +427,7 @@ export default function SubjectIndex({
                 label: "Subject",
                 sortable: true,
                 icon: BookText,
-                headerClassName: "w-[34%]",
+                headerClassName: "w-[30%]",
                 cell: (s) => (
                     <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -416,6 +449,19 @@ export default function SubjectIndex({
                             </p>
                         </div>
                     </div>
+                ),
+            },
+            {
+                key: "department",
+                label: "Department",
+                sortable: false,
+                icon: Building2,
+                headerClassName: "hidden w-[18%] md:table-cell",
+                className: "hidden md:table-cell",
+                cell: (s) => (
+                    <span className="text-sm text-muted-foreground">
+                        {s.department?.name ?? "—"}
+                    </span>
                 ),
             },
             {
@@ -454,6 +500,7 @@ export default function SubjectIndex({
 
     const hasActiveFilters = Boolean(
         resolvedFilters.search ||
+        resolvedFilters.department_id ||
         resolvedFilters.curriculum_id ||
         resolvedFilters.pathway_id ||
         resolvedFilters.type ||
@@ -474,7 +521,8 @@ export default function SubjectIndex({
                     }
                     meta={
                         <p className="text-sm text-muted-foreground">
-                            Manage subjects across curricula and pathways.
+                            Manage subjects across departments, curricula and
+                            pathways.
                         </p>
                     }
                     actions={
@@ -510,6 +558,7 @@ export default function SubjectIndex({
                     toolbar={
                         <SubjectFilterBar
                             filters={resolvedFilters}
+                            departments={departments}
                             curricula={curricula}
                             pathways={pathways}
                             routeAction={routeAction}
@@ -551,6 +600,7 @@ export default function SubjectIndex({
                 open={modalOpen}
                 onOpenChange={handleModalChange}
                 subject={editing}
+                departments={departments}
                 curricula={curricula}
                 pathways={pathways}
                 gradingSystems={gradingSystems}

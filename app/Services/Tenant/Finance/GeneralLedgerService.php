@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Tenant\Finance;
 
+use App\Data\Tenant\Finance\GeneralLedgerFilters;
 use App\Models\ChartOfAccount;
+use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +29,10 @@ class GeneralLedgerService
         $to = $filters['to'] ?? now()->toDateString();
 
         $query = JournalEntryLine::query()
-            ->with(['journalEntry:id,entry_number,entry_date,description,status', 'journalEntry.poster:id,name'])
+            ->with([
+                'journalEntry:id,entry_number,entry_date,description,status',
+                'journalEntry.poster:id,name',
+            ])
             ->where('chart_account_id', $account->id)
             ->whereHas('journalEntry', fn($q) => $q->where('status', 'posted'));
 
@@ -48,7 +53,7 @@ class GeneralLedgerService
             ->when($to, fn($q) => $q->whereHas('journalEntry', fn($j) =>
                 $j->where('entry_date', '<=', $to)))
             ->orderBy(
-                \App\Models\JournalEntry::select('entry_date')
+                JournalEntry::select('entry_date')
                     ->whereColumn('journal_entries.id', 'journal_entry_lines.journal_entry_id'),
             )
             ->orderBy('id')
@@ -133,5 +138,22 @@ class GeneralLedgerService
                 ];
             })
             ->all();
+    }
+
+    /**
+     * Form options for the ledger filter bar.
+     *
+     * @return array{account_types: array<int, array{value: string, label: string}>}
+     */
+    public function formOptions(): array
+    {
+        return [
+            'account_types' => collect(ChartOfAccount::TYPES)
+                ->map(fn(string $t): array => [
+                    'value' => $t,
+                    'label' => ucfirst($t),
+                ])
+                ->all(),
+        ];
     }
 }

@@ -28,6 +28,7 @@ class Department extends Model
     protected $fillable = [
         'faculty_id',
         'school_id',
+        'head_of_department_id',
         'name',
         'code',
         'description',
@@ -54,9 +55,19 @@ class Department extends Model
         return $this->belongsTo(School::class);
     }
 
+    public function headOfDepartment(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'head_of_department_id');
+    }
+
     public function programmes(): HasMany
     {
         return $this->hasMany(Programme::class);
+    }
+
+    public function subjects(): HasMany
+    {
+        return $this->hasMany(Subject::class);
     }
 
     // ---------------------------------------------------------------------
@@ -111,6 +122,11 @@ class Department extends Model
         return $this->programmes()->count();
     }
 
+    public function getSubjectCountAttribute(): int
+    {
+        return $this->subjects()->count();
+    }
+
     // ---------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------
@@ -126,6 +142,11 @@ class Department extends Model
     public function belongsToSchool(): bool
     {
         return $this->school_id !== null;
+    }
+
+    public function hasHeadOfDepartment(): bool
+    {
+        return $this->head_of_department_id !== null;
     }
 
     public function scopeFiltered(Builder $query, array $filters): Builder
@@ -145,6 +166,10 @@ class Department extends Model
 
         if (($schoolId = $filters['school_id'] ?? null) !== null) {
             $query->where('school_id', (int) $schoolId);
+        }
+
+        if (($hodId = $filters['head_of_department_id'] ?? null) !== null) {
+            $query->where('head_of_department_id', (int) $hodId);
         }
 
         if (
@@ -170,6 +195,7 @@ class Department extends Model
 
     public function canBeDeleted(): bool
     {
-        return $this->programmes()->count() === 0;
+        return $this->programmes()->count() === 0
+            && $this->subjects()->count() === 0;
     }
 }

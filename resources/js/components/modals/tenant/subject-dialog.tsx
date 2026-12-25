@@ -21,10 +21,16 @@ import type { CurriculumRef } from "@/types/curriculum";
 import type { Pathway } from "@/types/pathway";
 import type { GradingSystemRef } from "@/types/class-model";
 
+interface DepartmentOption {
+    value: number;
+    label: string;
+}
+
 interface Props {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     subject: Subject | null;
+    departments: DepartmentOption[];
     curricula: CurriculumRef[];
     pathways: Pathway[];
     gradingSystems: GradingSystemRef[];
@@ -32,6 +38,7 @@ interface Props {
 }
 
 interface FormData {
+    department_id: string;
     name: string;
     code: string;
     short_name: string;
@@ -54,6 +61,7 @@ interface FormData {
 type FormErrors = Partial<Record<keyof FormData, string>>;
 
 const EMPTY_FORM: FormData = {
+    department_id: "",
     name: "",
     code: "",
     short_name: "",
@@ -80,6 +88,7 @@ function toStr(v: number | null | undefined): string {
 function getInitialData(s: Subject | null): FormData {
     if (!s) return { ...EMPTY_FORM };
     return {
+        department_id: s.department_id ? String(s.department_id) : "",
         name: s.name ?? "",
         code: s.code ?? "",
         short_name: s.short_name ?? "",
@@ -106,6 +115,7 @@ export default function SubjectDialog({
     open,
     onOpenChange,
     subject,
+    departments,
     curricula,
     pathways,
     gradingSystems,
@@ -129,7 +139,7 @@ export default function SubjectDialog({
 
     const updateField = useCallback(
         <K extends keyof FormData>(field: K, value: FormData[K]) => {
-            setData(field, value);
+            setData((current) => ({ ...current, [field]: value }));
             clearErrors(field);
         },
         [setData, clearErrors],
@@ -277,6 +287,32 @@ export default function SubjectDialog({
                         </SelectContent>
                     </Select>
                 </div>
+            </div>
+
+            {/* Department (school-level) */}
+            <div className="space-y-1.5">
+                <Label htmlFor="department_id">Department</Label>
+                <Select
+                    value={data.department_id}
+                    onValueChange={(v) => updateField("department_id", v)}
+                    disabled={processing}
+                >
+                    <SelectTrigger id="department_id">
+                        <SelectValue placeholder="Optional" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {departments.map((d) => (
+                            <SelectItem key={d.value} value={String(d.value)}>
+                                {d.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                {formErrors.department_id && (
+                    <p className="text-xs text-destructive">
+                        {formErrors.department_id}
+                    </p>
+                )}
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

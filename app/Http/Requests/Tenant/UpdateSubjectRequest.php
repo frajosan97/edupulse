@@ -28,6 +28,12 @@ class UpdateSubjectRequest extends FormRequest
         $subject = $this->route('subject');
 
         return [
+            'department_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('departments', 'id')->whereNull('deleted_at'),
+            ],
+
             'name' => ['sometimes', 'string', 'max:120'],
             'code' => [
                 'sometimes',

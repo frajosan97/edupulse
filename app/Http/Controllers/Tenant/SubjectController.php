@@ -10,6 +10,7 @@ use App\Http\Requests\Tenant\StoreSubjectRequest;
 use App\Http\Requests\Tenant\UpdateSubjectRequest;
 use App\Http\Resources\Tenant\SubjectResource;
 use App\Models\Curriculum;
+use App\Models\Department;
 use App\Models\GradingSystem;
 use App\Models\Pathway;
 use App\Models\Subject;
@@ -27,12 +28,27 @@ class SubjectController extends Controller
         $filters = SubjectFilters::fromRequest($request, Subject::SORTS);
 
         $query = Subject::query()
-            ->with(['curriculum:id,name,code', 'pathway:id,name,code', 'gradingSystem:id,name,code,type'])
+            ->with([
+                'department:id,name,code',
+                'curriculum:id,name,code',
+                'pathway:id,name,code',
+                'gradingSystem:id,name,code,type',
+            ])
             ->filtered($filters->toArray())
             ->when($filters->trashed === 'only', fn($q) => $q->onlyTrashed())
             ->when($filters->trashed === 'with', fn($q) => $q->withTrashed());
 
         $subjects = $query->paginate($filters->perPage)->withQueryString();
+
+        $departments = Department::query()
+            ->active()
+            ->ordered()
+            ->get(['id', 'name', 'code'])
+            ->map(fn($d): array => [
+                'value' => $d->id,
+                'label' => $d->code ? "{$d->name} ({$d->code})" : $d->name,
+            ])
+            ->values();
 
         $curricula = Curriculum::query()->orderBy('name')->get(['id', 'name', 'code']);
         $pathways = Pathway::query()->orderBy('name')->get(['id', 'name', 'code']);
@@ -45,6 +61,7 @@ class SubjectController extends Controller
             'subjects' => $subjects->through(
                 fn($s) => (new SubjectResource($s))->resolve()
             ),
+            'departments' => $departments,
             'curricula' => $curricula,
             'pathways' => $pathways,
             'gradingSystems' => $gradingSystems,

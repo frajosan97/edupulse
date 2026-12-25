@@ -22,31 +22,43 @@ import type { Department } from "@/types/department";
 /* Types                                                                      */
 /* -------------------------------------------------------------------------- */
 
-interface FacultyOption {
-    id: number;
-    name: string;
-    code: string;
+interface OptionItem {
+    value: number;
+    label: string;
 }
 
-interface SchoolOption {
-    id: number;
+interface SchoolOption extends OptionItem {
     faculty_id: number | null;
-    name: string;
-    code: string;
+}
+
+interface HeadOption extends OptionItem {
+    email: string | null;
+}
+
+interface Meta {
+    institution_level: string;
+    is_school_level: boolean;
+    is_tertiary_level: boolean;
+    uses_faculties: boolean;
+    uses_schools: boolean;
+    uses_subjects: boolean;
 }
 
 interface Props {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     department: Department | null;
-    faculties: FacultyOption[];
+    faculties: OptionItem[];
     schools: SchoolOption[];
+    headsOfDepartment: HeadOption[];
+    meta: Meta;
     onSuccess?: () => void;
 }
 
 interface FormData {
     faculty_id: string;
     school_id: string;
+    head_of_department_id: string;
     name: string;
     code: string;
     description: string;
@@ -64,6 +76,7 @@ type FormErrors = Partial<Record<keyof FormData, string>>;
 const EMPTY_FORM: FormData = {
     faculty_id: "",
     school_id: "",
+    head_of_department_id: "",
     name: "",
     code: "",
     description: "",
@@ -84,6 +97,7 @@ function getInitialData(department: Department | null): FormData {
     return {
         faculty_id: String(department.faculty_id ?? ""),
         school_id: String(department.school_id ?? ""),
+        head_of_department_id: String(department.head_of_department_id ?? ""),
         name: department.name ?? "",
         code: department.code ?? "",
         description: department.description ?? "",
@@ -103,6 +117,8 @@ export default function DepartmentDialog({
     department,
     faculties,
     schools,
+    headsOfDepartment,
+    meta,
     onSuccess,
 }: Props) {
     const { data, setData, post, put, processing, errors, reset, clearErrors } =
@@ -110,8 +126,8 @@ export default function DepartmentDialog({
 
     const isEditing = department !== null;
 
-    const showFaculty = faculties.length > 0;
-    const showSchool = schools.length > 0;
+    const showFaculty = meta.uses_faculties;
+    const showSchool = meta.uses_schools;
 
     useEffect(() => {
         if (!open) {
@@ -157,6 +173,11 @@ export default function DepartmentDialog({
 
     const formErrors = errors as FormErrors;
 
+    // When a faculty is chosen, only show schools belonging to it.
+    const filteredSchools = data.faculty_id
+        ? schools.filter((s) => String(s.faculty_id) === data.faculty_id)
+        : schools;
+
     return (
         <ScrollableFormDialog
             open={open}
@@ -173,16 +194,28 @@ export default function DepartmentDialog({
             processingLabel={isEditing ? "Updating..." : "Creating..."}
             maxWidthClass="sm:max-w-lg"
         >
-            {/* Faculty (conditional) */}
+            {/* Faculty (tertiary only) */}
             {showFaculty && (
                 <div className="space-y-1.5">
                     <Label htmlFor="faculty_id">Faculty</Label>
 
                     <Select
                         value={data.faculty_id}
-                        onValueChange={(value) =>
-                            updateField("faculty_id", value)
-                        }
+                        onValueChange={(value) => {
+                            updateField("faculty_id", value);
+                            // Reset school if it no longer belongs to the
+                            // newly selected faculty.
+                            if (data.school_id) {
+                                const stillValid = schools.some(
+                                    (s) =>
+                                        String(s.value) === data.school_id &&
+                                        String(s.faculty_id) === value,
+                                );
+                                if (!stillValid) {
+                                    updateField("school_id", "");
+                                }
+                            }
+                        }}
                         disabled={processing}
                     >
                         <SelectTrigger>
@@ -192,10 +225,10 @@ export default function DepartmentDialog({
                         <SelectContent>
                             {faculties.map((faculty) => (
                                 <SelectItem
-                                    key={faculty.id}
-                                    value={String(faculty.id)}
+                                    key={faculty.value}
+                                    value={String(faculty.value)}
                                 >
-                                    {faculty.name} ({faculty.code})
+                                    {faculty.label}
                                 </SelectItem>
                             ))}
                         </SelectContent>
@@ -209,7 +242,7 @@ export default function DepartmentDialog({
                 </div>
             )}
 
-            {/* School (conditional) */}
+            {/* School (tertiary only) */}
             {showSchool && (
                 <div className="space-y-1.5">
                     <Label htmlFor="school_id">School</Label>
@@ -219,19 +252,25 @@ export default function DepartmentDialog({
                         onValueChange={(value) =>
                             updateField("school_id", value)
                         }
-                        disabled={processing}
+                        disabled={processing || filteredSchools.length === 0}
                     >
                         <SelectTrigger>
-                            <SelectValue placeholder="Select a school..." />
+                            <SelectValue
+                                placeholder={
+                                    filteredSchools.length === 0
+                                        ? "No schools available"
+                                        : "Select a school..."
+                                }
+                            />
                         </SelectTrigger>
 
                         <SelectContent>
-                            {schools.map((school) => (
+                            {filteredSchools.map((school) => (
                                 <SelectItem
-                                    key={school.id}
-                                    value={String(school.id)}
+                                    key={school.value}
+                                    value={String(school.value)}
                                 >
-                                    {school.name} ({school.code})
+                                    {school.label}
                                 </SelectItem>
                             ))}
                         </SelectContent>
@@ -244,6 +283,43 @@ export default function DepartmentDialog({
                     )}
                 </div>
             )}
+
+            {/* Head of Department (both levels) */}
+            <div className="space-y-1.5">
+                <Label htmlFor="head_of_department_id">
+                    Head of Department
+                </Label>
+
+                <Select
+                    value={data.head_of_department_id}
+                    onValueChange={(value) =>
+                        updateField("head_of_department_id", value)
+                    }
+                    disabled={processing}
+                >
+                    <SelectTrigger>
+                        <SelectValue placeholder="Select a head of department..." />
+                    </SelectTrigger>
+
+                    <SelectContent>
+                        {headsOfDepartment.map((head) => (
+                            <SelectItem
+                                key={head.value}
+                                value={String(head.value)}
+                            >
+                                {head.label}
+                                {head.email ? ` — ${head.email}` : ""}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+
+                {formErrors.head_of_department_id && (
+                    <p className="text-xs text-destructive">
+                        {formErrors.head_of_department_id}
+                    </p>
+                )}
+            </div>
 
             {/* Name */}
             <div className="space-y-1.5">
@@ -259,7 +335,7 @@ export default function DepartmentDialog({
                     placeholder="e.g. Computer Science"
                     disabled={processing}
                     required
-                    maxLength={255}
+                    maxLength={180}
                     aria-invalid={Boolean(formErrors.name)}
                 />
 
@@ -286,7 +362,7 @@ export default function DepartmentDialog({
                     placeholder="e.g. CS"
                     disabled={processing}
                     required
-                    maxLength={50}
+                    maxLength={60}
                     aria-invalid={Boolean(formErrors.code)}
                 />
 
@@ -349,7 +425,7 @@ export default function DepartmentDialog({
                         onChange={(e) => updateField("phone", e.target.value)}
                         placeholder="+1234567890"
                         disabled={processing}
-                        maxLength={50}
+                        maxLength={30}
                     />
 
                     {formErrors.phone && (
