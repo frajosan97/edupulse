@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Tenant;
 
-use App\Models\ClassModel;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -15,11 +14,7 @@ class UpdateClassModelRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        /** @var ClassModel|null $class */
-        $class = $this->route('class');
-
-        return $class instanceof ClassModel
-            && ($this->user()?->can('update', $class) ?? false);
+        return $this->user()->can('update', $this->route('class')) ?? false;
     }
 
     /**

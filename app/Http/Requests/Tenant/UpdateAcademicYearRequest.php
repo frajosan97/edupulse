@@ -9,7 +9,7 @@ class UpdateAcademicYearRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('update', $this->route('academic_year'));
+        return $this->user()->can('update', $this->route('academic_year')) ?? false;
     }
 
     public function rules(): array

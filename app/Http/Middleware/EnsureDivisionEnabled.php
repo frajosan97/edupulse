@@ -15,7 +15,6 @@ class EnsureDivisionEnabled
 {
     public function handle(Request $request, Closure $next, string $level): Response
     {
-        // Skip on landlord / non-tenant contexts — no school_profiles table there.
         if (!tenant()) {
             return $next($request);
         }

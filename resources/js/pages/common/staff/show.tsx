@@ -2,26 +2,19 @@
 import { Head, Link, router, usePage } from "@inertiajs/react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-    BadgeCheck,
     Bell,
     BookOpen,
     Calendar,
-    CalendarCheck,
     CheckCircle2,
-    CreditCard,
     Info,
-    Layers,
     Loader2,
     Mail,
     Pencil,
     Phone,
-    Receipt,
-    RotateCcw,
     ShieldCheck,
     Trash2,
     User as UserIcon,
     UserCog,
-    Users,
     Wallet,
     XCircle,
 } from "lucide-react";
@@ -46,16 +39,8 @@ import {
 import { StatsCards, type StatCardData } from "@/components/stats-card";
 
 import { ProfileTab } from "@/components/partials/staff/tabs/profile-tab";
-// Uncomment as you implement each tab partial + counter:
-// import { ClassesTab } from "@/components/partials/staff/tabs/classes-tab";
-// import { SubjectsTab } from "@/components/partials/staff/tabs/subjects-tab";
-// import { InvoicesTab } from "@/components/partials/staff/tabs/invoices-tab";
-// import { PaymentsTab } from "@/components/partials/staff/tabs/payments-tab";
-// import { ExpensesTab } from "@/components/partials/staff/tabs/expenses-tab";
-// import { AttendanceTab } from "@/components/partials/staff/tabs/attendance-tab";
-// import { NotificationsTab } from "@/components/partials/staff/tabs/notifications-tab";
 
-import { cn, formatDate, formatNumber } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 import {
     destroy as staffDestroy,

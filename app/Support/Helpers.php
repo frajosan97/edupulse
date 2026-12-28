@@ -10,7 +10,8 @@ if (!function_exists("allowed_subdomains")) {
             "attendance",
             "staff",
             "student",
-            "application"
+            "admissions",
+            "applications",
         );
     }
 }

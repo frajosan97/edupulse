@@ -12,11 +12,7 @@ class UpdateCurriculumRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        /** @var Curriculum|null $curriculum */
-        $curriculum = $this->route('curriculum');
-
-        return $curriculum !== null
-            && ($this->user()?->can('update', $curriculum) ?? false);
+        return $this->user()->can('update', $this->route('curriculum')) ?? false;
     }
 
     /**

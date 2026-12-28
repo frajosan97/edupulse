@@ -213,6 +213,9 @@ return new class extends Migration {
             $table->decimal('total_score', 10, 2)->nullable();
             $table->decimal('maximum_score', 10, 2)->nullable();
             $table->decimal('percentage', 5, 2)->nullable();
+            $table->decimal('mean_score', 10, 2)->nullable();
+            $table->decimal('total_points', 10, 2)->nullable();
+            $table->decimal('mean_points', 10, 2)->nullable();
 
             $table->foreignId('grading_scale_id')
                 ->nullable()
@@ -227,6 +230,8 @@ return new class extends Migration {
 
             $table->unsignedInteger('position')->nullable();
             $table->unsignedInteger('class_size')->nullable();
+            $table->unsignedInteger('stream_position')->nullable();
+            $table->unsignedInteger('stream_size')->nullable();
 
             $table->string('status', 30)->default('draft');
 

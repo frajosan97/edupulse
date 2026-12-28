@@ -1,4 +1,3 @@
-// resources/js/components/user-info.tsx
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useInitials } from "@/hooks/use-initials";
 import { cn } from "@/lib/utils";
@@ -39,17 +38,23 @@ export function UserInfo({
     return (
         <>
             <Avatar
-                className={cn("overflow-hidden rounded-full", dims, className)}
+                className={cn(
+                    "border-border in-data-[sidebar=sidebar]:border-sidebar-border shrink-0 overflow-hidden rounded-md border",
+                    dims,
+                    className,
+                )}
             >
                 <AvatarImage src={src} alt={user.name} />
-                <AvatarFallback className="rounded-lg bg-neutral-200 text-black dark:bg-neutral-700 dark:text-white">
+                <AvatarFallback className="bg-primary/12 text-primary in-data-[sidebar=sidebar]:bg-sidebar-accent in-data-[sidebar=sidebar]:text-sidebar-foreground rounded-none text-xs font-semibold">
                     {getInitials(user.name)}
                 </AvatarFallback>
             </Avatar>
-            <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{user.name}</span>
+            <div className="grid min-w-0 flex-1 text-left text-[13px] leading-tight">
+                <span className="truncate font-medium tracking-[-0.005em]">
+                    {user.name}
+                </span>
                 {showEmail && user.email && (
-                    <span className="truncate text-xs text-muted-foreground">
+                    <span className="text-muted-foreground in-data-[sidebar=sidebar]:text-sidebar-foreground/75 truncate text-[11px]">
                         {user.email}
                     </span>
                 )}

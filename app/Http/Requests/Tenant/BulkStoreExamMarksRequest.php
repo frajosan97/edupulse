@@ -14,10 +14,7 @@ class BulkStoreExamMarksRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        $exam = $this->route('exam');
-
-        return $exam instanceof Exam
-            && ($this->user()?->can('update', $exam) ?? false);
+        return $this->user()?->isStaff() ?? false;
     }
 
     public function rules(): array
@@ -64,8 +61,9 @@ class BulkStoreExamMarksRequest extends FormRequest
                     $score = $item['score'] ?? null;
                     $max = $item['maximum_score'] ?? null;
 
-                    if ($score === null || $max === null)
+                    if ($score === null || $max === null) {
                         continue;
+                    }
 
                     if ((float) $score > (float) $max) {
                         $validator->errors()->add(

@@ -12,11 +12,7 @@ class UpdateSubjectRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        /** @var Subject|null $subject */
-        $subject = $this->route('subject');
-
-        return $subject !== null
-            && ($this->user()?->can('update', $subject) ?? false);
+        return $this->user()->can('update', $this->route('subject')) ?? false;
     }
 
     /**

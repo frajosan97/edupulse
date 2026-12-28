@@ -21,6 +21,10 @@ class ModuleCheckRedirectory
         |-----------------------------------------------------------------------
         */
         if (isModule() && $request->is('/')) {
+            if (currentModule() === 'applications') {
+                return redirect()->route('applications_home');
+            }
+
             return redirect()->route('dashboard');
         }
 

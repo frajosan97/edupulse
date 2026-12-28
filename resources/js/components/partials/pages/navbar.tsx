@@ -25,6 +25,8 @@ import AppLogoIcon from "../../app-logo-icon";
 
 interface NavbarProps {
     active?: string;
+    variant?: "marketing" | "primary";
+    items?: MarketingNavItem[];
 }
 
 const MAX_DEPTH = 2;
@@ -34,7 +36,11 @@ function sanitizePhoneHref(raw: string): string {
     return raw.replace(/[^+\d]/g, "");
 }
 
-export default function Navbar({ active }: NavbarProps) {
+export default function Navbar({
+    active,
+    variant = "marketing",
+    items,
+}: NavbarProps) {
     const [scrolled, setScrolled] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -49,9 +55,64 @@ export default function Navbar({ active }: NavbarProps) {
         useAppData();
 
     const navItems = useMemo(
-        () => getNavItems(isLandlord, tenant?.institution_type ?? undefined),
-        [isLandlord, tenant?.institution_type],
+        () =>
+            items ??
+            getNavItems(isLandlord, tenant?.institution_type ?? undefined),
+        [items, isLandlord, tenant?.institution_type],
     );
+
+    const isPrimary = variant === "primary";
+
+    /* ── Theme token helpers ── */
+    const surface = isPrimary
+        ? "bg-primary text-primary-foreground"
+        : "bg-background text-foreground";
+    const headerBorder = isPrimary
+        ? "border-b-2 border-accent"
+        : "border-b border-border";
+    const scrolledClass = isPrimary
+        ? "shadow-md"
+        : "border-border bg-background/95 shadow-sm backdrop-blur-md";
+    const unscrolledClass = isPrimary
+        ? ""
+        : "border-border/80 bg-background/95 backdrop-blur-sm";
+    const mobileToggleSurface = isPrimary
+        ? "border-primary-foreground/25 bg-primary-foreground/5 text-primary-foreground hover:bg-primary-foreground/15"
+        : "border-border bg-background text-foreground hover:bg-muted";
+    const focusRing = isPrimary
+        ? "focus-visible:ring-accent"
+        : "focus-visible:ring-ring";
+
+    const topLevelBase = (itemActive: boolean) =>
+        `relative flex h-full items-center gap-1 rounded-none px-3.5 text-[15px] font-semibold tracking-[-0.015em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${focusRing} ${
+            itemActive
+                ? isPrimary
+                    ? "text-primary-foreground"
+                    : "text-primary"
+                : isPrimary
+                  ? "text-primary-foreground/80 hover:text-primary-foreground"
+                  : "text-foreground/80 hover:text-foreground"
+        }`;
+
+    const nestedBase = (itemActive: boolean) =>
+        `flex w-full items-center justify-between gap-2 rounded-none px-4 py-2.5 text-[14px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${focusRing} ${
+            itemActive
+                ? isPrimary
+                    ? "bg-primary-foreground/10 font-semibold text-primary-foreground"
+                    : "bg-muted font-semibold text-primary"
+                : isPrimary
+                  ? "text-primary-foreground/90 hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                  : "text-popover-foreground/90 hover:bg-muted hover:text-foreground"
+        }`;
+
+    const indicatorClass = isPrimary ? "bg-accent" : "bg-primary";
+    const chevronMuted = isPrimary
+        ? "text-primary-foreground/60 hover:text-primary-foreground"
+        : "text-muted-foreground hover:text-foreground";
+    const chevronActive = isPrimary ? "text-accent" : "text-primary";
+    const submenuSurface = isPrimary
+        ? "border-primary-foreground/20 bg-primary py-1.5 text-primary-foreground shadow-xl border-t-2 border-t-accent"
+        : "border-border bg-popover py-1.5 text-popover-foreground shadow-xl border-t-2 border-t-primary";
 
     const isActive = (item: MarketingNavItem) =>
         Boolean(active && isSectionItem(item) && active === item.id);
@@ -141,16 +202,8 @@ export default function Navbar({ active }: NavbarProps) {
         const current = itemActive ? "page" : undefined;
 
         const baseClass = topLevel
-            ? `relative flex h-full items-center gap-1 rounded-none px-3.5 text-[15px] font-semibold tracking-[-0.015em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
-                  itemActive
-                      ? "text-primary"
-                      : "text-foreground/80 hover:text-foreground"
-              }`
-            : `flex w-full items-center justify-between gap-2 rounded-none px-4 py-2.5 text-[14px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
-                  itemActive
-                      ? "bg-muted font-semibold text-primary"
-                      : "text-popover-foreground/90 hover:bg-muted hover:text-foreground"
-              }`;
+            ? topLevelBase(itemActive)
+            : nestedBase(itemActive);
 
         const renderLink = (className: string) =>
             isSectionItem(item) ? (
@@ -177,7 +230,7 @@ export default function Navbar({ active }: NavbarProps) {
                                 duration: reduceMotion ? 0 : 0.22,
                                 ease: "easeOut",
                             }}
-                            className="pointer-events-none absolute bottom-0 left-3.5 right-3.5 h-[2px] rounded-none bg-primary"
+                            className={`pointer-events-none absolute bottom-0 left-3.5 right-3.5 h-[2px] rounded-none ${indicatorClass}`}
                             aria-hidden="true"
                         />
                     )}
@@ -216,14 +269,14 @@ export default function Navbar({ active }: NavbarProps) {
                         aria-haspopup="menu"
                         aria-label={`Toggle ${label} submenu`}
                         onClick={() => setDesktopHover(id, !isOpen)}
-                        className={`flex items-center rounded-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                        className={`flex items-center rounded-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${focusRing} ${
                             topLevel
                                 ? `h-full pl-0.5 pr-3 ${
                                       itemActive || isOpen
-                                          ? "text-primary"
-                                          : "text-muted-foreground hover:text-foreground"
+                                          ? chevronActive
+                                          : chevronMuted
                                   }`
-                                : "p-2.5 text-muted-foreground hover:text-foreground"
+                                : `p-2.5 ${chevronMuted}`
                         }`}
                     >
                         {topLevel ? (
@@ -249,7 +302,7 @@ export default function Navbar({ active }: NavbarProps) {
                             duration: reduceMotion ? 0 : 0.22,
                             ease: "easeOut",
                         }}
-                        className="pointer-events-none absolute bottom-0 left-3.5 right-3.5 h-[2px] rounded-none bg-primary"
+                        className={`pointer-events-none absolute bottom-0 left-3.5 right-3.5 h-[2px] rounded-none ${indicatorClass}`}
                         aria-hidden="true"
                     />
                 )}
@@ -263,9 +316,9 @@ export default function Navbar({ active }: NavbarProps) {
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: reduceMotion ? 0 : 4 }}
                             transition={{ duration: reduceMotion ? 0 : 0.14 }}
-                            className={`absolute z-50 min-w-[248px] rounded-none border border-border bg-popover py-1.5 text-popover-foreground shadow-xl ${
+                            className={`absolute z-50 min-w-[248px] rounded-none ${submenuSurface} ${
                                 topLevel
-                                    ? "left-0 top-full mt-0 border-t-2 border-t-primary"
+                                    ? "left-0 top-full mt-0"
                                     : "left-full top-0 ml-0"
                             }`}
                         >
@@ -295,10 +348,14 @@ export default function Navbar({ active }: NavbarProps) {
                   ? "px-4 py-2.5 text-[15px]"
                   : "px-4 py-2 text-sm";
 
-        const className = `flex items-center justify-between gap-2 rounded-none ${padding} font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+        const className = `flex items-center justify-between gap-2 rounded-none ${padding} font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${focusRing} ${
             itemActive
-                ? "border-l-2 border-primary bg-muted font-semibold text-primary"
-                : "text-foreground/85 hover:bg-muted hover:text-foreground"
+                ? isPrimary
+                    ? "border-l-2 border-accent bg-primary-foreground/10 font-semibold text-primary-foreground"
+                    : "border-l-2 border-primary bg-muted font-semibold text-primary"
+                : isPrimary
+                  ? "text-primary-foreground/85 hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                  : "text-foreground/85 hover:bg-muted hover:text-foreground"
         }`;
 
         const renderLink = (extraClass: string) =>
@@ -336,7 +393,11 @@ export default function Navbar({ active }: NavbarProps) {
                         onClick={() => toggleGroup(id)}
                         aria-expanded={expanded}
                         aria-label={`Toggle ${label} submenu`}
-                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${focusRing} ${chevronMuted} ${
+                            isPrimary
+                                ? "hover:bg-primary-foreground/10"
+                                : "hover:bg-muted"
+                        }`}
                     >
                         <ChevronDown
                             className={`h-4 w-4 transition-transform duration-200 ${
@@ -354,7 +415,11 @@ export default function Navbar({ active }: NavbarProps) {
                             animate={{ height: "auto", opacity: 1 }}
                             exit={{ height: 0, opacity: 0 }}
                             transition={{ duration: reduceMotion ? 0 : 0.18 }}
-                            className="ml-4 flex flex-col overflow-hidden border-l border-border pl-2"
+                            className={`ml-4 flex flex-col overflow-hidden border-l pl-2 ${
+                                isPrimary
+                                    ? "border-primary-foreground/20"
+                                    : "border-border"
+                            }`}
                         >
                             {children!.map((child) =>
                                 renderMobileItem(child, depth + 1),
@@ -369,10 +434,8 @@ export default function Navbar({ active }: NavbarProps) {
     return (
         <>
             <header
-                className={`sticky top-0 z-50 border-b transition-all duration-200 ${
-                    scrolled
-                        ? "border-border bg-background/95 shadow-sm backdrop-blur-md"
-                        : "border-border/80 bg-background/95 backdrop-blur-sm"
+                className={`sticky top-0 z-50 transition-all duration-200 ${headerBorder} ${surface} ${
+                    scrolled ? scrolledClass : unscrolledClass
                 }`}
             >
                 <div
@@ -381,9 +444,13 @@ export default function Navbar({ active }: NavbarProps) {
                     }`}
                 >
                     <Link
-                        href="/"
-                        aria-label={`${platformName} home`}
-                        className="flex shrink-0 items-center rounded-none py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        href={isPrimary ? "/applicant" : "/"}
+                        aria-label={
+                            isPrimary
+                                ? `${platformName} applications portal`
+                                : `${platformName} home`
+                        }
+                        className={`flex shrink-0 items-center rounded-none py-1.5 focus-visible:outline-none focus-visible:ring-2 ${focusRing}`}
                     >
                         <AppLogoIcon
                             className={`w-auto transition-all duration-200 ${
@@ -394,7 +461,11 @@ export default function Navbar({ active }: NavbarProps) {
 
                     <nav
                         className="hidden h-full items-stretch lg:flex"
-                        aria-label="Main navigation"
+                        aria-label={
+                            isPrimary
+                                ? "Applicant navigation"
+                                : "Main navigation"
+                        }
                     >
                         {navItems.map((item) => renderDesktopItem(item))}
                     </nav>
@@ -406,7 +477,7 @@ export default function Navbar({ active }: NavbarProps) {
                             aria-expanded={mobileOpen}
                             aria-controls={mobileNavId}
                             aria-label="Open navigation menu"
-                            className="inline-flex h-11 w-11 items-center justify-center rounded-none border border-border bg-background text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className={`inline-flex h-11 w-11 items-center justify-center rounded-none border transition-colors focus-visible:outline-none focus-visible:ring-2 ${focusRing} ${mobileToggleSurface}`}
                         >
                             <Menu className="h-5 w-5" aria-hidden="true" />
                         </button>
@@ -447,15 +518,31 @@ export default function Navbar({ active }: NavbarProps) {
                                                   stiffness: 280,
                                               }
                                     }
-                                    className="fixed inset-y-0 left-0 z-[9999] flex h-[100dvh] w-[88%] max-w-sm flex-col rounded-none border-r border-border bg-background text-foreground shadow-2xl lg:hidden"
+                                    className={`fixed inset-y-0 left-0 z-[9999] flex h-[100dvh] w-[88%] max-w-sm flex-col rounded-none shadow-2xl lg:hidden ${surface} ${
+                                        isPrimary
+                                            ? "border-r-2 border-accent"
+                                            : "border-r border-border"
+                                    }`}
                                     aria-label="Mobile navigation"
                                 >
-                                    <div className="flex h-[76px] shrink-0 items-center justify-between border-b border-border px-5">
+                                    <div
+                                        className={`flex h-[76px] shrink-0 items-center justify-between px-5 ${
+                                            isPrimary
+                                                ? "border-b border-primary-foreground/20"
+                                                : "border-b border-border"
+                                        }`}
+                                    >
                                         <Link
-                                            href="/"
+                                            href={
+                                                isPrimary ? "/applicant" : "/"
+                                            }
                                             onClick={closeMobileMenu}
-                                            aria-label={`${platformName} home`}
-                                            className="flex items-center rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            aria-label={
+                                                isPrimary
+                                                    ? `${platformName} applications portal`
+                                                    : `${platformName} home`
+                                            }
+                                            className={`flex items-center rounded-none focus-visible:outline-none focus-visible:ring-2 ${focusRing}`}
                                         >
                                             <AppLogoIcon className="h-12 w-auto" />
                                         </Link>
@@ -463,7 +550,7 @@ export default function Navbar({ active }: NavbarProps) {
                                             type="button"
                                             onClick={closeMobileMenu}
                                             aria-label="Close navigation menu"
-                                            className="inline-flex h-10 w-10 items-center justify-center rounded-none border border-border text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            className={`inline-flex h-10 w-10 items-center justify-center rounded-none border transition-colors focus-visible:outline-none focus-visible:ring-2 ${focusRing} ${mobileToggleSurface}`}
                                         >
                                             <X
                                                 className="h-5 w-5"
@@ -474,8 +561,16 @@ export default function Navbar({ active }: NavbarProps) {
 
                                     <div className="flex-1 space-y-6 overflow-y-auto px-4 py-5">
                                         <div className="space-y-0.5">
-                                            <p className="px-4 pb-2 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                                                Navigation
+                                            <p
+                                                className={`px-4 pb-2 text-xs font-bold uppercase tracking-[0.14em] ${
+                                                    isPrimary
+                                                        ? "text-primary-foreground/60"
+                                                        : "text-muted-foreground"
+                                                }`}
+                                            >
+                                                {isPrimary
+                                                    ? "Applications"
+                                                    : "Navigation"}
                                             </p>
                                             {navItems.map((item) =>
                                                 renderMobileItem(item),
@@ -483,8 +578,20 @@ export default function Navbar({ active }: NavbarProps) {
                                         </div>
 
                                         {(contacts.phone || contacts.email) && (
-                                            <div className="space-y-1 border-t border-border pt-5">
-                                                <p className="px-4 pb-2 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                                            <div
+                                                className={`space-y-1 border-t pt-5 ${
+                                                    isPrimary
+                                                        ? "border-primary-foreground/20"
+                                                        : "border-border"
+                                                }`}
+                                            >
+                                                <p
+                                                    className={`px-4 pb-2 text-xs font-bold uppercase tracking-[0.14em] ${
+                                                        isPrimary
+                                                            ? "text-primary-foreground/60"
+                                                            : "text-muted-foreground"
+                                                    }`}
+                                                >
                                                     Contact
                                                 </p>
                                                 {contacts.phone && (
@@ -493,10 +600,18 @@ export default function Navbar({ active }: NavbarProps) {
                                                         onClick={
                                                             closeMobileMenu
                                                         }
-                                                        className="flex items-center gap-3 rounded-none px-4 py-2.5 text-[15px] font-medium text-foreground/85 transition-colors hover:bg-muted hover:text-foreground"
+                                                        className={`flex items-center gap-3 rounded-none px-4 py-2.5 text-[15px] font-medium transition-colors ${
+                                                            isPrimary
+                                                                ? "text-primary-foreground/85 hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                                                                : "text-foreground/85 hover:bg-muted hover:text-foreground"
+                                                        }`}
                                                     >
                                                         <Phone
-                                                            className="h-4 w-4 shrink-0 text-primary"
+                                                            className={`h-4 w-4 shrink-0 ${
+                                                                isPrimary
+                                                                    ? "text-accent"
+                                                                    : "text-primary"
+                                                            }`}
                                                             aria-hidden="true"
                                                         />
                                                         <span className="tabular-nums">
@@ -510,10 +625,18 @@ export default function Navbar({ active }: NavbarProps) {
                                                         onClick={
                                                             closeMobileMenu
                                                         }
-                                                        className="flex items-center gap-3 rounded-none px-4 py-2.5 text-[15px] font-medium text-foreground/85 transition-colors hover:bg-muted hover:text-foreground"
+                                                        className={`flex items-center gap-3 rounded-none px-4 py-2.5 text-[15px] font-medium transition-colors ${
+                                                            isPrimary
+                                                                ? "text-primary-foreground/85 hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                                                                : "text-foreground/85 hover:bg-muted hover:text-foreground"
+                                                        }`}
                                                     >
                                                         <Mail
-                                                            className="h-4 w-4 shrink-0 text-primary"
+                                                            className={`h-4 w-4 shrink-0 ${
+                                                                isPrimary
+                                                                    ? "text-accent"
+                                                                    : "text-primary"
+                                                            }`}
                                                             aria-hidden="true"
                                                         />
                                                         <span className="truncate">
@@ -524,89 +647,90 @@ export default function Navbar({ active }: NavbarProps) {
                                             </div>
                                         )}
 
-                                        {systemPortals.length > 0 && (
-                                            <div className="space-y-2.5 border-t border-border pt-5">
-                                                <p className="px-4 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                                                    System Portals
-                                                </p>
-                                                <div className="flex flex-col gap-2 px-2">
-                                                    {systemPortals.map(
-                                                        (portal) => {
-                                                            const disabled =
-                                                                !portal.url ||
-                                                                portal.url ===
-                                                                    "#";
+                                        {!isPrimary &&
+                                            systemPortals.length > 0 && (
+                                                <div className="space-y-2.5 border-t border-border pt-5">
+                                                    <p className="px-4 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                                                        System Portals
+                                                    </p>
+                                                    <div className="flex flex-col gap-2 px-2">
+                                                        {systemPortals.map(
+                                                            (portal) => {
+                                                                const disabled =
+                                                                    !portal.url ||
+                                                                    portal.url ===
+                                                                        "#";
 
-                                                            return (
-                                                                <a
-                                                                    key={`${portal.name}-${portal.url}`}
-                                                                    href={
-                                                                        disabled
-                                                                            ? undefined
-                                                                            : portal.url
-                                                                    }
-                                                                    target={
-                                                                        disabled
-                                                                            ? undefined
-                                                                            : "_blank"
-                                                                    }
-                                                                    rel={
-                                                                        disabled
-                                                                            ? undefined
-                                                                            : "noopener noreferrer"
-                                                                    }
-                                                                    aria-disabled={
-                                                                        disabled ||
-                                                                        undefined
-                                                                    }
-                                                                    tabIndex={
-                                                                        disabled
-                                                                            ? -1
-                                                                            : undefined
-                                                                    }
-                                                                    onClick={(
-                                                                        event,
-                                                                    ) => {
-                                                                        if (
+                                                                return (
+                                                                    <a
+                                                                        key={`${portal.name}-${portal.url}`}
+                                                                        href={
                                                                             disabled
-                                                                        ) {
-                                                                            event.preventDefault();
-                                                                        } else {
-                                                                            closeMobileMenu();
+                                                                                ? undefined
+                                                                                : portal.url
                                                                         }
-                                                                    }}
-                                                                    className={
-                                                                        disabled
-                                                                            ? "flex cursor-not-allowed items-center justify-center gap-2 rounded-none border border-border bg-muted px-4 py-3 text-sm font-semibold text-muted-foreground opacity-60"
-                                                                            : "flex items-center justify-between gap-2 rounded-none bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                                                    }
-                                                                >
-                                                                    <span className="flex items-center gap-2">
-                                                                        {portal.icon && (
-                                                                            <i
-                                                                                className={
-                                                                                    portal.icon
-                                                                                }
+                                                                        target={
+                                                                            disabled
+                                                                                ? undefined
+                                                                                : "_blank"
+                                                                        }
+                                                                        rel={
+                                                                            disabled
+                                                                                ? undefined
+                                                                                : "noopener noreferrer"
+                                                                        }
+                                                                        aria-disabled={
+                                                                            disabled ||
+                                                                            undefined
+                                                                        }
+                                                                        tabIndex={
+                                                                            disabled
+                                                                                ? -1
+                                                                                : undefined
+                                                                        }
+                                                                        onClick={(
+                                                                            event,
+                                                                        ) => {
+                                                                            if (
+                                                                                disabled
+                                                                            ) {
+                                                                                event.preventDefault();
+                                                                            } else {
+                                                                                closeMobileMenu();
+                                                                            }
+                                                                        }}
+                                                                        className={
+                                                                            disabled
+                                                                                ? "flex cursor-not-allowed items-center justify-center gap-2 rounded-none border border-border bg-muted px-4 py-3 text-sm font-semibold text-muted-foreground opacity-60"
+                                                                                : "flex items-center justify-between gap-2 rounded-none bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                                        }
+                                                                    >
+                                                                        <span className="flex items-center gap-2">
+                                                                            {portal.icon && (
+                                                                                <i
+                                                                                    className={
+                                                                                        portal.icon
+                                                                                    }
+                                                                                    aria-hidden="true"
+                                                                                />
+                                                                            )}
+                                                                            {
+                                                                                portal.name
+                                                                            }
+                                                                        </span>
+                                                                        {!disabled && (
+                                                                            <ArrowUpRight
+                                                                                className="h-4 w-4 shrink-0 opacity-85"
                                                                                 aria-hidden="true"
                                                                             />
                                                                         )}
-                                                                        {
-                                                                            portal.name
-                                                                        }
-                                                                    </span>
-                                                                    {!disabled && (
-                                                                        <ArrowUpRight
-                                                                            className="h-4 w-4 shrink-0 opacity-85"
-                                                                            aria-hidden="true"
-                                                                        />
-                                                                    )}
-                                                                </a>
-                                                            );
-                                                        },
-                                                    )}
+                                                                    </a>
+                                                                );
+                                                            },
+                                                        )}
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        )}
+                                            )}
                                     </div>
                                 </motion.nav>
                             </>

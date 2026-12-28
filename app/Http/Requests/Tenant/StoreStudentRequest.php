@@ -18,7 +18,7 @@ class StoreStudentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('create', Student::class);
+        return $this->user()->can('create', Student::class) ?? false;
     }
 
     protected function prepareForValidation(): void

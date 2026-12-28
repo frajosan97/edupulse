@@ -15,7 +15,7 @@ class StoreDepartmentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('create', Department::class);
+        return $this->user()->can('create', Department::class) ?? false;
     }
 
     /** @return array<string, mixed> */

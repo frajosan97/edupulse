@@ -58,31 +58,30 @@ class ExamMarkController extends Controller
         if ($exam !== null) {
             $this->authorize('update', $exam);
         } else {
-            abort_unless(
-                $request->user()?->can('examinations.update'),
-                403,
-            );
+            abort_unless($request->user()?->isStaff() ?? false, 403);
         }
 
         $institutionType = SchoolProfile::institutionType();
 
         $options = [
             'academicYears' => AcademicYear::query()
+                ->active()
                 ->orderByDesc('id')
                 ->get(['id', 'name', 'code']),
 
             'academicPeriods' => AcademicPeriod::query()
+                ->active()
                 ->orderBy('name')
                 ->get(['id', 'name']),
 
             'exams' => Exam::query()
+                ->active()
                 ->orderByDesc('id')
                 ->get(['id', 'name', 'code', 'academic_year_id', 'academic_period_id']),
         ];
 
         if ($institutionType->usesClasses()) {
             $classTable = (new ClassModel)->getTable();
-
             $options['classes'] = Schema::hasTable($classTable)
                 ? ClassModel::query()
                     ->orderBy('name')
@@ -90,7 +89,6 @@ class ExamMarkController extends Controller
                 : collect();
 
             $streamTable = (new ClassStream)->getTable();
-
             $options['classStreams'] = Schema::hasTable($streamTable)
                 ? ClassStream::query()
                     ->with('stream:id,name,code')
@@ -130,9 +128,10 @@ class ExamMarkController extends Controller
                 : collect();
         }
 
+        // Authorization flag mirrors the gate above exactly.
         $canEnter = $exam !== null
-            ? $request->user()->can('update', $exam)
-            : $request->user()->can('examinations.update');
+            ? ($request->user()?->can('update', $exam) ?? false)
+            : ($request->user()?->isStaff() ?? false);
 
         return Inertia::render('common/exams/marks-setup', [
             'exam' => $exam ? [
@@ -256,7 +255,7 @@ class ExamMarkController extends Controller
             'components' => $this->resolveComponents($exam, $markableType, $markableId),
             'markableType' => $markableType,
             'can' => [
-                'enter' => $request->user()->can('update', $exam),
+                'enter' => $request->user()?->can('update', $exam) ?? false,
             ],
         ]);
     }

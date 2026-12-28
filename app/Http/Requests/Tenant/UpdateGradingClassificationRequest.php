@@ -12,11 +12,7 @@ class UpdateGradingClassificationRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        /** @var GradingClassification|null $classification */
-        $classification = $this->route('grading_classification');
-
-        return $classification !== null
-            && ($this->user()?->can('update', $classification) ?? false);
+        return $this->user()->can('update', $this->route('grading_classifications')) ?? false;
     }
 
     /**

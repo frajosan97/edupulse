@@ -31,58 +31,58 @@ export function UserMenuContent({ user }: Props) {
 
     return (
         <>
-            {/* <DropdownMenuLabel className="p-0 font-normal">
-                <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+            <DropdownMenuLabel className="p-0 font-normal">
+                <div className="flex items-center gap-2.5 px-2 py-1.5 text-left text-sm">
                     <UserInfo user={user} showEmail={true} />
                 </div>
             </DropdownMenuLabel>
-            <DropdownMenuSeparator /> */}
+            <DropdownMenuSeparator />
             <DropdownMenuGroup>
                 <DropdownMenuItem asChild>
                     <Link
-                        className="block w-full cursor-pointer"
+                        className="flex w-full cursor-pointer items-center gap-2"
                         href="/mobile"
                         prefetch
                         onClick={cleanup}
                     >
-                        <Smartphone className="mr-2" />
-                        Download Mobile App
+                        <Smartphone className="size-4 text-muted-foreground" />
+                        <span>Download Mobile App</span>
                     </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                     <Link
-                        className="block w-full cursor-pointer"
+                        className="flex w-full cursor-pointer items-center gap-2"
                         href="/help-center"
                         prefetch
                         onClick={cleanup}
                     >
-                        <MessageCircleQuestion className="mr-2" />
-                        Help and Feedback
+                        <MessageCircleQuestion className="size-4 text-muted-foreground" />
+                        <span>Help and Feedback</span>
                     </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                     <Link
-                        className="block w-full cursor-pointer"
+                        className="flex w-full cursor-pointer items-center gap-2"
                         href={edit()}
                         prefetch
                         onClick={cleanup}
                     >
-                        <Settings className="mr-2" />
-                        Settings
+                        <Settings className="size-4 text-muted-foreground" />
+                        <span>Settings</span>
                     </Link>
                 </DropdownMenuItem>
             </DropdownMenuGroup>
-            {/* <DropdownMenuSeparator /> */}
+            <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
                 <Link
-                    className="block w-full cursor-pointer"
+                    className="text-destructive focus:text-destructive flex w-full cursor-pointer items-center gap-2"
                     href={logout()}
                     as="button"
                     onClick={handleLogout}
                     data-test="logout-button"
                 >
-                    <LogOut className="mr-2" />
-                    Log out
+                    <LogOut className="size-4" />
+                    <span>Log out</span>
                 </Link>
             </DropdownMenuItem>
         </>

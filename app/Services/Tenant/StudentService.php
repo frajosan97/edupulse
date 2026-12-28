@@ -466,7 +466,7 @@ class StudentService
 
         $this->assertValidLevelInputs($level, $data);
 
-        $plainPassword = Str::password(12);
+        $plainPassword = $data->admission_number;
 
         return DB::transaction(function () use ($data, $level, $plainPassword): array {
             // 1. User identity

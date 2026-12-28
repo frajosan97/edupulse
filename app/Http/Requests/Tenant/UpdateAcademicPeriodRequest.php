@@ -12,10 +12,7 @@ class UpdateAcademicPeriodRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        $academicPeriod = $this->route('academicPeriod');
-
-        return $academicPeriod instanceof AcademicPeriod
-            && ($this->user()?->can('update', $academicPeriod) ?? false);
+        return $this->user()->can('update', $this->route('academic_period')) ?? false;
     }
 
     /**

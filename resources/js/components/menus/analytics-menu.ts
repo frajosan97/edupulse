@@ -22,12 +22,14 @@ export const analyticsMenu: SidebarMenuGroup[] = [
                 title: "Grading Systems",
                 href: "/grading-systems",
                 icon: ChartNoAxesCombined,
+                roles: ['admin'],
                 permission: "grading-systems.view",
             },
             {
                 title: "Exams",
                 href: "/exams",
                 icon: ClipboardList,
+                roles: ['admin'],
                 permission: "examinations.view",
             },
         ],
@@ -45,7 +47,6 @@ export const analyticsMenu: SidebarMenuGroup[] = [
                 title: "Marks Entry",
                 href: "/marks-entry",
                 icon: FilePenLine,
-                permission: "examinations.update",
             },
             {
                 title: "Report Cards",

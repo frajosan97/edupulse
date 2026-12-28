@@ -1,28 +1,28 @@
-import { Link } from '@inertiajs/react';
-import type { PropsWithChildren } from 'react';
-import Heading from '@/components/heading';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { useCurrentUrl } from '@/hooks/use-current-url';
-import { cn, toUrl } from '@/lib/utils';
-import { edit as editAppearance } from '@/routes/appearance';
-import { edit } from '@/routes/profile';
-import { edit as editSecurity } from '@/routes/security';
-import type { NavItem } from '@/types';
+import { Link } from "@inertiajs/react";
+import type { PropsWithChildren } from "react";
+import Heading from "@/components/heading";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { useCurrentUrl } from "@/hooks/use-current-url";
+import { cn } from "@/lib/utils";
+import { edit as editAppearance } from "@/routes/appearance";
+import { edit } from "@/routes/profile";
+import { edit as editSecurity } from "@/routes/security";
+import type { NavItem } from "@/types";
 
 const sidebarNavItems: NavItem[] = [
     {
-        title: 'Profile',
+        title: "Profile",
         href: edit(),
         icon: null,
     },
     {
-        title: 'Security',
+        title: "Security",
         href: editSecurity(),
         icon: null,
     },
     {
-        title: 'Appearance',
+        title: "Appearance",
         href: editAppearance(),
         icon: null,
     },
@@ -46,12 +46,12 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                     >
                         {sidebarNavItems.map((item, index) => (
                             <Button
-                                key={`${toUrl(item.href)}-${index}`}
+                                key={item.title}
                                 size="sm"
                                 variant="ghost"
                                 asChild
-                                className={cn('w-full justify-start', {
-                                    'bg-muted': isCurrentOrParentUrl(item.href),
+                                className={cn("w-full justify-start", {
+                                    "bg-muted": isCurrentOrParentUrl(item.href),
                                 })}
                             >
                                 <Link href={item.href}>

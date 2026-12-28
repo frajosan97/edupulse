@@ -4,18 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Tenant;
 
-use App\Models\ClassStream;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateClassStreamRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        /** @var ClassStream|null $classStream */
-        $classStream = $this->route('class_stream');
-
-        return $classStream !== null
-            && ($this->user()?->can('update', $classStream) ?? false);
+        return $this->user()->can('update', $this->route('class_stream')) ?? false;
     }
 
     /**

@@ -59,7 +59,7 @@ class DashboardController extends Controller
             'student' => fn() => $this->studentProps($user, $modules),
             'parent' => fn() => $this->parentProps($user, $modules),
             'teaching' => fn() => $this->teachingProps($user, $modules),
-            'registrar' => fn() => $this->registrarProps($modules),
+            'admissions' => fn() => $this->admissionsProps($modules),
             'hod' => fn() => $this->hodProps($user, $modules),
             'librarian' => fn() => $this->librarianProps($modules),
             'hr' => fn() => $this->hrProps($modules),
@@ -695,7 +695,7 @@ class DashboardController extends Controller
      | Registrar / Admissions
      |-----------------------------------------------------------------*/
 
-    private function registrarProps(array $modules): array
+    private function admissionsProps(array $modules): array
     {
         $today = Carbon::today();
         $isSchool = InstitutionContext::isSchool();

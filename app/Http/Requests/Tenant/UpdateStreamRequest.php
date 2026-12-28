@@ -12,11 +12,7 @@ class UpdateStreamRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        /** @var Stream|null $stream */
-        $stream = $this->route('stream');
-
-        return $stream !== null
-            && ($this->user()?->can('update', $stream) ?? false);
+        return $this->user()->can('update', $this->route('stream')) ?? false;
     }
 
     /**

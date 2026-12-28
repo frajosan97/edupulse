@@ -12,7 +12,7 @@ class StoreProgrammeRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('create', Programme::class);
+        return $this->user()->can('create', Programme::class) ?? false;
     }
 
     public function rules(): array

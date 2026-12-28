@@ -15,10 +15,7 @@ class UpdateDepartmentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        /** @var Department $department */
-        $department = $this->route('department');
-
-        return $this->user()->can('update', $department);
+        return $this->user()->can('update', $this->route('department')) ?? false;
     }
 
     /** @return array<string, mixed> */

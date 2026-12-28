@@ -12,11 +12,7 @@ class UpdateGradingSystemRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        /** @var GradingSystem|null $system */
-        $system = $this->route('grading_system');
-
-        return $system !== null
-            && ($this->user()?->can('update', $system) ?? false);
+        return $this->user()->can('update', $this->route('grading_system')) ?? false;
     }
 
     /**

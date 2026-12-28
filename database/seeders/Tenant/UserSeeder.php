@@ -91,17 +91,17 @@ class UserSeeder extends Seeder
     ): void {
         // SMS only. Credentials + access URL.
         try {
-            app(SmsService::class)->sendSms(
-                (string) $adminUser->phone,
-                sprintf(
-                    "Welcome to %s!\nYour account has been created.\nUrl: %s\nUsername: %s\nEmail: %s\nPassword: %s",
-                    $tenantName,
-                    $accessUrl,
-                    $adminUser->username,
-                    $adminUser->email,
-                    $plainPassword
-                ),
-            );
+            // app(SmsService::class)->sendSms(
+            //     (string) $adminUser->phone,
+            //     sprintf(
+            //         "Welcome to %s!\nYour account has been created.\nUrl: %s\nUsername: %s\nEmail: %s\nPassword: %s",
+            //         $tenantName,
+            //         $accessUrl,
+            //         $adminUser->username,
+            //         $adminUser->email,
+            //         $plainPassword
+            //     ),
+            // );
         } catch (\Throwable $e) {
             throw $e;
         }

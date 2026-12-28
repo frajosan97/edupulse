@@ -22,7 +22,7 @@ class StoreRefundRequest extends FormRequest
             'student_credit_id' => [
                 'required',
                 'integer',
-                Rule::exists('student_credits', 'id')->whereNull('deleted_at'),
+                Rule::exists('student_credits', 'id'),
             ],
             'financial_account_id' => [
                 'required',

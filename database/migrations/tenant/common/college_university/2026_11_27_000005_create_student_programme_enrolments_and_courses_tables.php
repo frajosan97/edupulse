@@ -82,6 +82,11 @@ return new class extends Migration {
             $table->string('name', 180);
             $table->string('code', 60)->unique();
 
+            $table->foreignId('head_of_department_id')
+                ->nullable()
+                ->constrained('users')
+                ->nullOnDelete();
+
             $table->text('description')->nullable();
             $table->string('email')->nullable();
             $table->string('phone', 30)->nullable();
@@ -90,6 +95,8 @@ return new class extends Migration {
 
             $table->timestamps();
             $table->softDeletes();
+
+            $table->index('head_of_department_id');
         });
 
 

@@ -29,14 +29,17 @@ final class DashboardRegistry
         User::ROLE_STUDENT => 'student',
         User::ROLE_PARENT => 'parent',
 
+            // ── APPLICANT: online admissions applicants get their own portal
+        User::ROLE_APPLICANT => 'applicant',
+
             // Shared teaching dashboard
         User::ROLE_TEACHER => 'teaching',
         User::ROLE_LECTURER => 'teaching',
         User::ROLE_PROFESSOR => 'teaching',
 
-            // Shared registrar dashboard
-        User::ROLE_REGISTRAR => 'registrar',
-        User::ROLE_ADMISSIONS_OFFICER => 'registrar',
+            // Shared admissions dashboard
+        User::ROLE_REGISTRAR => 'admissions',
+        User::ROLE_ADMISSIONS_OFFICER => 'admissions',
 
         User::ROLE_HOD => 'hod',
         User::ROLE_LIBRARIAN => 'librarian',
@@ -57,15 +60,30 @@ final class DashboardRegistry
      * @var array<string, array<int, string>>
      */
     public const MODULE_ROLES = [
-        'admin' => [User::ROLE_ADMIN],
-        'finance' => [User::ROLE_FINANCE],
+        'admin' => [
+            User::ROLE_ADMIN
+        ],
+        'admissions' => [
+            User::ROLE_REGISTRAR,
+            User::ROLE_ADMISSIONS_OFFICER
+        ],
+        'finance' => [
+            User::ROLE_FINANCE
+        ],
         'staff' => [
-            User::ROLE_TEACHER,
             User::ROLE_LECTURER,
             User::ROLE_PROFESSOR,
             User::ROLE_HOD
         ],
-        'student' => [User::ROLE_STUDENT],
+        'analytics' => [
+            User::ROLE_TEACHER,
+        ],
+        'student' => [
+            User::ROLE_STUDENT
+        ],
+        'applicant' => [
+            User::ROLE_APPLICANT
+        ],
     ];
 
     /**

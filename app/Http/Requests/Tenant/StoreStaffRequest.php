@@ -25,8 +25,8 @@ class StoreStaffRequest extends FormRequest
             'middle_name' => ['nullable', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'phone' => ['nullable', 'string', 'max:30', 'unique:users,phone'],
-            'gender' => ['nullable', Rule::in(User::GENDERS)],
+            'phone' => ['required', 'string', 'max:30', 'unique:users,phone'],
+            'gender' => ['required', Rule::in(User::GENDERS)],
             'avatar' => ['nullable', 'string', 'max:255'],
             'signature' => ['nullable', 'string', 'max:255'],
             'status' => [

@@ -168,9 +168,9 @@ export const financeMenu: SidebarMenuGroup[] = [
         items: [
             {
                 title: "Reports",
-                href: "/reports",
+                href: "/finance-reports",
                 icon: BarChart3,
-                permission: "reports.view",
+                permission: "finance.reports.view",
             },
             {
                 title: "Audit Trail",

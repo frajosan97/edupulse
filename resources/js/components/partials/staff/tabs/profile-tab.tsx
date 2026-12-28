@@ -17,6 +17,7 @@ import {
     School,
     ShieldCheck,
     Star,
+    UserCheck2,
     User as UserIcon,
     Users,
     Wallet,
@@ -56,9 +57,6 @@ export function ProfileTab({
             ? roles.map((r) => r.label).join(", ")
             : (staff.primary_role_label ?? null);
 
-    /* Picker options — safe if missing. */
-    const roleOptionLabels = (staff.roles_options ?? []).map((r) => r.label);
-
     /* Teaching counts are only meaningful when the section is available. */
     const hasTeachingCounts = counts !== undefined;
 
@@ -81,6 +79,9 @@ export function ProfileTab({
         <div className="grid gap-5 md:grid-cols-2">
             <div className="space-y-5">
                 <ProfileSection title="Personal Information">
+                    <DetailRow icon={UserCheck2} label="User Name">
+                        <span className="font-medium">{staff.username}</span>
+                    </DetailRow>
                     <DetailRow icon={UserIcon} label="Full Name">
                         <span className="font-medium">{staff.name}</span>
                     </DetailRow>

@@ -67,6 +67,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property-read bool $is_student
  * @property-read bool $is_parent
  * @property-read bool $is_finance
+ * @property-read bool $is_applicant
  */
 #[Fillable([
     'username',
@@ -107,6 +108,9 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public const ROLE_ADMIN = 'admin';
     public const ROLE_STUDENT = 'student';
     public const ROLE_PARENT = 'parent';
+
+    // ── APPLICANT: people who apply for admission online via the applications portal
+    public const ROLE_APPLICANT = 'applicant';
 
     public const ROLE_FINANCE = 'finance';
 
@@ -173,6 +177,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         ...self::STAFF_ROLES,
         self::ROLE_STUDENT,
         self::ROLE_PARENT,
+        self::ROLE_APPLICANT, // ── APPLICANT
         ...self::LANDLORD_ROLES,
     ];
 
@@ -524,6 +529,12 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     protected function isFinance(): Attribute
     {
         return Attribute::get(fn(): bool => $this->hasRole(self::ROLE_FINANCE));
+    }
+
+    // ── APPLICANT: online admission applicant accessor
+    protected function isApplicant(): Attribute
+    {
+        return Attribute::get(fn(): bool => $this->hasRole(self::ROLE_APPLICANT));
     }
 
     /* -----------------------------------------------------------------

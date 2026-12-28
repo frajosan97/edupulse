@@ -127,15 +127,6 @@ class Exam extends Model
      * academic period and exam type.
      *
      * Format: {YEAR}-{PERIOD}-{EXAM_TYPE}
-     *
-     * Examples:
-     * 2026-TERM-1-MID-TERM
-     * 2026-TERM-1-END-TERM
-     * 2026-TERM-2-CAT
-     *
-     * Duplicate codes receive a numeric suffix:
-     * 2026-TERM-1-MID-TERM-2
-     * 2026-TERM-1-MID-TERM-3
      */
     public static function generateCode(self $exam): string
     {

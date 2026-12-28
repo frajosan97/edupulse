@@ -12,10 +12,7 @@ class StoreAcademicPeriodRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can(
-            'create',
-            AcademicPeriod::class
-        ) ?? false;
+        return $this->user()->can('create', AcademicPeriod::class) ?? false;
     }
 
     /**
@@ -27,37 +24,16 @@ class StoreAcademicPeriodRequest extends FormRequest
             'academic_year_id' => [
                 'required',
                 'integer',
-                Rule::exists('academic_years', 'id')
-                    ->whereNull('deleted_at'),
+                Rule::exists('academic_years', 'id')->whereNull('deleted_at'),
             ],
-
-            'name' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
             'period_type' => [
                 'required',
                 Rule::in(AcademicPeriod::PERIOD_TYPES),
             ],
-
-            'sequence' => [
-                'required',
-                'integer',
-                'min:1',
-            ],
-
-            'start_date' => [
-                'required',
-                'date',
-            ],
-
-            'end_date' => [
-                'required',
-                'date',
-                'after_or_equal:start_date',
-            ],
+            'name' => ['required', 'string', 'max:255'],
+            'sequence' => ['required', 'integer', 'min:1',],
+            'start_date' => ['required', 'date',],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date',],
         ];
     }
 

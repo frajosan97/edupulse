@@ -105,6 +105,7 @@ export interface AssignmentContext {
 
 export interface Staff {
     id: number;
+    username: string;
     name: string;
     first_name: string;
     middle_name: string | null;

@@ -486,9 +486,7 @@ class ActiveContextService
         $definition = [
             'Student Portal' => 'student',
             'Staff Portal' => 'staff',
-            'Online Registration' => 'registration',
-            'Jobs' => 'jobs',
-            'Tenders' => 'tenders',
+            'Online Application' => 'applications',
         ];
 
         $rootDomain = $this->rootDomain($tenant, $domains);

@@ -47,6 +47,7 @@ class StaffResource extends JsonResource
 
         return [
             'id' => $this->id,
+            'username' => $this->username,
             'name' => $this->full_name,
             'first_name' => $this->first_name,
             'middle_name' => $this->middle_name,

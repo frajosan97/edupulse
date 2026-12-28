@@ -12,10 +12,7 @@ class UpdateStaffRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        $staff = $this->route('staff');
-
-        return $staff instanceof User
-            && ($this->user()?->can('update', $staff) ?? false);
+        return $this->user()->can('update', $this->route('staff')) ?? false;
     }
 
     /**
@@ -37,12 +34,12 @@ class UpdateStaffRequest extends FormRequest
                 Rule::unique('users', 'email')->ignore($staff?->id),
             ],
             'phone' => [
-                'nullable',
+                'sometimes',
                 'string',
                 'max:30',
                 Rule::unique('users', 'phone')->ignore($staff?->id),
             ],
-            'gender' => ['nullable', Rule::in(User::GENDERS)],
+            'gender' => ['sometimes', Rule::in(User::GENDERS)],
             'avatar' => ['nullable', 'string', 'max:255'],
             'signature' => ['nullable', 'string', 'max:255'],
             'status' => [

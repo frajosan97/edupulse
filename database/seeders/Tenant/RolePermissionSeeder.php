@@ -29,125 +29,118 @@ class RolePermissionSeeder extends Seeder
      */
     private const PERMISSION_GROUPS = [
         'dashboard' => ['view'],
-        'users' => ['view', 'create', 'update', 'delete'],
-        'roles' => ['view', 'create', 'update', 'delete'],
+        'users' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'roles' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
         'settings' => ['view', 'update'],
 
-        'students' => ['view', 'create', 'update', 'delete', 'export'],
-        'parents' => ['view', 'create', 'update', 'delete'],
-        'guardians' => ['view', 'create', 'update', 'delete'],
-        'staff' => ['view', 'create', 'update', 'delete', 'export'],
-        'academics' => ['view', 'create', 'update', 'delete'],
-        'academic-years' => ['view', 'create', 'update', 'delete'],
-        'academic-periods' => ['view', 'create', 'update', 'delete'],
-        'departments' => ['view', 'create', 'update', 'delete'],
-        'classes' => ['view', 'create', 'update', 'delete'],
-        'streams' => ['view', 'create', 'update', 'delete'],
-        'subjects' => ['view', 'create', 'update', 'delete'],
-        'courses' => ['view', 'create', 'update', 'delete'],
-        'programmes' => ['view', 'create', 'update', 'delete'],
+        'students' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'parents' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'guardians' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'staff' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'academics' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'academic-years' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'academic-periods' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'departments' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'classes' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'streams' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'subjects' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'courses' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'programmes' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
-        'admissions' => ['view', 'create', 'update', 'delete', 'approve', 'export'],
-        'applications' => ['view', 'create', 'update', 'delete', 'approve', 'reject'],
+        'admissions' => ['view', 'create', 'update', 'delete', 'restore', 'approve', 'export'],
+        'applications' => ['view', 'create', 'update', 'delete', 'restore', 'approve', 'reject', 'export'], // [FIX 7] aligned with admissions
 
-        'examinations' => ['view', 'create', 'update', 'delete', 'publish'],
-        'assessments' => ['view', 'create', 'update', 'delete', 'grade'],
+        'examinations' => ['view', 'create', 'update', 'delete', 'restore', 'publish'],
+        'assessments' => ['view', 'create', 'update', 'delete', 'restore', 'grade'],
         'results' => ['view', 'create', 'update', 'publish', 'export'],
         'report-cards' => ['view', 'create', 'publish', 'export'],
-        'online-examinations' => ['view', 'create', 'update', 'delete', 'publish'],
+        'online-examinations' => ['view', 'create', 'update', 'delete', 'restore', 'publish'],
 
         /* ------------------------------------------------------------------ */
         /* Finance & Accounting                                               */
         /* ------------------------------------------------------------------ */
-        'finance' => [
-            'view',
-            'create',
-            'update',
-            'delete',
-            'approve',
-            'export',
-            'reconcile',
-            'close',
-            'audit',
-        ],
-        'chart-of-accounts' => ['view', 'create', 'update', 'delete'],
-        'financial-accounts' => ['view', 'create', 'update', 'delete'],
+        // [FIX 6] removed 'delete' — `finance.delete` had no referent; it is a
+        // namespace gate, not an entity. Operational deletes are covered by
+        // the resource-specific groups (invoices.delete, expenses.delete, …).
+        'finance' => ['view', 'create', 'update', 'approve', 'export', 'reconcile', 'close', 'audit'],
+        'chart-of-accounts' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'financial-accounts' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
         'journal-entries' => ['view', 'create', 'update', 'delete', 'post', 'reverse'],
         'ledger' => ['view', 'export'],
         'trial-balance' => ['view', 'export'],
 
-        'fee-categories' => ['view', 'create', 'update', 'delete'],
-        'fee-structures' => ['view', 'create', 'update', 'delete'],
-        'student-fee-assignments' => ['view', 'create', 'update', 'delete'],
-        'financial-aid-types' => ['view', 'create', 'update', 'delete'],
-        'student-financial-aids' => ['view', 'create', 'update', 'delete', 'approve'],
+        'fee-categories' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'fee-structures' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'student-fee-assignments' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'financial-aid-types' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'student-financial-aids' => ['view', 'create', 'update', 'approve'],
 
         'invoices' => ['view', 'create', 'update', 'delete', 'issue', 'cancel', 'export'],
         'invoice-adjustments' => ['view', 'create', 'update', 'delete', 'approve'],
-        'payment-methods' => ['view', 'create', 'update', 'delete'],
+        'payment-methods' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
         'payments' => ['view', 'create', 'update', 'reverse', 'approve', 'export'],
         'payment-allocations' => ['view', 'create', 'delete'],
         'student-credits' => ['view', 'create', 'update', 'allocate', 'cancel', 'delete'],
         'student-credit-applications' => ['view', 'create', 'delete'],
         'refunds' => ['view', 'create', 'update', 'approve', 'reject', 'process', 'cancel', 'delete'],
 
-        'expense-categories' => ['view', 'create', 'update', 'delete'],
+        'expense-categories' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
         'expenses' => ['view', 'create', 'update', 'delete', 'approve', 'export'],
         'expense-payments' => ['view', 'create', 'update', 'reverse'],
-        'suppliers' => ['view', 'create', 'update', 'delete'],
+        'suppliers' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
         'budgets' => ['view', 'create', 'update', 'delete', 'approve'],
 
         'attendance' => ['view', 'create', 'update', 'delete', 'export'],
-        'timetable' => ['view', 'create', 'update', 'delete'],
+        'timetable' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
         'communication' => ['view', 'create', 'update', 'delete', 'send'],
         'messages' => ['view', 'create', 'delete', 'send'],
         'announcements' => ['view', 'create', 'update', 'delete', 'publish'],
         'portals' => ['view', 'update'],
-        'school-slides' => ['view', 'create', 'update', 'delete'],
+        'school-slides' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
-        'e-learning' => ['view', 'create', 'update', 'delete'],
+        'e-learning' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
         'lessons' => ['view', 'create', 'update', 'delete', 'publish'],
         'assignments' => ['view', 'create', 'update', 'delete', 'grade'],
 
-        'library' => ['view', 'create', 'update', 'delete'],
-        'books' => ['view', 'create', 'update', 'delete'],
-        'book-issues' => ['view', 'create', 'update', 'delete'],
+        'library' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'books' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'book-issues' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
         'human-resources' => ['view', 'create', 'update', 'delete', 'export'],
         'payroll' => ['view', 'create', 'update', 'approve', 'export'],
 
-        'transport' => ['view', 'create', 'update', 'delete'],
-        'vehicles' => ['view', 'create', 'update', 'delete'],
-        'routes' => ['view', 'create', 'update', 'delete'],
+        'transport' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'vehicles' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'routes' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
-        'accommodation' => ['view', 'create', 'update', 'delete'],
-        'hostels' => ['view', 'create', 'update', 'delete'],
+        'accommodation' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'hostels' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
-        'inventory' => ['view', 'create', 'update', 'delete'],
+        'inventory' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
         'procurement' => ['view', 'create', 'update', 'delete', 'approve'],
-        'assets' => ['view', 'create', 'update', 'delete'],
+        'assets' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
         'research' => ['view', 'create', 'update', 'delete', 'approve'],
         'theses' => ['view', 'create', 'update', 'delete', 'approve'],
         'graduation' => ['view', 'create', 'update', 'delete', 'approve'],
 
-        'student-welfare' => ['view', 'create', 'update', 'delete'],
-        'discipline' => ['view', 'create', 'update', 'delete'],
-        'health' => ['view', 'create', 'update', 'delete'],
-        'clinic' => ['view', 'create', 'update', 'delete'],
+        'student-welfare' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'discipline' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'health' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'clinic' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
         'analytics' => ['view', 'export'],
         'biometric' => ['view', 'manage'],
-        'alumni' => ['view', 'create', 'update', 'delete'],
+        'alumni' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
         'events' => ['view', 'create', 'update', 'delete', 'publish'],
         'website' => ['view', 'update', 'publish'],
-        'campuses' => ['view', 'create', 'update', 'delete'],
-        'security' => ['view', 'create', 'update', 'delete'],
-        'visitors' => ['view', 'create', 'update', 'delete'],
-        'careers' => ['view', 'create', 'update', 'delete'],
-        'internships' => ['view', 'create', 'update', 'delete'],
+        'campuses' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'security' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'visitors' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'careers' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+        'internships' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
 
         'records' => ['delete'],
         'reports' => ['view', 'export'],
@@ -255,16 +248,16 @@ class RolePermissionSeeder extends Seeder
             'student-welfare' => ['view'],
         ],
 
-            /* ------------------------------------------------------------------ */
-            /* Finance Manager — full operational control of finance              */
-            /*                                                                    */
-            /* Note on `delete`: finance CAN delete operational records (expenses, */
-            /* invoices drafts, refunds, credits, etc.) but does NOT delete        */
-            /* reference data (chart of accounts, financial accounts, fee         */
-            /* structures/categories, expense categories, suppliers) — those are  */
-            /* admin-only via the policy `before()` bypass. Marking them inactive  */
-            /* is the finance role's "soft-retire" path.                           */
-            /* ------------------------------------------------------------------ */
+            /*
+             * Finance Manager — full operational control of finance.
+             *
+             * Can delete operational records (invoices drafts, expenses, refunds,
+             * credits, payment allocations) but NOT reference data (chart of
+             * accounts, financial accounts, fee structures/categories, expense
+             * categories, suppliers). Reference data is admin-only via the policy
+             * `before()` bypass — marking them inactive is the finance role's
+             * "soft-retire" path.
+             */
         User::ROLE_FINANCE => [
             'dashboard' => ['view'],
 
@@ -274,7 +267,7 @@ class RolePermissionSeeder extends Seeder
             'guardians' => ['view'],
 
             // Accounting — reference data: view/create/update (no delete)
-            'finance' => ['view', 'create', 'update', 'delete', 'approve', 'export', 'reconcile', 'close', 'audit'],
+            'finance' => ['view', 'create', 'update', 'approve', 'export', 'reconcile', 'close', 'audit'],
             'chart-of-accounts' => ['view', 'create', 'update'],
             'financial-accounts' => ['view', 'create', 'update'],
             'journal-entries' => ['view', 'create', 'update', 'post', 'reverse'],
@@ -297,11 +290,12 @@ class RolePermissionSeeder extends Seeder
             'payment-allocations' => ['view', 'create', 'delete'],
             'student-credits' => ['view', 'create', 'update', 'allocate', 'cancel', 'delete'],
             'student-credit-applications' => ['view', 'create', 'delete'],
+            // [FIX 5] refunds: finance is the approver/processor
             'refunds' => ['view', 'create', 'update', 'approve', 'reject', 'process', 'cancel', 'delete'],
 
             // Expenses & procurement
             'expense-categories' => ['view', 'create', 'update'],
-            'expenses' => ['view', 'create', 'update', 'delete', 'approve', 'export'],
+            'expenses' => ['view', 'create', 'update', 'delete', 'export'],
             'expense-payments' => ['view', 'create', 'update', 'reverse'],
             'suppliers' => ['view', 'create', 'update'],
 
@@ -317,7 +311,7 @@ class RolePermissionSeeder extends Seeder
             'parents' => ['view', 'create', 'update'],
             'guardians' => ['view', 'create', 'update'],
             'admissions' => ['view', 'create', 'update', 'approve', 'export'],
-            'applications' => ['view', 'create', 'update', 'approve', 'reject'],
+            'applications' => ['view', 'create', 'update', 'approve', 'reject', 'export'], // [FIX 7]
             'academics' => ['view', 'create', 'update'],
             'academic-years' => ['view', 'create', 'update'],
             'academic-periods' => ['view', 'create', 'update'],
@@ -327,10 +321,6 @@ class RolePermissionSeeder extends Seeder
             'subjects' => ['view', 'create', 'update'],
             'courses' => ['view', 'create', 'update'],
             'programmes' => ['view', 'create', 'update'],
-            'examinations' => ['view', 'create', 'update'],
-            'results' => ['view', 'update', 'publish', 'export'],
-            'report-cards' => ['view', 'create', 'publish', 'export'],
-            'graduation' => ['view', 'create', 'update', 'approve'],
             'reports' => ['view', 'export'],
         ],
 
@@ -340,7 +330,7 @@ class RolePermissionSeeder extends Seeder
             'parents' => ['view', 'create', 'update'],
             'guardians' => ['view', 'create', 'update'],
             'admissions' => ['view', 'create', 'update', 'approve', 'export'],
-            'applications' => ['view', 'create', 'update', 'approve', 'reject'],
+            'applications' => ['view', 'create', 'update', 'approve', 'reject', 'export'], // [FIX 7]
             'communication' => ['view', 'send'],
             'messages' => ['view', 'create', 'send'],
             'reports' => ['view', 'export'],
@@ -350,9 +340,9 @@ class RolePermissionSeeder extends Seeder
             'dashboard' => ['view'],
             'students' => ['view'],
             'staff' => ['view'],
-            'library' => ['view', 'create', 'update', 'delete'],
-            'books' => ['view', 'create', 'update', 'delete'],
-            'book-issues' => ['view', 'create', 'update', 'delete'],
+            'library' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+            'books' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+            'book-issues' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
             'reports' => ['view', 'export'],
         ],
 
@@ -387,26 +377,25 @@ class RolePermissionSeeder extends Seeder
             'dashboard' => ['view'],
             'students' => ['view'],
             'staff' => ['view'],
-            'transport' => ['view', 'create', 'update', 'delete'],
-            'vehicles' => ['view', 'create', 'update', 'delete'],
-            'routes' => ['view', 'create', 'update', 'delete'],
+            'transport' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+            'vehicles' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+            'routes' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
             'reports' => ['view', 'export'],
         ],
 
         User::ROLE_HOSTEL_MANAGER => [
             'dashboard' => ['view'],
             'students' => ['view'],
-            'accommodation' => ['view', 'create', 'update', 'delete'],
-            'hostels' => ['view', 'create', 'update', 'delete'],
+            'accommodation' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+            'hostels' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
             'reports' => ['view', 'export'],
         ],
 
-            // FIX: was `'domitories'` (typo) — now correctly `'hostels'`
         User::ROLE_BOARDING_MASTER => [
             'dashboard' => ['view'],
             'students' => ['view'],
-            'accommodation' => ['view', 'create', 'update', 'delete'],
-            'hostels' => ['view', 'create', 'update', 'delete'],
+            'accommodation' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
+            'hostels' => ['view', 'create', 'update', 'delete', 'restore', 'export'],
             'reports' => ['view', 'export'],
         ],
     ];
@@ -437,9 +426,12 @@ class RolePermissionSeeder extends Seeder
 
         $this->createRoles($validTenantRoles);
 
-        $this->syncAdminRole($neededPermissions);
+        // [FIX 3] load the permission id map once and reuse for every role sync.
+        $permissionIds = Permission::pluck('id', 'name');
 
-        $this->syncOtherRoles($validTenantRoles, $level);
+        $this->syncAdminRole($neededPermissions, $permissionIds);
+
+        $this->syncOtherRoles($validTenantRoles, $permissionIds);
 
         $permissionRegistrar->forgetCachedPermissions();
     }
@@ -477,14 +469,30 @@ class RolePermissionSeeder extends Seeder
     }
 
     /**
+     * [FIX 2] chunked upsert instead of N × updateOrCreate.
+     *
      * @param  list<string>  $permissions
      */
     private function createPermissions(array $permissions): void
     {
-        foreach ($permissions as $permissionName) {
-            Permission::updateOrCreate(
-                ['name' => $permissionName, 'guard_name' => 'web'],
-                ['name' => $permissionName, 'guard_name' => 'web'],
+        $now = now();
+
+        $rows = array_map(
+            static fn(string $name): array => [
+                'name' => $name,
+                'guard_name' => 'web',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            $permissions,
+        );
+
+        // Chunk to stay under SQLite / MySQL placeholder limits.
+        foreach (array_chunk($rows, 500) as $chunk) {
+            Permission::upsert(
+                $chunk,
+                ['name', 'guard_name'],
+                ['updated_at'],
             );
         }
     }
@@ -499,7 +507,25 @@ class RolePermissionSeeder extends Seeder
             User::LANDLORD_ROLES,
         ));
 
-        $leaked = array_diff(array_keys(self::ROLE_ACCESS), $allTenantRoles);
+        $knownResources = array_keys(self::PERMISSION_GROUPS);
+        $leaked = [];
+        $unknownByRole = [];
+
+        // [FIX 4] single pass over ROLE_ACCESS: leak check + resource typo check.
+        foreach (self::ROLE_ACCESS as $role => $resources) {
+            if (!in_array($role, $allTenantRoles, true)) {
+                $leaked[] = $role;
+            }
+
+            $unknown = array_values(array_diff(
+                array_keys($resources),
+                $knownResources,
+            ));
+
+            if ($unknown !== []) {
+                $unknownByRole[$role] = $unknown;
+            }
+        }
 
         if ($leaked !== []) {
             throw new \RuntimeException(
@@ -507,9 +533,23 @@ class RolePermissionSeeder extends Seeder
             );
         }
 
+        if ($unknownByRole !== []) {
+            $message = 'ROLE_ACCESS references unknown resource(s): ';
+            $parts = [];
+
+            foreach ($unknownByRole as $role => $resources) {
+                $parts[] = "{$role} [" . implode(', ', $resources) . ']';
+            }
+
+            throw new \RuntimeException(
+                $message . implode('; ', $parts)
+                . '. Check for typos against PERMISSION_GROUPS.'
+            );
+        }
+
         $missing = array_values(array_filter(
             $validTenantRoles,
-            fn(string $role): bool => $role !== User::ROLE_ADMIN
+            static fn(string $role): bool => $role !== User::ROLE_ADMIN
                 && !isset(self::ROLE_ACCESS[$role]),
         ));
 
@@ -519,80 +559,90 @@ class RolePermissionSeeder extends Seeder
                 . implode(', ', $missing)
             );
         }
-
-        // NEW: catch typos in resource names inside ROLE_ACCESS by comparing
-        // against PERMISSION_GROUPS. Any resource referenced by a role that
-        // doesn't exist in PERMISSION_GROUPS is almost certainly a typo
-        // (e.g. `'domitories'` → `'hostels'`).
-        $knownResources = array_keys(self::PERMISSION_GROUPS);
-
-        foreach (self::ROLE_ACCESS as $role => $resources) {
-            $unknown = array_values(array_diff(
-                array_keys($resources),
-                $knownResources,
-            ));
-
-            if ($unknown !== []) {
-                throw new \RuntimeException(
-                    "ROLE_ACCESS[{$role}] references unknown resource(s): "
-                    . implode(', ', $unknown)
-                    . '. Check for typos against PERMISSION_GROUPS.'
-                );
-            }
-        }
     }
 
     /**
+     * [FIX 2] upsert instead of N × updateOrCreate.
+     *
      * @param  list<string>  $roles
      */
     private function createRoles(array $roles): void
     {
-        foreach ($roles as $roleName) {
-            Role::updateOrCreate(
-                ['name' => $roleName, 'guard_name' => 'web'],
-                ['name' => $roleName, 'guard_name' => 'web'],
-            );
-        }
+        $now = now();
+
+        Role::upsert(
+            array_map(
+                static fn(string $name): array => [
+                    'name' => $name,
+                    'guard_name' => 'web',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+                $roles,
+            ),
+            ['name', 'guard_name'],
+            ['updated_at'],
+        );
     }
 
     /**
-     * @param  list<string>  $permissions
+     * [FIX 3] sync by permission IDs from a pre-loaded name => id map.
+     *
+     * @param  list<string>                    $permissions
+     * @param  \Illuminate\Support\Collection  $permissionIds  name => id
      */
-    private function syncAdminRole(array $permissions): void
+    private function syncAdminRole(array $permissions, $permissionIds): void
     {
-        Role::findByName(User::ROLE_ADMIN, 'web')
-            ->syncPermissions(Permission::whereIn('name', $permissions)->get());
+        $ids = collect($permissions)
+            ->map(static fn(string $name) => $permissionIds[$name] ?? null)
+            ->filter()
+            ->values();
+
+        Role::findByName(User::ROLE_ADMIN, 'web')->syncPermissions($ids);
     }
 
     /**
-     * @param  list<string>  $validTenantRoles
+     * [FIX 1] baseline is data-driven: a role only gets `dashboard.view` if its
+     * ROLE_ACCESS map actually declares it. The old code hard-coded the grant
+     * for every role, which silently added a permission the map didn't list.
+     *
+     * [FIX 3] syncs by permission IDs from the pre-loaded map.
+     *
+     * @param  list<string>                    $validTenantRoles
+     * @param  \Illuminate\Support\Collection  $permissionIds  name => id
      */
-    private function syncOtherRoles(array $validTenantRoles, string $level): void
+    private function syncOtherRoles(array $validTenantRoles, $permissionIds): void
     {
         foreach ($validTenantRoles as $roleName) {
             if ($roleName === User::ROLE_ADMIN) {
                 continue;
             }
 
-            $resources = self::ROLE_ACCESS[$roleName] ?? null;
+            $resources = self::ROLE_ACCESS[$roleName] ?? [];
 
-            if ($resources === null) {
-                Role::findByName($roleName, 'web')
-                    ->syncPermissions(['dashboard.view']);
-
-                continue;
-            }
-
-            $permissions = ['dashboard.view'];
+            $permissionNames = [];
 
             foreach ($resources as $resource => $actions) {
                 foreach ($actions as $action) {
-                    $permissions[] = "{$resource}.{$action}";
+                    $permissionNames[] = "{$resource}.{$action}";
                 }
             }
 
-            Role::findByName($roleName, 'web')
-                ->syncPermissions(array_values(array_unique($permissions)));
+            // A role with no map at all gets the minimum viable dashboard gate.
+            // (This branch only fires for roles that exist at this level but
+            // have no ROLE_ACCESS entry — guardRoleAccess() already rejects
+            // that case, so this is defensive.)
+            if ($permissionNames === []) {
+                $permissionNames = ['dashboard.view'];
+            }
+
+            $ids = collect($permissionNames)
+                ->unique()
+                ->map(static fn(string $name) => $permissionIds[$name] ?? null)
+                ->filter()
+                ->values();
+
+            Role::findByName($roleName, 'web')->syncPermissions($ids);
         }
     }
 

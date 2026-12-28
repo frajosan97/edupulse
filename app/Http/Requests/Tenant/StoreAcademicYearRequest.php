@@ -2,13 +2,14 @@
 
 namespace App\Http\Requests\Tenant;
 
+use App\Models\AcademicYear;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreAcademicYearRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('create', \App\Models\AcademicYear::class);
+        return $this->user()->can('create', AcademicYear::class) ?? false;
     }
 
     public function rules(): array

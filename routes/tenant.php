@@ -80,6 +80,8 @@ Route::middleware([
 
     Route::get('/', [HomeController::class, 'index'])->name('home');
     Route::inertia('/contact-us', 'contact-us')->name('contact-us');
+    
+    Route::inertia('/applications_home', 'applications/welcome')->name('applications_home');
 
     /*
     |-----------------------------------------------------------------------

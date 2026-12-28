@@ -1,37 +1,26 @@
 import {
     Award,
     BookOpen,
-    CalendarRange,
     FileText,
     GraduationCap,
     LayoutDashboard,
     Wallet,
     BedDouble,
-    CreditCard,
-    HeartHandshake,
     Home,
     Receipt,
     ShieldCheck,
     Stethoscope,
-    Utensils,
 } from "lucide-react";
 
 import type { SidebarMenuGroup } from "./types";
 
 export const studentMenu: SidebarMenuGroup[] = [
-    // ==============================================
-    // Overview (all institution types)
-    // ==============================================
     {
         label: "Overview",
         items: [
             { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
         ],
     },
-
-    // ==============================================
-    // 1) ACADEMICS
-    // ==============================================
     {
         label: "Academics",
         institutionTypes: ["primary", "secondary"],
@@ -51,10 +40,6 @@ export const studentMenu: SidebarMenuGroup[] = [
             { title: "Transcript", href: "/transcript", icon: FileText },
         ],
     },
-
-    // ==============================================
-    // 2) FINANCE (all institution types)
-    // ==============================================
     {
         label: "Finance",
         items: [
@@ -63,10 +48,6 @@ export const studentMenu: SidebarMenuGroup[] = [
             { title: "Invoices", href: "/invoices", icon: FileText },
         ],
     },
-
-    // ==============================================
-    // 3) ACCOMMODATION
-    // ==============================================
     {
         label: "Accommodation",
         institutionTypes: ["college", "university"],

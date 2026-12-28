@@ -12,11 +12,7 @@ class UpdatePathwayRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        /** @var Pathway|null $pathway */
-        $pathway = $this->route('pathway');
-
-        return $pathway !== null
-            && ($this->user()?->can('update', $pathway) ?? false);
+        return $this->user()->can('update', $this->route('pathway')) ?? false;
     }
 
     /**

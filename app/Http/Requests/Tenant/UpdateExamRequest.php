@@ -12,10 +12,7 @@ class UpdateExamRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        $exam = $this->exam();
-
-        return $exam !== null
-            && ($this->user()?->can('update', $exam) ?? false);
+        return $this->user()->can('update', $this->route('exam')) ?? false;
     }
 
     /** @return array<string, mixed> */

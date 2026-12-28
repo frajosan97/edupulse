@@ -2,17 +2,12 @@
 import { Link } from "@inertiajs/react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
-    ArrowUp,
     ArrowUpRight,
-    Copyright,
     Facebook,
-    FileText,
     Instagram,
     Mail,
     MapPin,
-    Network,
     Phone,
-    ShieldCheck,
     Twitter,
     Youtube,
 } from "lucide-react";
@@ -20,18 +15,13 @@ import {
 import { shell } from "@/lib/tokens";
 import { useAppData } from "@/hooks/use-app-data";
 import { getFooterLinks } from "@/lib/footer-links";
+import FooterBottomBar from "./footer-bottom-bar";
 
 const SOCIALS = [
     { icon: Facebook, label: "Facebook", href: "https://facebook.com" },
     { icon: Twitter, label: "Twitter", href: "https://twitter.com" },
     { icon: Instagram, label: "Instagram", href: "https://instagram.com" },
     { icon: Youtube, label: "YouTube", href: "https://youtube.com" },
-] as const;
-
-const LEGAL_LINKS = [
-    { icon: FileText, label: "Terms of Service", href: "/terms" },
-    { icon: ShieldCheck, label: "Privacy Policy", href: "/privacy" },
-    { icon: Network, label: "Sitemap", href: "/sitemap" },
 ] as const;
 
 function sanitizePhoneHref(raw: string): string {
@@ -243,36 +233,7 @@ export default function Footer() {
 
             {/* ── Bottom Bar ── */}
             <div className="border-t border-primary-foreground/20 bg-primary-foreground/5">
-                <div
-                    className={`${shell} flex flex-col items-center justify-between gap-4 py-6 text-sm text-primary-foreground/80 md:flex-row`}
-                >
-                    <p className="flex items-center gap-2 text-center md:text-left">
-                        <Copyright
-                            className="h-4 w-4 shrink-0"
-                            aria-hidden="true"
-                        />
-                        <span>
-                            {new Date().getFullYear()} {platformName}. All
-                            rights reserved.
-                        </span>
-                    </p>
-
-                    <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5">
-                        {LEGAL_LINKS.map(({ icon: Icon, label, href }) => (
-                            <Link
-                                key={label}
-                                href={href}
-                                className="inline-flex items-center gap-1.5 rounded-none text-primary-foreground/80 transition-colors duration-150 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
-                            >
-                                <Icon
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                />
-                                <span>{label}</span>
-                            </Link>
-                        ))}
-                    </div>
-                </div>
+                <FooterBottomBar platformName={platformName} />
             </div>
         </footer>
     );
