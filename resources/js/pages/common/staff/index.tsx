@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     BadgeCheck,
     Briefcase,
+    Download,
     Eye,
+    FileSpreadsheet,
+    FileText,
     Loader2,
     Mail,
     Pencil,
@@ -30,6 +33,12 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
     Select,
     SelectContent,
     SelectItem,
@@ -42,17 +51,15 @@ import type {
     DataTableFilters,
     RouteAction,
 } from "@/types/data-table";
-
 import type { PaginatedData } from "@/types";
-
 import { cn } from "@/lib/utils";
-
 import {
     index as staffIndex,
     create as staffCreate,
     show as staffShow,
     edit as staffEdit,
     destroy as staffDestroy,
+    exportPdf as staffExportPdf,
 } from "@/routes/staff";
 
 /* -------------------------------------------------------------------------- */
@@ -60,7 +67,6 @@ import {
 /* -------------------------------------------------------------------------- */
 
 type StaffRole = "admin" | "sales" | "teacher" | "finance";
-
 type StaffStatus = "pending" | "active" | "inactive" | "suspended";
 
 interface StaffRoleRef {
@@ -116,6 +122,7 @@ interface Props {
         delete: boolean;
         restore: boolean;
         forceDelete: boolean;
+        export?: boolean;
     };
 }
 
@@ -127,6 +134,21 @@ const DEFAULT_FILTERS: StaffFiltersFull = {
     dir: "desc",
     per_page: 15,
 };
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
+}
 
 /* -------------------------------------------------------------------------- */
 /* Avatar                                                                     */
@@ -307,9 +329,10 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
 
     const [deleteTarget, setDeleteTarget] = useState<StaffMember | null>(null);
     const [deleting, setDeleting] = useState(false);
+    const [exporting, setExporting] = useState(false);
 
     /* ---------------------------------------------------------------------- */
-    /* Flash messages (Inertia::flash('toast', …) shape)                      */
+    /* Flash messages                                                         */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
@@ -329,7 +352,7 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
     }, [flash?.toast, flash?.success, flash?.error]);
 
     /* ---------------------------------------------------------------------- */
-    /* Delete                                                                  */
+    /* Delete                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const confirmDelete = useCallback(() => {
@@ -345,7 +368,7 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Filters                                                                 */
+    /* Filters                                                                */
     /* ---------------------------------------------------------------------- */
 
     const setFilter = useCallback(
@@ -381,8 +404,116 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
         [resolvedFilters],
     );
 
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="status"
+                value={resolvedFilters.status || "all"}
+                onValueChange={(value) =>
+                    setFilter({
+                        status: value === "all" ? "" : (value as StaffStatus),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Status" />
+                </SelectTrigger>
+
+                <SelectContent>
+                    <SelectItem value="all">All statuses</SelectItem>
+                    {(options.statuses ?? []).map((s) => (
+                        <SelectItem key={s.value} value={s.value}>
+                            {s.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="role"
+                value={resolvedFilters.role || "all"}
+                onValueChange={(value) =>
+                    setFilter({
+                        role: value === "all" ? "" : (value as StaffRole),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by role"
+                    className="h-9 w-[160px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Role" />
+                </SelectTrigger>
+
+                <SelectContent>
+                    <SelectItem value="all">All roles</SelectItem>
+                    {(options.roles ?? []).map((r) => (
+                        <SelectItem key={r.value} value={r.value}>
+                            {r.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedFilters.status,
+            resolvedFilters.role,
+            options.statuses,
+            options.roles,
+            setFilter,
+        ],
+    );
+
     /* ---------------------------------------------------------------------- */
-    /* DataTable route                                                         */
+    /* Export                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const exportQuery = useMemo(() => {
+        return compactParams({
+            search: resolvedFilters.search,
+            status: resolvedFilters.status,
+            role: resolvedFilters.role,
+            sort: resolvedFilters.sort,
+            dir: resolvedFilters.dir,
+        });
+    }, [resolvedFilters]);
+
+    const handleExport = useCallback(
+        (format: "pdf" | "excel") => {
+            if (exporting) return;
+
+            setExporting(true);
+
+            const url =
+                format === "pdf"
+                    ? staffExportPdf({ query: exportQuery }).url
+                    : `/staff/export-excel${
+                          Object.keys(exportQuery).length
+                              ? `?${new URLSearchParams(
+                                    Object.entries(exportQuery).map(
+                                        ([k, v]) => [k, String(v)],
+                                    ),
+                                ).toString()}`
+                              : ""
+                      }`;
+
+            const a = document.createElement("a");
+            a.href = url;
+            a.rel = "noopener";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+
+            window.setTimeout(() => setExporting(false), 1500);
+        },
+        [exportQuery, exporting],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* DataTable route                                                        */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -399,7 +530,7 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Columns                                                                 */
+    /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
 
     const columns = useMemo<DataTableColumn<StaffMember>[]>(
@@ -477,13 +608,15 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters =
         !!resolvedFilters.search ||
         !!resolvedFilters.status ||
         !!resolvedFilters.role;
+
+    const canExport = can.export !== false;
 
     return (
         <>
@@ -504,14 +637,58 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
                         </p>
                     }
                     actions={
-                        can.create ? (
-                            <Button asChild>
-                                <Link href={staffCreate().url}>
-                                    <Plus className="mr-2 h-4 w-4" />
-                                    Add staff member
-                                </Link>
-                            </Button>
-                        ) : null
+                        <div className="flex flex-wrap items-center gap-2">
+                            {canExport && (
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            disabled={exporting}
+                                        >
+                                            {exporting ? (
+                                                <>
+                                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                                    Exporting…
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Download className="mr-2 h-4 w-4" />
+                                                    Export
+                                                </>
+                                            )}
+                                        </Button>
+                                    </DropdownMenuTrigger>
+
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem
+                                            onSelect={() => handleExport("pdf")}
+                                        >
+                                            <FileText className="mr-2 h-4 w-4" />
+                                            Download PDF
+                                        </DropdownMenuItem>
+
+                                        <DropdownMenuItem
+                                            onSelect={() =>
+                                                handleExport("excel")
+                                            }
+                                        >
+                                            <FileSpreadsheet className="mr-2 h-4 w-4" />
+                                            Download Excel
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            )}
+
+                            {can.create ? (
+                                <Button asChild>
+                                    <Link href={staffCreate().url}>
+                                        <Plus className="mr-2 h-4 w-4" />
+                                        Add staff member
+                                    </Link>
+                                </Button>
+                            ) : null}
+                        </div>
                     }
                 />
 
@@ -520,6 +697,8 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(user) => user.id}
                     searchPlaceholder="Search by name, email, phone…"
                     emptyIcon={UserRound}
@@ -530,78 +709,16 @@ export default function StaffIndex({ users, filters, options, can }: Props) {
                             : "Get started by adding your first staff member."
                     }
                     emptyAction={
-                        can.create ? (
+                        !hasActiveFilters && can.create ? (
                             <Button asChild size="sm">
                                 <Link href={staffCreate().url}>
                                     <Plus className="mr-2 h-4 w-4" />
                                     Add staff member
                                 </Link>
                             </Button>
-                        ) : null
+                        ) : undefined
                     }
-                    toolbar={
-                        <>
-                            <Select
-                                value={resolvedFilters.status || "all"}
-                                onValueChange={(value) =>
-                                    setFilter({
-                                        status:
-                                            value === "all"
-                                                ? ""
-                                                : (value as StaffStatus),
-                                    })
-                                }
-                            >
-                                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
-                                    <SelectValue placeholder="Status" />
-                                </SelectTrigger>
-
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        All statuses
-                                    </SelectItem>
-                                    {(options.statuses ?? []).map((s) => (
-                                        <SelectItem
-                                            key={s.value}
-                                            value={s.value}
-                                        >
-                                            {s.label}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-
-                            <Select
-                                value={resolvedFilters.role || "all"}
-                                onValueChange={(value) =>
-                                    setFilter({
-                                        role:
-                                            value === "all"
-                                                ? ""
-                                                : (value as StaffRole),
-                                    })
-                                }
-                            >
-                                <SelectTrigger className="h-9 w-[160px] border-border bg-muted/50">
-                                    <SelectValue placeholder="Role" />
-                                </SelectTrigger>
-
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        All roles
-                                    </SelectItem>
-                                    {(options.roles ?? []).map((r) => (
-                                        <SelectItem
-                                            key={r.value}
-                                            value={r.value}
-                                        >
-                                            {r.label}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </>
-                    }
+                    toolbar={toolbarFilters}
                     actions={(user) => (
                         <>
                             {can.update && (

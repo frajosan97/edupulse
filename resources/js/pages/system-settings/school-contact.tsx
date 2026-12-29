@@ -132,19 +132,15 @@ export default function SchoolContactIndex({
 
         router.delete(destroySchoolContact(deleteTarget.id).url, {
             preserveScroll: true,
-
             onSuccess: () => {
                 setDeleteTarget(null);
             },
-
             onError: () => {
                 toast.error("Failed to delete contact.");
             },
-
             onFinish: () => {
                 setDeleting(false);
             },
-
             onStart: () => {
                 setDeleting(true);
             },
@@ -152,7 +148,7 @@ export default function SchoolContactIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* DataTable route                                                        */
+    /* DataTable route & filters                                              */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -168,6 +164,15 @@ export default function SchoolContactIndex({
         [],
     );
 
+    const resolvedFilters = useMemo<SchoolContactTableFilters>(
+        () => ({
+            ...(filters ?? {}),
+            sort: "",
+            dir: "asc",
+        }),
+        [filters],
+    );
+
     /* ---------------------------------------------------------------------- */
     /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
@@ -180,7 +185,6 @@ export default function SchoolContactIndex({
                 sortable: false,
                 icon: Contact,
                 headerClassName: "w-[18%]",
-
                 cell: (contact) => {
                     const Icon = typeIcon(contact.contact_type);
 
@@ -197,21 +201,18 @@ export default function SchoolContactIndex({
                     );
                 },
             },
-
             {
                 key: "value",
                 label: "Value",
                 sortable: false,
                 icon: Info,
                 headerClassName: "w-[30%]",
-
                 cell: (contact) => (
                     <span className="text-muted-foreground">
                         {contact.value}
                     </span>
                 ),
             },
-
             {
                 key: "label",
                 label: "Label",
@@ -219,21 +220,18 @@ export default function SchoolContactIndex({
                 icon: Tag,
                 headerClassName: "hidden w-[22%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (contact) => (
                     <span className="text-muted-foreground">
                         {contact.label ?? "—"}
                     </span>
                 ),
             },
-
             {
                 key: "status",
                 label: "Status",
                 sortable: false,
                 icon: Star,
                 headerClassName: "w-[18%]",
-
                 cell: (contact) => (
                     <div className="flex flex-wrap gap-1">
                         {contact.is_active ? (
@@ -280,19 +278,23 @@ export default function SchoolContactIndex({
 
                 <DataTable<SchoolContact, SchoolContactTableFilters>
                     paginator={contacts}
-                    filters={{ ...filters, sort: "", dir: "asc" }}
+                    filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort=""
+                    defaultDir="asc"
                     rowKey={(contact) => contact.id}
                     searchPlaceholder="Search contacts…"
                     emptyIcon={Contact}
                     emptyTitle="No contacts yet"
                     emptyDescription="Add your first contact to get started."
                     emptyAction={
-                        <Button size="sm" onClick={openCreate}>
-                            <Plus className="mr-2 h-4 w-4" />
-                            Add contact
-                        </Button>
+                        !resolvedFilters.search ? (
+                            <Button size="sm" onClick={openCreate}>
+                                <Plus className="mr-2 h-4 w-4" />
+                                Add contact
+                            </Button>
+                        ) : undefined
                     }
                     actions={(contact) => (
                         <>

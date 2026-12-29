@@ -29,7 +29,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -131,66 +130,6 @@ function ActiveBadge({ active }: { active: boolean }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface StreamFilterBarProps {
-    filters: StreamFilters;
-    routeAction: RouteAction;
-}
-
-function StreamFilterBar({ filters, routeAction }: StreamFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<StreamFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={
-                    filters.is_active === ""
-                        ? NONE
-                        : filters.is_active
-                          ? "true"
-                          : "false"
-                }
-                onValueChange={(value) =>
-                    apply({
-                        is_active:
-                            value === NONE
-                                ? ""
-                                : value === "true"
-                                  ? true
-                                  : false,
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[140px] border-border bg-muted/50">
-                    <SelectValue placeholder="Any status" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any status</SelectItem>
-                    <SelectItem value="true">Active</SelectItem>
-                    <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -235,6 +174,60 @@ export default function StreamIndex({ streams, filters, can }: Props) {
                 streamsIndex({ query: (params ?? {}) as QueryParams }).url,
         }),
         [],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<StreamFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[140px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [resolvedFilters.is_active, applyFilter],
     );
 
     const openCreate = useCallback(() => {
@@ -352,6 +345,8 @@ export default function StreamIndex({ streams, filters, can }: Props) {
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(s) => s.id}
                     searchPlaceholder="Search by name or code..."
                     emptyIcon={Users}
@@ -362,18 +357,13 @@ export default function StreamIndex({ streams, filters, can }: Props) {
                             : "There are no streams yet. Create one to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" /> Add Stream
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <StreamFilterBar
-                            filters={resolvedFilters}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(s) => (
                         <>
                             {can.update && (

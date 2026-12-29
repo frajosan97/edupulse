@@ -87,119 +87,6 @@ function compactParams(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface SchoolImageFilterBarProps {
-    filters: SchoolImageTableFilters;
-    routeAction: RouteAction;
-}
-
-function SchoolImageFilterBar({
-    filters,
-    routeAction,
-}: SchoolImageFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<SchoolImageTableFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.image_type || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        image_type: value === NONE ? "" : (value as ImageType),
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[160px] border-border bg-muted/50">
-                    <SelectValue placeholder="All types" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All types</SelectItem>
-                    {IMAGE_TYPE_OPTIONS.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={
-                    filters.is_active === "" || filters.is_active === undefined
-                        ? NONE
-                        : filters.is_active
-                          ? "true"
-                          : "false"
-                }
-                onValueChange={(value) =>
-                    apply({
-                        is_active:
-                            value === NONE
-                                ? ""
-                                : value === "true"
-                                  ? true
-                                  : false,
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
-                    <SelectValue placeholder="Any status" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any status</SelectItem>
-                    <SelectItem value="true">Active</SelectItem>
-                    <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={
-                    filters.is_public === "" || filters.is_public === undefined
-                        ? NONE
-                        : filters.is_public
-                          ? "true"
-                          : "false"
-                }
-                onValueChange={(value) =>
-                    apply({
-                        is_public:
-                            value === NONE
-                                ? ""
-                                : value === "true"
-                                  ? true
-                                  : false,
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
-                    <SelectValue placeholder="Visibility" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any visibility</SelectItem>
-                    <SelectItem value="true">Public</SelectItem>
-                    <SelectItem value="false">Private</SelectItem>
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -261,7 +148,7 @@ export default function SchoolImageIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* DataTable route                                                        */
+    /* DataTable route & filters                                              */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -277,10 +164,6 @@ export default function SchoolImageIndex({
         [],
     );
 
-    /* ---------------------------------------------------------------------- */
-    /* Normalized filters                                                     */
-    /* ---------------------------------------------------------------------- */
-
     const resolvedFilters = useMemo<SchoolImageTableFilters>(
         () => ({
             ...(filters ?? {}),
@@ -288,6 +171,134 @@ export default function SchoolImageIndex({
             dir: filters?.dir ?? "asc",
         }),
         [filters],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<SchoolImageTableFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="image_type"
+                value={resolvedFilters.image_type || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        image_type: value === NONE ? "" : (value as ImageType),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by image type"
+                    className="h-9 w-[160px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="All types" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All types</SelectItem>
+                    {IMAGE_TYPE_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === "" ||
+                    resolvedFilters.is_active === undefined
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_public"
+                value={
+                    resolvedFilters.is_public === "" ||
+                    resolvedFilters.is_public === undefined
+                        ? NONE
+                        : resolvedFilters.is_public
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_public:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by visibility"
+                    className="h-9 w-[145px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any visibility" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any visibility</SelectItem>
+                    <SelectItem value="true">Public</SelectItem>
+                    <SelectItem value="false">Private</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedFilters.image_type,
+            resolvedFilters.is_active,
+            resolvedFilters.is_public,
+            applyFilter,
+        ],
+    );
+
+    const hasActiveFilters = Boolean(
+        resolvedFilters.search ||
+        resolvedFilters.image_type ||
+        (resolvedFilters.is_active !== "" &&
+            resolvedFilters.is_active !== undefined) ||
+        (resolvedFilters.is_public !== "" &&
+            resolvedFilters.is_public !== undefined),
     );
 
     /* ---------------------------------------------------------------------- */
@@ -302,7 +313,6 @@ export default function SchoolImageIndex({
                 sortable: false,
                 icon: ImageIcon,
                 headerClassName: "w-[80px]",
-
                 cell: (image) => (
                     <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-md border bg-muted">
                         {image.url ? (
@@ -318,21 +328,18 @@ export default function SchoolImageIndex({
                     </div>
                 ),
             },
-
             {
                 key: "image_type",
                 label: "Type",
                 sortable: false,
                 icon: Tags,
                 headerClassName: "w-[16%]",
-
                 cell: (image) => (
                     <span className="font-medium">
                         {typeLabel(image.image_type)}
                     </span>
                 ),
             },
-
             {
                 key: "alt_text",
                 label: "Alt / Caption",
@@ -340,7 +347,6 @@ export default function SchoolImageIndex({
                 icon: AlignLeft,
                 headerClassName: "hidden w-[26%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (image) => (
                     <div className="flex flex-col">
                         <span className="text-sm text-foreground">
@@ -354,7 +360,6 @@ export default function SchoolImageIndex({
                     </div>
                 ),
             },
-
             {
                 key: "dimensions",
                 label: "Dimensions",
@@ -362,7 +367,6 @@ export default function SchoolImageIndex({
                 icon: Ruler,
                 headerClassName: "hidden w-[16%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (image) => (
                     <div className="flex flex-col text-xs text-muted-foreground">
                         <span>
@@ -374,14 +378,12 @@ export default function SchoolImageIndex({
                     </div>
                 ),
             },
-
             {
                 key: "status",
                 label: "Status",
                 sortable: false,
                 icon: FileImage,
                 headerClassName: "w-[18%]",
-
                 cell: (image) => (
                     <div className="flex flex-wrap gap-1">
                         {image.is_active ? (
@@ -431,23 +433,26 @@ export default function SchoolImageIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort=""
+                    defaultDir="asc"
                     rowKey={(image) => image.id}
                     searchPlaceholder="Search by alt text, caption or path…"
                     emptyIcon={Images}
                     emptyTitle="No images yet"
-                    emptyDescription="Upload your first image to get started."
+                    emptyDescription={
+                        hasActiveFilters
+                            ? "No images match your current filters."
+                            : "Upload your first image to get started."
+                    }
                     emptyAction={
-                        <Button size="sm" onClick={openCreate}>
-                            <Plus className="mr-2 h-4 w-4" />
-                            Add image
-                        </Button>
+                        !hasActiveFilters ? (
+                            <Button size="sm" onClick={openCreate}>
+                                <Plus className="mr-2 h-4 w-4" />
+                                Add image
+                            </Button>
+                        ) : undefined
                     }
-                    toolbar={
-                        <SchoolImageFilterBar
-                            filters={resolvedFilters}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(image) => (
                         <>
                             <Button

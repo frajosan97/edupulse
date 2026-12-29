@@ -1,11 +1,11 @@
 import { Head, router, usePage } from "@inertiajs/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+    Award,
     BookOpen,
     CalendarRange,
     CheckCircle2,
     Download,
-    FileText,
     GraduationCap,
     Loader2,
     User,
@@ -23,7 +23,6 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
     Select,
     SelectContent,
@@ -40,7 +39,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 
-import { index as transcriptsIndex } from "@/routes/transcripts";
+import { index as certificatesIndex } from "@/routes/certificates";
 
 import type { StudentIndexRow } from "@/types/student";
 import type { PaginatedData } from "@/types";
@@ -55,7 +54,7 @@ interface AcademicYearOption {
     code: string;
 }
 
-interface TranscriptFilters extends DataTableFilters {
+interface CertificateFilters extends DataTableFilters {
     search: string;
     academic_year_id: string;
 }
@@ -65,7 +64,7 @@ interface Props {
     options: {
         academicYears: AcademicYearOption[];
     };
-    filters?: Partial<TranscriptFilters>;
+    filters?: Partial<CertificateFilters>;
 }
 
 type QueryParams = Record<string, string | number | boolean>;
@@ -84,7 +83,7 @@ interface BulkResponse {
 /* Constants                                                                  */
 /* -------------------------------------------------------------------------- */
 
-const DEFAULT_FILTERS: TranscriptFilters = {
+const DEFAULT_FILTERS: CertificateFilters = {
     search: "",
     academic_year_id: "",
     sort: "name",
@@ -99,8 +98,8 @@ const NONE = "__none__";
 /* -------------------------------------------------------------------------- */
 
 function resolveFilters(
-    filters?: Partial<TranscriptFilters>,
-): TranscriptFilters {
+    filters?: Partial<CertificateFilters>,
+): CertificateFilters {
     return {
         search: filters?.search ?? "",
         academic_year_id: filters?.academic_year_id
@@ -157,56 +156,6 @@ function csrfToken(): string {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar                                                                    */
-/* -------------------------------------------------------------------------- */
-
-function TranscriptFilterBar({
-    filters,
-    academicYears,
-    routeAction,
-}: {
-    filters: TranscriptFilters;
-    academicYears: AcademicYearOption[];
-    routeAction: RouteAction;
-}) {
-    const apply = useCallback(
-        (patch: Partial<TranscriptFilters>) => {
-            const next = compactParams({ ...filters, ...patch, page: "" });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.academic_year_id || NONE}
-                onValueChange={(value) =>
-                    apply({ academic_year_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
-                    <CalendarRange className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                    <SelectValue placeholder="All academic years" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All academic years</SelectItem>
-                    {academicYears.map((year) => (
-                        <SelectItem key={year.id} value={String(year.id)}>
-                            {year.name} ({year.code})
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Bulk dialog — synchronous, no polling                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -243,7 +192,7 @@ function BulkDialog({
         setSubmitting(true);
 
         try {
-            const res = await fetch("/transcripts/bulk", {
+            const res = await fetch("/certificates/bulk", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -252,7 +201,7 @@ function BulkDialog({
                 },
                 body: JSON.stringify({
                     student_ids: selectedIds,
-                    academic_year_id: yearId || null,
+                    academic_year_id: yearId && yearId !== NONE ? yearId : null,
                     mode,
                 }),
             });
@@ -261,14 +210,14 @@ function BulkDialog({
             setResult(data);
 
             if (data.status === "failed") {
-                toast.error(data.error ?? "Failed to generate transcripts.");
+                toast.error(data.error ?? "Failed to generate certificates.");
             } else {
                 toast.success(
-                    `Generated ${data.done ?? data.total ?? 0} transcript(s).`,
+                    `Generated ${data.done ?? data.total ?? 0} certificate(s).`,
                 );
             }
         } catch {
-            toast.error("Failed to generate transcripts.");
+            toast.error("Failed to generate certificates.");
             setResult({
                 batch_id: "",
                 status: "failed",
@@ -285,7 +234,7 @@ function BulkDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Generate transcripts</DialogTitle>
+                    <DialogTitle>Generate certificates</DialogTitle>
                     <DialogDescription>
                         {selectedIds.length} student(s) selected.
                     </DialogDescription>
@@ -350,7 +299,7 @@ function BulkDialog({
                                     <strong>
                                         {result.done ?? result.total ?? 0}
                                     </strong>{" "}
-                                    transcript(s).
+                                    certificate(s).
                                 </p>
                                 {result.failures &&
                                     result.failures.length > 0 && (
@@ -400,7 +349,7 @@ function BulkDialog({
                             {canDownload && (
                                 <Button asChild>
                                     <a
-                                        href={`/transcripts/bulk/${result.batch_id}/download`}
+                                        href={`/certificates/bulk/${result.batch_id}/download`}
                                     >
                                         <Download className="mr-2 h-4 w-4" />
                                         Download ZIP
@@ -419,7 +368,7 @@ function BulkDialog({
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
-export default function TranscriptsIndex({
+export default function CertificatesIndex({
     students,
     options,
     filters,
@@ -436,23 +385,17 @@ export default function TranscriptsIndex({
     const resolvedFilters = useMemo(() => resolveFilters(filters), [filters]);
 
     const [viewingId, setViewingId] = useState<number | null>(null);
-    const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+    const [selectedIds, setSelectedIds] = useState<number[]>([]);
     const [bulkOpen, setBulkOpen] = useState(false);
 
-    const pageIds = useMemo(
-        () => students.data.map((s) => s.id),
-        [students.data],
-    );
-
-    const allOnPageSelected =
-        pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
-
-    const someOnPageSelected =
-        pageIds.some((id) => selectedIds.has(id)) && !allOnPageSelected;
+    /* ---------------------------------------------------------------------- */
+    /* Notifications                                                          */
+    /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
         const notification = flash?.toast;
         if (!notification?.message) return;
+
         switch (notification.type) {
             case "success":
                 toast.success(notification.message);
@@ -468,42 +411,79 @@ export default function TranscriptsIndex({
         }
     }, [flash?.toast?.message, flash?.toast?.type]);
 
+    /* ---------------------------------------------------------------------- */
+    /* Routes & Filter Handlers                                               */
+    /* ---------------------------------------------------------------------- */
+
     const routeAction: RouteAction = useMemo(
         () => ({
             url: (params) =>
-                transcriptsIndex({ query: (params ?? {}) as QueryParams }).url,
+                certificatesIndex({ query: (params ?? {}) as QueryParams }).url,
         }),
         [],
     );
 
-    const toggleSelection = useCallback((id: number) => {
-        setSelectedIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            return next;
-        });
-    }, []);
+    const applyFilter = useCallback(
+        (patch: Partial<CertificateFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
 
-    const toggleSelectAllOnPage = useCallback(() => {
-        setSelectedIds((prev) => {
-            const next = new Set(prev);
-            if (allOnPageSelected) {
-                pageIds.forEach((id) => next.delete(id));
-            } else {
-                pageIds.forEach((id) => next.add(id));
-            }
-            return next;
-        });
-    }, [allOnPageSelected, pageIds]);
+    const toolbarFilters = useMemo(() => {
+        const items = [];
 
-    const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+        if (options.academicYears.length > 0) {
+            items.push(
+                <Select
+                    key="academic_year_id"
+                    value={resolvedFilters.academic_year_id || NONE}
+                    onValueChange={(value) =>
+                        applyFilter({
+                            academic_year_id: value === NONE ? "" : value,
+                        })
+                    }
+                >
+                    <SelectTrigger
+                        aria-label="Filter by academic year"
+                        className="h-9 w-[220px] border-border bg-background text-sm"
+                    >
+                        <CalendarRange className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <SelectValue placeholder="All academic years" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All academic years</SelectItem>
+                        {options.academicYears.map((year) => (
+                            <SelectItem key={year.id} value={String(year.id)}>
+                                {year.name} ({year.code})
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
 
-    const viewTranscript = useCallback(
+        return items;
+    }, [resolvedFilters.academic_year_id, options.academicYears, applyFilter]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Navigation                                                             */
+    /* ---------------------------------------------------------------------- */
+
+    const viewCertificate = useCallback(
         (student: StudentIndexRow) => {
             setViewingId(student.id);
             router.visit(
-                `/transcripts/students/${student.id}${
+                `/certificates/students/${student.id}${
                     resolvedFilters.academic_year_id
                         ? `?academic_year_id=${resolvedFilters.academic_year_id}`
                         : ""
@@ -517,35 +497,12 @@ export default function TranscriptsIndex({
         [resolvedFilters.academic_year_id],
     );
 
+    /* ---------------------------------------------------------------------- */
+    /* Columns                                                                */
+    /* ---------------------------------------------------------------------- */
+
     const columns: DataTableColumn<StudentIndexRow>[] = useMemo(
         () => [
-            {
-                key: "__select",
-                label: (
-                    <Checkbox
-                        checked={
-                            allOnPageSelected
-                                ? true
-                                : someOnPageSelected
-                                  ? "indeterminate"
-                                  : false
-                        }
-                        onCheckedChange={toggleSelectAllOnPage}
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label="Select all students on this page"
-                    />
-                ),
-                sortable: false,
-                headerClassName: "w-[40px]",
-                cell: (student) => (
-                    <Checkbox
-                        checked={selectedIds.has(student.id)}
-                        onCheckedChange={() => toggleSelection(student.id)}
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={`Select ${student.name ?? "student"}`}
-                    />
-                ),
-            },
             {
                 key: "name",
                 label: "Student",
@@ -606,80 +563,88 @@ export default function TranscriptsIndex({
                 ),
             },
         ],
-        [
-            selectedIds,
-            toggleSelection,
-            toggleSelectAllOnPage,
-            allOnPageSelected,
-            someOnPageSelected,
-        ],
+        [],
     );
+
+    /* ---------------------------------------------------------------------- */
+    /* Active filters                                                         */
+    /* ---------------------------------------------------------------------- */
+
+    const hasActiveFilters = Boolean(
+        resolvedFilters.search || resolvedFilters.academic_year_id,
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Render                                                                 */
+    /* ---------------------------------------------------------------------- */
 
     return (
         <>
-            <Head title="Transcripts" />
+            <Head title="Certificates" />
 
             <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
                 <PageHeader
-                    title="Transcripts"
+                    title="Certificates"
                     icon={
                         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground ring-1 ring-primary/20">
-                            <FileText className="h-6 w-6" />
+                            <Award className="h-6 w-6" />
                         </div>
                     }
                     meta={
                         <p className="text-sm text-muted-foreground">
-                            {students.total} student(s) · View academic
-                            transcripts.
+                            {students.total} student(s) · Issue academic
+                            certificates.
                         </p>
                     }
                 />
 
-                {selectedIds.size > 0 && (
-                    <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-4 py-2">
-                        <span className="text-sm font-medium">
-                            {selectedIds.size} student(s) selected
-                        </span>
-                        <div className="flex items-center gap-2">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={clearSelection}
-                            >
-                                Clear
-                            </Button>
-                            <Button size="sm" onClick={() => setBulkOpen(true)}>
-                                <FileText className="mr-2 h-4 w-4" />
-                                Generate transcripts
-                            </Button>
-                        </div>
-                    </div>
-                )}
-
-                <DataTable<StudentIndexRow, TranscriptFilters>
+                <DataTable<StudentIndexRow, CertificateFilters>
                     paginator={students}
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(student) => student.id}
                     searchPlaceholder="Search by admission number, name or email..."
-                    emptyIcon={FileText}
+                    emptyIcon={Award}
                     emptyTitle="No students found"
-                    emptyDescription="There are no students available for transcripts yet."
-                    toolbar={
-                        <TranscriptFilterBar
-                            filters={resolvedFilters}
-                            academicYears={options.academicYears}
-                            routeAction={routeAction}
-                        />
+                    emptyDescription={
+                        hasActiveFilters
+                            ? "No students match your current filters. Try adjusting your search."
+                            : "There are no students available for certificates yet."
                     }
+                    toolbar={toolbarFilters}
+                    selection={{
+                        selectedRowKeys: selectedIds,
+                        onChange: (keys) =>
+                            setSelectedIds(keys.map((k) => Number(k))),
+                        bulkActions: (_keys, clear) => (
+                            <>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={clear}
+                                >
+                                    Clear
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    onClick={() => setBulkOpen(true)}
+                                >
+                                    <Award className="mr-2 h-4 w-4" />
+                                    Generate certificates
+                                </Button>
+                            </>
+                        ),
+                    }}
                     actions={(student) => (
                         <Button
                             size="sm"
                             variant="outline"
                             disabled={viewingId === student.id}
-                            onClick={() => viewTranscript(student)}
-                            aria-label={`View transcript for ${student.name ?? "student"}`}
+                            onClick={() => viewCertificate(student)}
+                            aria-label={`View certificate for ${student.name ?? "student"}`}
                         >
                             {viewingId === student.id ? (
                                 <>
@@ -688,8 +653,8 @@ export default function TranscriptsIndex({
                                 </>
                             ) : (
                                 <>
-                                    <FileText className="mr-2 h-4 w-4" />
-                                    View transcript
+                                    <Award className="mr-2 h-4 w-4" />
+                                    View certificate
                                 </>
                             )}
                         </Button>
@@ -700,7 +665,7 @@ export default function TranscriptsIndex({
             <BulkDialog
                 open={bulkOpen}
                 onOpenChange={setBulkOpen}
-                selectedIds={Array.from(selectedIds)}
+                selectedIds={selectedIds}
                 academicYears={options.academicYears}
                 defaultYearId={resolvedFilters.academic_year_id || NONE}
             />
@@ -708,9 +673,9 @@ export default function TranscriptsIndex({
     );
 }
 
-TranscriptsIndex.layout = {
+CertificatesIndex.layout = {
     breadcrumbs: [
         { title: "Academics", href: "#" },
-        { title: "Transcripts", href: "/transcripts" },
+        { title: "Certificates", href: "/certificates" },
     ],
 };

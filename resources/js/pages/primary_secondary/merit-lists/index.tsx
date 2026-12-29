@@ -25,6 +25,10 @@ import {
 import { index as meritListsIndex } from "@/routes/merit-lists";
 import { index as reportCardsIndex } from "@/routes/report-cards";
 
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
 interface CurriculumRef {
     id: number;
     name: string;
@@ -64,6 +68,10 @@ interface Props {
 
 type QueryParams = Record<string, string | number | boolean>;
 
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
 const NONE = "__none__";
 
 const DEFAULT_FILTERS: MeritListFilters = {
@@ -73,6 +81,10 @@ const DEFAULT_FILTERS: MeritListFilters = {
     dir: "asc",
     per_page: 15,
 };
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
 
 function resolveFilters(filters?: Partial<MeritListFilters>): MeritListFilters {
     const yearId = Number(filters?.academic_year_id);
@@ -110,65 +122,9 @@ function compactParams(values: Record<string, unknown>): QueryParams {
     return params;
 }
 
-interface FilterBarProps {
-    filters: MeritListFilters;
-    academicYears: AcademicYear[];
-    routeAction: RouteAction;
-}
-
-function MeritListFilterBar({
-    filters,
-    academicYears,
-    routeAction,
-}: FilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<MeritListFilters>) => {
-            router.get(
-                routeAction.url({}),
-                compactParams({
-                    ...filters,
-                    ...patch,
-                    page: "",
-                }),
-                {
-                    preserveState: true,
-                    preserveScroll: true,
-                    replace: true,
-                },
-            );
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <Select
-            value={
-                filters.academic_year_id === ""
-                    ? NONE
-                    : String(filters.academic_year_id)
-            }
-            onValueChange={(value) =>
-                apply({
-                    academic_year_id: value === NONE ? "" : Number(value),
-                })
-            }
-        >
-            <SelectTrigger className="h-9 w-[190px]">
-                <SelectValue placeholder="Academic year" />
-            </SelectTrigger>
-
-            <SelectContent>
-                <SelectItem value={NONE}>All academic years</SelectItem>
-                {academicYears.map((year) => (
-                    <SelectItem key={year.id} value={String(year.id)}>
-                        {year.name}
-                        {year.code ? ` (${year.code})` : ""}
-                    </SelectItem>
-                ))}
-            </SelectContent>
-        </Select>
-    );
-}
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
 
 export default function MeritListIndex({ classes, options, filters }: Props) {
     const { flash } = usePage<{
@@ -212,6 +168,61 @@ export default function MeritListIndex({ classes, options, filters }: Props) {
     );
 
     const academicYears = options?.academicYears ?? [];
+
+    const applyFilter = useCallback(
+        (patch: Partial<MeritListFilters>) => {
+            router.get(
+                routeAction.url({}),
+                compactParams({
+                    ...resolvedFilters,
+                    ...patch,
+                    page: "",
+                }),
+                {
+                    preserveState: true,
+                    preserveScroll: true,
+                    replace: true,
+                },
+            );
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="academic_year_id"
+                value={
+                    resolvedFilters.academic_year_id === ""
+                        ? NONE
+                        : String(resolvedFilters.academic_year_id)
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        academic_year_id: value === NONE ? "" : Number(value),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by academic year"
+                    className="h-9 w-[200px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Academic year" />
+                </SelectTrigger>
+
+                <SelectContent>
+                    <SelectItem value={NONE}>All academic years</SelectItem>
+                    {academicYears.map((year) => (
+                        <SelectItem key={year.id} value={String(year.id)}>
+                            {year.name}
+                            {year.code ? ` (${year.code})` : ""}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+        ],
+        [resolvedFilters.academic_year_id, academicYears, applyFilter],
+    );
 
     const hasActiveFilters = Boolean(
         resolvedFilters.search || resolvedFilters.academic_year_id !== "",
@@ -334,6 +345,8 @@ export default function MeritListIndex({ classes, options, filters }: Props) {
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(classroom) => classroom.id}
                     searchPlaceholder="Search classes, curriculum..."
                     emptyIcon={BarChart3}
@@ -343,13 +356,7 @@ export default function MeritListIndex({ classes, options, filters }: Props) {
                             ? "No classes match your filters. Adjust your search or academic year."
                             : "There are currently no classes available for performance analysis."
                     }
-                    toolbar={
-                        <MeritListFilterBar
-                            filters={resolvedFilters}
-                            academicYears={academicYears}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(classroom) => (
                         <Button
                             size="sm"

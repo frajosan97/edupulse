@@ -28,7 +28,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -136,91 +135,6 @@ function ActiveBadge({ active }: { active: boolean }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface PathwayFilterBarProps {
-    filters: PathwayFilters;
-    curricula: CurriculumRef[];
-    routeAction: RouteAction;
-}
-
-function PathwayFilterBar({
-    filters,
-    curricula,
-    routeAction,
-}: PathwayFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<PathwayFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.curriculum_id || NONE}
-                onValueChange={(value) =>
-                    apply({ curriculum_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
-                    <Layers className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                    <SelectValue placeholder="All curricula" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All curricula</SelectItem>
-                    {curricula.map((c) => (
-                        <SelectItem key={c.id} value={String(c.id)}>
-                            {c.name}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={
-                    filters.is_active === ""
-                        ? NONE
-                        : filters.is_active
-                          ? "true"
-                          : "false"
-                }
-                onValueChange={(value) =>
-                    apply({
-                        is_active:
-                            value === NONE
-                                ? ""
-                                : value === "true"
-                                  ? true
-                                  : false,
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-40">
-                    <SelectValue placeholder="Any status" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any status</SelectItem>
-                    <SelectItem value="true">Active</SelectItem>
-                    <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -270,6 +184,89 @@ export default function PathwayIndex({
                 pathwaysIndex({ query: (params ?? {}) as QueryParams }).url,
         }),
         [],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<PathwayFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="curriculum_id"
+                value={resolvedFilters.curriculum_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({ curriculum_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by curriculum"
+                    className="h-9 w-[190px] border-border bg-background text-sm"
+                >
+                    <Layers className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <SelectValue placeholder="All curricula" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All curricula</SelectItem>
+                    {curricula.map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                            {c.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[140px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedFilters.curriculum_id,
+            resolvedFilters.is_active,
+            curricula,
+            applyFilter,
+        ],
     );
 
     const openCreate = useCallback(() => {
@@ -389,6 +386,8 @@ export default function PathwayIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(p) => p.id}
                     searchPlaceholder="Search by name, code, or description..."
                     emptyIcon={Waypoints}
@@ -399,19 +398,13 @@ export default function PathwayIndex({
                             : "There are no pathways yet. Create one to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" /> Add Pathway
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <PathwayFilterBar
-                            filters={resolvedFilters}
-                            curricula={curricula}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(p) => (
                         <>
                             {can.update && (

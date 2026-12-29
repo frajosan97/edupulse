@@ -6,18 +6,30 @@ namespace App\Services\Tenant;
 
 use App\Data\Tenant\StaffFilters;
 use App\Enums\InstitutionType;
+use App\Models\Constituency;
+use App\Models\County;
+use App\Models\Location;
 use App\Models\User;
+use App\Models\Ward;
+use App\Support\ReportContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Spatie\LaravelPdf\Facades\Pdf;
+use Spatie\LaravelPdf\PdfBuilder;
 
 class StaffService
 {
+    public const MAX_EXPORT_ROWS = 5000;
+
+    private const PDF_LIST_VIEW = 'reports.tenant.staff-list';
+
     private function institutionLevel(): string
     {
         $tenant = function_exists('tenant') ? tenant() : null;
-
         $raw = $tenant?->institution_type ?? null;
         $level = $this->normalizeInstitutionType($raw);
 
@@ -37,12 +49,21 @@ class StaffService
         return is_string($value) && $value !== '' ? $value : null;
     }
 
-    public function paginate(StaffFilters $filters): LengthAwarePaginator
+    /*
+    |--------------------------------------------------------------------------
+    | Queries
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Base query shared by pagination, PDF export, and Excel export.
+     */
+    public function query(StaffFilters $filters): Builder
     {
-        return User::query()
+        /** @var Builder $query */
+        $query = User::query()
             ->with([
                 'roles',
-                // ── GEO: eager-load geography labels for the staff table
                 'county:id,name',
                 'constituency:id,name',
                 'ward:id,name',
@@ -61,7 +82,6 @@ class StaffService
                 $filters->role !== '',
                 fn($q) => $q->withRole($filters->role)
             )
-            // ── GEO: geography filters (already on `users`)
             ->when(
                 $filters->countyId !== null,
                 fn($q) => $q->where('county_id', $filters->countyId)
@@ -86,10 +106,40 @@ class StaffService
                 $filters->trashed === 'with',
                 fn($q) => $q->withTrashed()
             )
-            ->orderBy($filters->sort, $filters->dir)
+            ->orderBy($filters->sort, $filters->dir);
+
+        return $query;
+    }
+
+    public function paginate(StaffFilters $filters): LengthAwarePaginator
+    {
+        return $this->query($filters)
             ->paginate($filters->perPage)
             ->withQueryString();
     }
+
+    public function allForPdf(StaffFilters $filters): Collection
+    {
+        return $this->query($filters)
+            ->limit(self::MAX_EXPORT_ROWS)
+            ->get();
+    }
+
+    public function exportQuery(StaffFilters $filters): Builder
+    {
+        return $this->query($filters)->limit(self::MAX_EXPORT_ROWS);
+    }
+
+    public function exportCollection(StaffFilters $filters): Collection
+    {
+        return $this->exportQuery($filters)->get();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Mutations
+    |--------------------------------------------------------------------------
+    */
 
     /**
      * @param  array<string, mixed>  $data
@@ -120,7 +170,6 @@ class StaffService
 
             return $user->load([
                 'roles',
-                // ── GEO: include geography so the caller can display it
                 'county:id,name',
                 'constituency:id,name',
                 'ward:id,name',
@@ -134,11 +183,6 @@ class StaffService
         ];
     }
 
-    /**
-     * Generate a unique username for a staff member, based on their name.
-     *
-     * @param  array<string, mixed>  $data
-     */
     private function generateUsername(array $data): string
     {
         $base = Str::slug(
@@ -185,7 +229,6 @@ class StaffService
 
             return $user->load([
                 'roles',
-                // ── GEO: include geography so the caller can display it
                 'county:id,name',
                 'constituency:id,name',
                 'ward:id,name',
@@ -221,6 +264,12 @@ class StaffService
         DB::transaction(fn() => $user->forceDelete());
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Lookups
+    |--------------------------------------------------------------------------
+    */
+
     /**
      * @return array<string, mixed>
      */
@@ -246,6 +295,89 @@ class StaffService
                     'label' => Str::headline($s),
                 ])->values()->all(),
         ];
+    }
+
+    public function findForPrint(User $staff): User
+    {
+        return $staff->load([
+            'roles',
+            'county:id,name',
+            'constituency:id,name',
+            'ward:id,name',
+            'location:id,name',
+        ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PDF Rendering (Spatie laravel-pdf + Cloudflare driver)
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Render the staff list PDF and download.
+     */
+    public function renderListPdf(StaffFilters $filters): PdfBuilder
+    {
+        $filename = 'staff-list-' . now()->format('Y-m-d-His') . '.pdf';
+
+        return Pdf::view(
+            self::PDF_LIST_VIEW,
+            ReportContext::make([
+                'users' => $this->exportCollection($filters),
+                'filterSummary' => $this->filterSummary($filters),
+                'institutionLevel' => $this->institutionLevel(),
+            ]),
+        )
+            ->driver('cloudflare')
+            ->format('a4')
+            ->download($filename);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Internals
+    |--------------------------------------------------------------------------
+    */
+
+    private function filterSummary(StaffFilters $filters): string
+    {
+        $bits = [];
+
+        if ($filters->search !== '') {
+            $bits[] = 'Search: "' . $filters->search . '"';
+        }
+        if ($filters->status !== '') {
+            $bits[] = 'Status: ' . Str::headline($filters->status);
+        }
+        if ($filters->role !== '') {
+            $bits[] = 'Role: ' . User::roleLabel($filters->role);
+        }
+        if ($filters->countyId !== null) {
+            if ($county = County::find($filters->countyId)) {
+                $bits[] = 'County: ' . $county->name;
+            }
+        }
+        if ($filters->constituencyId !== null) {
+            if ($constituency = Constituency::find($filters->constituencyId)) {
+                $bits[] = 'Constituency: ' . $constituency->name;
+            }
+        }
+        if ($filters->wardId !== null) {
+            if ($ward = Ward::find($filters->wardId)) {
+                $bits[] = 'Ward: ' . $ward->name;
+            }
+        }
+        if ($filters->locationId !== null) {
+            if ($location = Location::find($filters->locationId)) {
+                $bits[] = 'Location: ' . $location->name;
+            }
+        }
+        if ($filters->trashed !== '') {
+            $bits[] = 'Trashed: ' . $filters->trashed;
+        }
+
+        return implode(' • ', $bits);
     }
 
     private function assertStaffRoleForInstitution(string $role): void

@@ -80,7 +80,6 @@ Route::middleware([
 
     Route::get('/', [HomeController::class, 'index'])->name('home');
     Route::inertia('/contact-us', 'contact-us')->name('contact-us');
-    
     Route::inertia('/applications_home', 'applications/welcome')->name('applications_home');
 
     /*
@@ -90,25 +89,57 @@ Route::middleware([
     */
 
     Route::middleware(['auth', 'verified', 'check-access'])->group(function () {
+
         /*
-        |-----------------------------------------------------------------------
-        | Dashboard
-        |-----------------------------------------------------------------------
+        |-------------------------------------------------------------------
+        | 1. STATIC ROUTES — no wildcards, safe to register first
+        |-------------------------------------------------------------------
         */
 
+        // Dashboard
         Route::prefix('dashboard')->group(function () {
             Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
             Route::get('/live', [DashboardController::class, 'live'])->name('dashboard.live');
         });
 
+        // Exam marks entry (static)
+        Route::get('/marks-entry', [ExamMarkController::class, 'entry'])->name('marks.entry');
+
+        // Finance reporting / control (all static)
+        Route::get('trial-balance', [TrialBalanceController::class, 'index'])->name('trial-balance.index');
+        Route::get('audit-trail', [AuditTrailController::class, 'index'])->name('audit-trail.index');
+        Route::get('reports', [ReportsController::class, 'index'])->name('reports.index');
+        Route::get('reconciliation', [ReconciliationController::class, 'index'])->name('reconciliation.index');
+        Route::get('period-close', [PeriodCloseController::class, 'index'])->name('period-close.index');
+        Route::get('year-end-close', [YearEndCloseController::class, 'index'])->name('year-end-close.index');
+
         /*
-        |-----------------------------------------------------------------------
-        | Finance — non-RESTful actions (BEFORE resources so wildcard
-        | {feeInvoice} doesn't capture "generate" / "items" segments)
-        |-----------------------------------------------------------------------
+        |-------------------------------------------------------------------
+        | 2. PREFIXED STATIC / NESTED ROUTES — registered BEFORE resources
+        |    so wildcard resource params ({staff}, {feeInvoice}, etc.)
+        |    cannot shadow them.
+        |-------------------------------------------------------------------
         */
 
-        // Fee invoices — bulk generation page + submit
+        // Staff — export (static segment)
+        Route::prefix('staff')->name('staff.')->group(function () {
+            Route::get('/export-pdf', [StaffController::class, 'exportPdf'])->name('export-pdf');
+            Route::get('/export-excel', [StaffController::class, 'exportExcel'])->name('export-excel');
+        });
+
+        // Student — export (static segment)
+        Route::prefix('students')->name('students.')->group(function () {
+            Route::get('/export-pdf', [StudentController::class, 'exportPdf'])->name('export-pdf');
+            Route::get('/export-excel', [StudentController::class, 'exportExcel'])->name('export-excel');
+        });
+
+        // Subject — export (static segment)
+        Route::prefix('subjects')->name('subjects.')->group(function () {
+            Route::get('/export-pdf', [SubjectController::class, 'exportPdf'])->name('export-pdf');
+            Route::get('/export-excel', [SubjectController::class, 'exportExcel'])->name('export-excel');
+        });
+
+        // Fee invoices — bulk generation + submit (static segments)
         Route::prefix('fee-invoices')->name('fee-invoices.')->group(function () {
             Route::get('/generate', [FeeInvoiceController::class, 'generateForm'])->name('generate-page');
             Route::post('/generate', [FeeInvoiceController::class, 'generate'])->name('generate');
@@ -117,68 +148,25 @@ Route::middleware([
             Route::post('/bulk/destroy', [FeeInvoiceController::class, 'bulkDestroy'])->name('bulk-destroy');
         });
 
-        // Fee structures — items endpoint (for invoice dialog auto-populate)
+        // Fee structures — items endpoint
         Route::prefix('fee-structures')->name('fee-structures.')->group(function () {
-            Route::get('/{feeStructure}/items', [FeeStructureController::class, 'items'])->whereNumber('feeStructure')->name('items');
+            Route::get('/{feeStructure}/items', [FeeStructureController::class, 'items'])
+                ->whereNumber('feeStructure')
+                ->name('items');
         });
 
-        /*
-        |-----------------------------------------------------------------------
-        | Resource Routes (CRUD Operations)
-        |-----------------------------------------------------------------------
-        */
-
-        Route::resources([
-            'academic-years' => AcademicYearController::class,
-            'academic-periods' => AcademicPeriodController::class,
-            'faculties' => FacultyController::class,
-            'schools' => SchoolController::class,
-            'departments' => DepartmentController::class,
-            'programmes' => ProgrammeController::class,
-            'courses' => CourseController::class,
-            'units' => UnitController::class,
-            'staff' => StaffController::class,
-            'students' => StudentController::class,
-            'grading-systems' => GradingSystemController::class,
-            'grading-scales' => GradingScaleController::class,
-            'grading-classifications' => GradingClassificationController::class,
-            'streams' => StreamController::class,
-            'classes' => ClassModelController::class,
-            'class-streams' => ClassStreamController::class,
-            'curricula' => CurriculumController::class,
-            'pathways' => PathwayController::class,
-            'subjects' => SubjectController::class,
-            'exams' => ExamController::class,
-            'fee-invoices' => FeeInvoiceController::class,
-            'fee-structures' => FeeStructureController::class,
-            'fee-categories' => FeeCategoryController::class,
-            'expenses' => ExpenseController::class,
-            'expense-categories' => ExpenseCategoryController::class,
-            'vendors' => FinanceVendorController::class,
-            'chart-of-accounts' => ChartOfAccountController::class,
-            'financial-accounts' => FinancialAccountController::class,
-            'payments' => PaymentController::class,
-            'refunds' => RefundController::class,
-            'student-credits' => StudentCreditController::class,
-            'journal-entries' => JournalEntryController::class,
-            'payment-methods' => PaymentMethodController::class,
-        ]);
-
+        // Students — bulk assign class (static segment before /students/{student})
         Route::post('students/bulk-assign-class', [StudentController::class, 'bulkAssignClass'])
             ->name('students.bulk-assign-class');
 
+        // Student subjects (nested under students/{student})
         Route::prefix('students/{student}')->name('students.subjects.')->group(function () {
             Route::get('subjects/available', [StudentSubjectController::class, 'available'])->name('available');
             Route::post('subjects', [StudentSubjectController::class, 'store'])->name('store');
             Route::delete('subjects/{studentSubject}', [StudentSubjectController::class, 'destroy'])->name('destroy');
         });
 
-        /*
-        |-----------------------------------------------------------------------
-        | Student unit registration (portal)
-        |-----------------------------------------------------------------------
-        */
-
+        // Student unit registration (portal)
         Route::prefix('student-units')->name('student-units.')->group(function () {
             Route::get('/', [StudentUnitController::class, 'index'])->name('index');
             Route::get('available', [StudentUnitController::class, 'available'])->name('available');
@@ -187,8 +175,13 @@ Route::middleware([
             Route::delete('{studentUnit}', [StudentUnitController::class, 'destroy'])->whereNumber('studentUnit')->name('destroy');
         });
 
-        Route::get('/marks-entry', [ExamMarkController::class, 'entry'])->name('marks.entry');
+        /*
+        |-------------------------------------------------------------------
+        | 3. DOMAIN PREFIX GROUPS — all nested routes, numeric wildcards
+        |-------------------------------------------------------------------
+        */
 
+        // Exams
         Route::prefix('exams')->name('exams.')->group(function () {
             Route::post('/{exam}/publish', [ExamController::class, 'publish'])->name('publish');
             Route::post('/{exam}/recompute', [ExamController::class, 'recompute'])->name('recompute');
@@ -198,6 +191,7 @@ Route::middleware([
             Route::get('/{exam}/marks', [ExamMarkController::class, 'index'])->name('marks.index');
         });
 
+        // Transcripts
         Route::prefix('transcripts')->name('transcripts.')->group(function () {
             Route::get('/', [TranscriptController::class, 'index'])->name('index');
             Route::get('/students/{student}', [TranscriptController::class, 'show'])->name('show');
@@ -209,6 +203,7 @@ Route::middleware([
             Route::get('/students/{student}/all-years/pdf', [TranscriptController::class, 'allYearsPdf'])->name('all-years.pdf');
         });
 
+        // Certificates
         Route::prefix('certificates')->name('certificates.')->group(function () {
             Route::get('/', [CertificateController::class, 'index'])->name('index');
             Route::get('/students/{student}', [CertificateController::class, 'show'])->name('show');
@@ -218,6 +213,7 @@ Route::middleware([
             Route::get('/bulk/{batch}/download', [CertificateController::class, 'bulkDownload'])->name('bulk.download');
         });
 
+        // Merit lists
         Route::prefix('merit-lists')->name('merit-lists.')->group(function () {
             Route::get('/', [MeritListController::class, 'index'])->name('index');
             Route::get('/class/{class}', [MeritListController::class, 'show'])->name('show');
@@ -225,6 +221,7 @@ Route::middleware([
             Route::get('/class/{class}/excel', [MeritListController::class, 'excel'])->name('excel');
         });
 
+        // Report cards
         Route::prefix('report-cards')->name('report-cards.')->group(function () {
             Route::get('/', [ReportCardController::class, 'index'])->name('index');
             Route::get('/students/{student}', [ReportCardController::class, 'show'])->name('show');
@@ -235,50 +232,9 @@ Route::middleware([
         });
 
         /*
-        |-----------------------------------------------------------------------
-        | Finance — reporting & control (General Ledger, Trial Balance,
-        | Audit Trail, Reports, Reconciliation, Period Close, Year-End Close)
-        |-----------------------------------------------------------------------
-        */
-
-        // General Ledger — index + per-account ledger
-        Route::prefix('ledger')->name('ledger.')->group(function () {
-            Route::get('/', [GeneralLedgerController::class, 'index'])->name('index');
-            Route::get('/{chartOfAccount}', [GeneralLedgerController::class, 'show'])->whereNumber('chartOfAccount')->name('show');
-        });
-
-        // Trial Balance
-        Route::get('trial-balance', [TrialBalanceController::class, 'index'])
-            ->name('trial-balance.index');
-
-        // Audit Trail
-        Route::get('audit-trail', [AuditTrailController::class, 'index'])
-            ->name('audit-trail.index');
-
-        // Reports
-        Route::get('reports', [ReportsController::class, 'index'])
-            ->name('reports.index');
-
-        // Reconciliation
-        Route::get('reconciliation', [ReconciliationController::class, 'index'])
-            ->name('reconciliation.index');
-
-        // Period Close
-        Route::get('period-close', [PeriodCloseController::class, 'index'])
-            ->name('period-close.index');
-
-        // Year-End Close
-        Route::get('year-end-close', [YearEndCloseController::class, 'index'])
-            ->name('year-end-close.index');
-
-        // Payment method toggler
-        Route::post('payment-methods/{paymentMethod}/toggle', [PaymentMethodController::class, 'toggle'])
-            ->name('payment-methods.toggle');
-
-        /*
-        |-----------------------------------------------------------------------
-        | Finance — non-RESTful actions (post-resource)
-        |-----------------------------------------------------------------------
+        |-------------------------------------------------------------------
+        | 4. FINANCE — post-resource non-RESTful actions
+        |-------------------------------------------------------------------
         */
 
         // Payments
@@ -288,7 +244,7 @@ Route::middleware([
             Route::get('/{payment}/receipt', [PaymentController::class, 'receipt'])->whereNumber('payment')->name('receipt');
         });
 
-        // Fee invoices — item-level actions on a specific invoice
+        // Fee invoices — item-level actions
         Route::prefix('fee-invoices')->name('fee-invoices.')->group(function () {
             Route::post('/{feeInvoice}/issue', [FeeInvoiceController::class, 'issue'])->whereNumber('feeInvoice')->name('issue');
             Route::post('/{feeInvoice}/cancel', [FeeInvoiceController::class, 'cancel'])->whereNumber('feeInvoice')->name('cancel');
@@ -340,11 +296,66 @@ Route::middleware([
             Route::post('/{financialAccount}/set-default', [FinancialAccountController::class, 'setDefault'])->whereNumber('financialAccount')->name('set-default');
         });
 
+        // Payment method toggler
+        Route::post('payment-methods/{paymentMethod}/toggle', [PaymentMethodController::class, 'toggle'])
+            ->whereNumber('paymentMethod')
+            ->name('payment-methods.toggle');
+
+        // General Ledger
+        Route::prefix('ledger')->name('ledger.')->group(function () {
+            Route::get('/', [GeneralLedgerController::class, 'index'])->name('index');
+            Route::get('/{chartOfAccount}', [GeneralLedgerController::class, 'show'])->whereNumber('chartOfAccount')->name('show');
+        });
+
         /*
-        |-----------------------------------------------------------------------
-        | Attachable Images
-        |-----------------------------------------------------------------------
+        |-------------------------------------------------------------------
+        | 5. RESOURCE ROUTES — registered LAST so numeric-constrained
+        |    wildcards can never shadow static routes defined above.
+        |-------------------------------------------------------------------
         */
+
+        Route::resources([
+            'academic-years' => AcademicYearController::class,
+            'academic-periods' => AcademicPeriodController::class,
+            'faculties' => FacultyController::class,
+            'schools' => SchoolController::class,
+            'departments' => DepartmentController::class,
+            'programmes' => ProgrammeController::class,
+            'courses' => CourseController::class,
+            'units' => UnitController::class,
+            'staff' => StaffController::class,
+            'students' => StudentController::class,
+            'grading-systems' => GradingSystemController::class,
+            'grading-scales' => GradingScaleController::class,
+            'grading-classifications' => GradingClassificationController::class,
+            'streams' => StreamController::class,
+            'classes' => ClassModelController::class,
+            'class-streams' => ClassStreamController::class,
+            'curricula' => CurriculumController::class,
+            'pathways' => PathwayController::class,
+            'subjects' => SubjectController::class,
+            'exams' => ExamController::class,
+            'fee-invoices' => FeeInvoiceController::class,
+            'fee-structures' => FeeStructureController::class,
+            'fee-categories' => FeeCategoryController::class,
+            'expenses' => ExpenseController::class,
+            'expense-categories' => ExpenseCategoryController::class,
+            'vendors' => FinanceVendorController::class,
+            'chart-of-accounts' => ChartOfAccountController::class,
+            'financial-accounts' => FinancialAccountController::class,
+            'payments' => PaymentController::class,
+            'refunds' => RefundController::class,
+            'student-credits' => StudentCreditController::class,
+            'journal-entries' => JournalEntryController::class,
+            'payment-methods' => PaymentMethodController::class,
+        ]);
+
+        /*
+        |-------------------------------------------------------------------
+        | 6. ATTACHABLE IMAGES — constrained ownerType, numeric IDs
+        |-------------------------------------------------------------------
+        */
+
         Route::prefix('{ownerType}')
             ->whereIn('ownerType', ['faculties', 'schools', 'departments', 'programmes', 'courses'])
             ->group(function () {
@@ -354,10 +365,11 @@ Route::middleware([
             });
 
         /*
-        |-----------------------------------------------------------------------
-        | System Settings
-        |-----------------------------------------------------------------------
+        |-------------------------------------------------------------------
+        | 7. SYSTEM SETTINGS — resource routes
+        |-------------------------------------------------------------------
         */
+
         Route::prefix('system-settings')->group(function () {
             Route::resources([
                 'school-profile' => SchoolProfileController::class,

@@ -1,11 +1,5 @@
 import { Head, router, usePage } from "@inertiajs/react";
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useState,
-    type ComponentType,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     Building2,
     CheckCircle2,
@@ -31,7 +25,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -42,8 +42,6 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
-import { cn } from "@/lib/utils";
 
 import {
     index as facultiesIndex,
@@ -91,6 +89,8 @@ const DEFAULT_FILTERS: FacultyFilters = {
     per_page: 10,
 };
 
+const NONE = "__none__";
+
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -113,6 +113,17 @@ function resolveFilters(filters?: Partial<FacultyFilters>): FacultyFilters {
                 : DEFAULT_FILTERS.dir,
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 function ActiveBadge({ isActive }: { isActive: boolean }) {
@@ -164,17 +175,15 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Faculty | null>(null);
-
     const [deleteTarget, setDeleteTarget] = useState<Faculty | null>(null);
     const [deleting, setDeleting] = useState(false);
 
     /* ---------------------------------------------------------------------- */
-    /* Notifications                                                           */
+    /* Notifications                                                          */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
         const notification = flash?.toast;
-
         if (!notification?.message) return;
 
         switch (notification.type) {
@@ -193,7 +202,7 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                  */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -206,8 +215,87 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
         [],
     );
 
+    const applyFilter = useCallback(
+        (patch: Partial<FacultyFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="trashed"
+                value={resolvedFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        trashed:
+                            value === NONE
+                                ? ""
+                                : (value as FacultyFilters["trashed"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by record state"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [resolvedFilters.is_active, resolvedFilters.trashed, applyFilter],
+    );
+
     /* ---------------------------------------------------------------------- */
-    /* Modal                                                                   */
+    /* Modal                                                                  */
     /* ---------------------------------------------------------------------- */
 
     const openCreate = useCallback(() => {
@@ -231,7 +319,7 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
     }, []);
 
     /* ---------------------------------------------------------------------- */
-    /* Delete                                                                  */
+    /* Delete                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const openDelete = useCallback((faculty: Faculty) => {
@@ -256,7 +344,7 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Columns                                                                 */
+    /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
 
     const columns: DataTableColumn<Faculty>[] = useMemo(
@@ -267,7 +355,6 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
                 sortable: true,
                 icon: Building2,
                 headerClassName: "w-[36%]",
-
                 cell: (faculty) => (
                     <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -290,7 +377,6 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
                     </div>
                 ),
             },
-
             {
                 key: "email",
                 label: "Contact",
@@ -298,7 +384,6 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
                 icon: Mail,
                 headerClassName: "hidden w-[24%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (faculty) => (
                     <div className="space-y-1 text-sm text-muted-foreground">
                         {faculty.email && (
@@ -319,7 +404,6 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
                     </div>
                 ),
             },
-
             {
                 key: "schools_count",
                 label: "Schools",
@@ -327,14 +411,12 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
                 icon: Users,
                 headerClassName: "hidden w-[10%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (faculty) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {faculty.schools_count ?? 0}
                     </span>
                 ),
             },
-
             {
                 key: "departments_count",
                 label: "Departments",
@@ -342,21 +424,18 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
                 icon: Layers,
                 headerClassName: "hidden w-[10%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (faculty) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {faculty.departments_count ?? 0}
                     </span>
                 ),
             },
-
             {
                 key: "is_active",
                 label: "Status",
                 sortable: true,
                 icon: CheckCircle2,
                 headerClassName: "w-[12%]",
-
                 cell: (faculty) => <ActiveBadge isActive={faculty.is_active} />,
             },
         ],
@@ -364,7 +443,7 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters = Boolean(
@@ -374,7 +453,7 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -410,6 +489,8 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(faculty) => faculty.id}
                     searchPlaceholder="Search by faculty name, code, or email..."
                     emptyIcon={Building2}
@@ -420,13 +501,14 @@ export default function FacultyIndex({ faculties, filters, can }: Props) {
                             : "There are no faculties yet. Create your first faculty to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Faculty
                             </Button>
-                        )
+                        ) : undefined
                     }
+                    toolbar={toolbarFilters}
                     actions={(faculty) => {
                         if (faculty.deleted_at) return null;
 

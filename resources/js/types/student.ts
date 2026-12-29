@@ -32,7 +32,6 @@ export interface Option<T extends string | number = string> {
 }
 
 export type StatusOption = Option<StudentStatus>;
-export type StreamOption = Option<number>;
 export type AcademicYearOption = Option<number>;
 export type ProgrammeOption = Option<number>;
 export type CourseOption = Option<number>;
@@ -46,6 +45,14 @@ export interface ClassOptionWithCurriculum {
     label: string;
     curriculum_id: number | null;
     curriculum_code: string | null;
+    requires_pathway?: boolean;
+}
+
+/** Stream option carries class_id so the filter can cascade. */
+export interface StreamOption {
+    value: number;
+    label: string;
+    class_id?: number | null;
 }
 
 /** Curriculum option — carries requires_pathway so the form can show/hide. */
@@ -90,9 +97,6 @@ export interface StudentGeo {
 
 /**
  * Matches App\Http\Resources\Tenant\StudentSubjectResource.
- *
- * `id` is the StudentSubject row id (used for the drop endpoint);
- * `subject_id` is the underlying Subject id.
  */
 export interface EnrolledSubject {
     id: number;
@@ -109,19 +113,10 @@ export interface EnrolledSubject {
     display_label: string | null;
 }
 
-/*
- * EnrolledUnit is defined in `@/types/unit` and re-exported above.
- * It includes: credits, attempt_number, is_repeat, registered_at,
- * dropped_at, and timestamps.
- */
-
 /* -------------------------------------------------------------------------- */
 /* Enrolment sub-shapes (what StudentResource returns)                        */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Matches App\Http\Resources\Tenant\StudentClassEnrolmentResource.
- */
 export interface ClassEnrolment {
     id: number;
     academic_year_id: number | null;
@@ -133,7 +128,6 @@ export interface ClassEnrolment {
     class_stream_id: number | null;
     stream_name: string | null;
 
-    // Curriculum (from class) + pathway (from enrolment)
     curriculum_id: number | null;
     curriculum_code: string | null;
 
@@ -145,13 +139,9 @@ export interface ClassEnrolment {
     is_active: boolean;
     display_label: string | null;
 
-    // Auto-synced subjects
     subjects: EnrolledSubject[];
 }
 
-/**
- * Matches App\Http\Resources\Tenant\StudentProgrammeEnrolmentResource.
- */
 export interface ProgrammeEnrolment {
     id: number;
 
@@ -171,17 +161,13 @@ export interface ProgrammeEnrolment {
     is_active: boolean;
     display_label: string | null;
 
-    // Portal-registered units
     units: EnrolledUnit[];
 }
 
 /* -------------------------------------------------------------------------- */
-/* Enrolment history (all enrolments, newest first)                           */
+/* Enrolment history                                                          */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Matches App\Http\Resources\Tenant\StudentClassEnrolmentHistoryResource.
- */
 export interface ClassEnrolmentHistoryRow {
     id: number;
     academic_year_id: number | null;
@@ -203,9 +189,6 @@ export interface ClassEnrolmentHistoryRow {
     display_label: string | null;
 }
 
-/**
- * Matches App\Http\Resources\Tenant\StudentProgrammeEnrolmentHistoryResource.
- */
 export interface ProgrammeEnrolmentHistoryRow {
     id: number;
     academic_year_id: number | null;
@@ -228,9 +211,6 @@ export interface ProgrammeEnrolmentHistoryRow {
 /* Guardians                                                                  */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Matches App\Http\Resources\Tenant\StudentGuardianResource.
- */
 export interface StudentGuardian {
     id: number;
     user_id: number;
@@ -350,7 +330,6 @@ export interface Student {
     id: number;
     user_id: number | null;
 
-    // user identity
     first_name: string | null;
     middle_name: string | null;
     last_name: string | null;
@@ -362,13 +341,11 @@ export interface Student {
     gender_label: string | null;
     avatar_url: string | null;
 
-    // account
     status: string | null;
     status_label: string | null;
     can_login: boolean | null;
     password_changed: boolean;
 
-    // student profile
     admission_number: string | null;
     admission_date: string | null;
     date_of_birth: string | null;
@@ -380,28 +357,22 @@ export interface Student {
     student_status_label: string | null;
     is_active: boolean;
 
-    // enrolments (only one branch populated, per institution level)
     class_enrolment: ClassEnrolment | null;
     programme_enrolment: ProgrammeEnrolment | null;
 
-    // full enrolment history (both always arrays — empty when not applicable)
     class_enrolment_history: ClassEnrolmentHistoryRow[];
     programme_enrolment_history: ProgrammeEnrolmentHistoryRow[];
 
-    // guardians
     guardians: StudentGuardian[];
 
-    // exam results
     exam_marks?: ExamMark[];
 
-    // fees
     fees?: StudentFees | null;
 
     institution_level: InstitutionLevel;
     is_school_level: boolean;
     is_tertiary_level: boolean;
 
-    // geo location (from users table)
     county_id: number | null;
     county_name: string | null;
 
@@ -430,13 +401,23 @@ export interface StudentFilters {
     status: "" | StudentStatus;
     trashed?: "" | "only" | "with";
 
+    // geography
     county_id?: string | number | null;
     constituency_id?: string | number | null;
     ward_id?: string | number | null;
     location_id?: string | number | null;
+
+    // identity / enrolment status
     gender?: "" | Gender;
     admission_year?: string | number | null;
     enrolment_status?: "" | string;
+
+    // enrolment filters (class / stream / curriculum / pathway / year)
+    academic_year_id?: string | number | null;
+    class_id?: string | number | null;
+    class_stream_id?: string | number | null;
+    curriculum_id?: string | number | null;
+    pathway_id?: string | number | null;
 
     sort: string;
     dir: "asc" | "desc";
@@ -455,20 +436,16 @@ export interface StudentFormOptions {
     genders: Option<Gender>[];
     statuses: StatusOption[];
 
-    // school branch
     classes: ClassOptionWithCurriculum[];
     streams: StreamOption[];
     curricula: CurriculumOption[];
     pathways: PathwayOption[];
 
-    // tertiary branch
     programmes: ProgrammeOption[];
     courses: CourseOption[];
 
-    // shared
     academic_years: AcademicYearOption[];
 
-    // geo (optional — only present if the form exposes geo selects)
     counties?: GeoOption[];
     constituencies?: GeoOption[];
     wards?: GeoOption[];
@@ -476,57 +453,24 @@ export interface StudentFormOptions {
 }
 
 /* ========================================================================== */
-/* NEW — Slim shapes for Transcripts / Certificates / other index pages       */
+/* Slim shapes for Transcripts / Certificates / other index pages             */
 /* ========================================================================== */
 
-/**
- * Minimal `{ id, name }` reference used for embedded relations
- * (programme, course, etc.) inside reduced payloads.
- */
 export interface StudentRef {
     id: number;
     name: string;
 }
 
-/**
- * Shape emitted by `TranscriptController::index()` and
- * `CertificateController::index()` via `->through(...)`.
- *
- * This is what the paginator actually carries, NOT the full `Student`.
- * Use this as `PaginatedData<StudentIndexRow>` on the index page.
- */
 export interface StudentIndexRow {
     id: number;
     admission_number: string | null;
     name: string | null;
     email: string | null;
     is_active: boolean;
-
-    /**
-     * Latest programme from `programmeEnrolments`.
-     * Null when the student has no programme enrolment yet.
-     */
     programme: StudentRef | null;
-
-    /**
-     * Mirrors `programme` by default (the service exposes programme name as
-     * `program.course`). Replace the controller mapping if "course" should
-     * mean something else in your domain.
-     */
     course: StudentRef | null;
 }
 
-/**
- * Structural union for components that can render either the full `Student`
- * or a reduced `StudentIndexRow`.
- *
- * Only the fields shared by both shapes are guaranteed:
- *   - id, name, admission_number, email, is_active
- *   - programme?.name, course?.name
- *
- * Anything else (first_name, student_status, enrolments, etc.) must be
- * accessed after narrowing, or via `"student_status" in student`.
- */
 export type StudentDisplay = Pick<
     Student,
     "id" | "name" | "admission_number" | "email" | "is_active"

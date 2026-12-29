@@ -29,7 +29,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -221,124 +220,6 @@ function StatusBadge({ status }: { status: ExamStatus }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface ExamFilterBarProps {
-    filters: ExamFilters;
-    academicYears: { id: number; name: string; code: string | null }[];
-    academicPeriods: { id: number; name: string }[];
-    routeAction: RouteAction;
-}
-
-function ExamFilterBar({
-    filters,
-    academicYears,
-    academicPeriods,
-    routeAction,
-}: ExamFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<ExamFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.academic_year_id || NONE}
-                onValueChange={(value) =>
-                    apply({ academic_year_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
-                    <SelectValue placeholder="Academic year" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All years</SelectItem>
-                    {academicYears.map((y) => (
-                        <SelectItem key={y.id} value={String(y.id)}>
-                            {y.name}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={filters.academic_period_id || NONE}
-                onValueChange={(value) =>
-                    apply({ academic_period_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
-                    <SelectValue placeholder="Academic period" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All periods</SelectItem>
-                    {academicPeriods.map((p) => (
-                        <SelectItem key={p.id} value={String(p.id)}>
-                            {p.name}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={filters.exam_type || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        exam_type: value === NONE ? "" : (value as ExamType),
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
-                    <SelectValue placeholder="Type" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any type</SelectItem>
-                    {EXAM_TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>
-                            {EXAM_TYPE_LABEL[type]}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={filters.status || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        status: value === NONE ? "" : (value as ExamStatus),
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
-                    <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any status</SelectItem>
-                    {STATUSES.map((status) => (
-                        <SelectItem key={status} value={status}>
-                            {STATUS_LABEL[status]}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -389,6 +270,139 @@ export default function ExamIndex({
                 examsIndex({ query: (params ?? {}) as QueryParams }).url,
         }),
         [],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<ExamFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Toolbar Filter Items (flat array so DataTable handles overflow)        */
+    /* ---------------------------------------------------------------------- */
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="academic_year_id"
+                value={resolvedFilters.academic_year_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        academic_year_id: value === NONE ? "" : value,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by academic year"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Academic year" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All years</SelectItem>
+                    {academicYears.map((y) => (
+                        <SelectItem key={y.id} value={String(y.id)}>
+                            {y.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="academic_period_id"
+                value={resolvedFilters.academic_period_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        academic_period_id: value === NONE ? "" : value,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by academic period"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Academic period" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All periods</SelectItem>
+                    {academicPeriods.map((p) => (
+                        <SelectItem key={p.id} value={String(p.id)}>
+                            {p.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="exam_type"
+                value={resolvedFilters.exam_type || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        exam_type: value === NONE ? "" : (value as ExamType),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by exam type"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Type" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any type</SelectItem>
+                    {EXAM_TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                            {EXAM_TYPE_LABEL[type]}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="status"
+                value={resolvedFilters.status || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        status: value === NONE ? "" : (value as ExamStatus),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    {STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                            {STATUS_LABEL[status]}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedFilters.academic_year_id,
+            resolvedFilters.academic_period_id,
+            resolvedFilters.exam_type,
+            resolvedFilters.status,
+            academicYears,
+            academicPeriods,
+            applyFilter,
+        ],
     );
 
     const openCreate = useCallback(() => {
@@ -526,6 +540,8 @@ export default function ExamIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(e) => e.id}
                     searchPlaceholder="Search by name or code..."
                     emptyIcon={ClipboardList}
@@ -536,20 +552,13 @@ export default function ExamIndex({
                             : "There are no exams yet. Create one to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" /> Add Exam
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <ExamFilterBar
-                            filters={resolvedFilters}
-                            academicYears={academicYears}
-                            academicPeriods={academicPeriods}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(e) => {
                         if (e.deleted_at) return null;
                         return (

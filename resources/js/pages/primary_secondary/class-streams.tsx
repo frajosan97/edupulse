@@ -30,7 +30,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -144,91 +143,6 @@ function ActiveBadge({ active }: { active: boolean }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface ClassStreamFilterBarProps {
-    filters: ClassStreamFilters;
-    streams: Stream[];
-    routeAction: RouteAction;
-}
-
-function ClassStreamFilterBar({
-    filters,
-    streams,
-    routeAction,
-}: ClassStreamFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<ClassStreamFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.stream_id || NONE}
-                onValueChange={(value) =>
-                    apply({ stream_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
-                    <Users className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                    <SelectValue placeholder="All streams" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All streams</SelectItem>
-                    {streams.map((s) => (
-                        <SelectItem key={s.id} value={String(s.id)}>
-                            {s.name}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={
-                    filters.is_active === ""
-                        ? NONE
-                        : filters.is_active
-                          ? "true"
-                          : "false"
-                }
-                onValueChange={(value) =>
-                    apply({
-                        is_active:
-                            value === NONE
-                                ? ""
-                                : value === "true"
-                                  ? true
-                                  : false,
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-40">
-                    <SelectValue placeholder="Any status" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any status</SelectItem>
-                    <SelectItem value="true">Active</SelectItem>
-                    <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -279,6 +193,115 @@ export default function ClassStreamIndex({
                 classStreamsIndex({ query: (params ?? {}) as QueryParams }).url,
         }),
         [],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<ClassStreamFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="class_id"
+                value={resolvedFilters.class_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({ class_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by class"
+                    className="h-9 w-[175px] border-border bg-background text-sm"
+                >
+                    <BookOpen className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <SelectValue placeholder="All classes" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All classes</SelectItem>
+                    {classes.map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                            {c.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="stream_id"
+                value={resolvedFilters.stream_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({ stream_id: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by stream"
+                    className="h-9 w-[175px] border-border bg-background text-sm"
+                >
+                    <Users className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <SelectValue placeholder="All streams" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All streams</SelectItem>
+                    {streams.map((s) => (
+                        <SelectItem key={s.id} value={String(s.id)}>
+                            {s.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedFilters.class_id,
+            resolvedFilters.stream_id,
+            resolvedFilters.is_active,
+            classes,
+            streams,
+            applyFilter,
+        ],
     );
 
     const openCreate = useCallback(() => {
@@ -422,6 +445,8 @@ export default function ClassStreamIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(cs) => cs.id}
                     searchPlaceholder="Search class streams..."
                     emptyIcon={Layers}
@@ -432,20 +457,14 @@ export default function ClassStreamIndex({
                             : "There are no class streams yet. Link a class to a stream to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" /> Add Class
                                 Stream
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <ClassStreamFilterBar
-                            filters={resolvedFilters}
-                            streams={streams}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(cs) => (
                         <>
                             {can.update && (

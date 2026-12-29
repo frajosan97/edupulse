@@ -9,62 +9,45 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreSubjectRequest;
 use App\Http\Requests\Tenant\UpdateSubjectRequest;
 use App\Http\Resources\Tenant\SubjectResource;
-use App\Models\Curriculum;
-use App\Models\Department;
-use App\Models\GradingSystem;
-use App\Models\Pathway;
 use App\Models\Subject;
+use App\Services\Tenant\SubjectService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\LaravelPdf\PdfBuilder;
 use Throwable;
 
 class SubjectController extends Controller
 {
+    public function __construct(
+        private readonly SubjectService $subjects,
+    ) {
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Index
+    |--------------------------------------------------------------------------
+    */
+
     public function index(Request $request): Response
     {
+        $this->authorize('viewAny', Subject::class);
+
         $filters = SubjectFilters::fromRequest($request, Subject::SORTS);
 
-        $query = Subject::query()
-            ->with([
-                'department:id,name,code',
-                'curriculum:id,name,code',
-                'pathway:id,name,code',
-                'gradingSystem:id,name,code,type',
-            ])
-            ->filtered($filters->toArray())
-            ->when($filters->trashed === 'only', fn($q) => $q->onlyTrashed())
-            ->when($filters->trashed === 'with', fn($q) => $q->withTrashed());
-
-        $subjects = $query->paginate($filters->perPage)->withQueryString();
-
-        $departments = Department::query()
-            ->active()
-            ->ordered()
-            ->get(['id', 'name', 'code'])
-            ->map(fn($d): array => [
-                'value' => $d->id,
-                'label' => $d->code ? "{$d->name} ({$d->code})" : $d->name,
-            ])
-            ->values();
-
-        $curricula = Curriculum::query()->orderBy('name')->get(['id', 'name', 'code']);
-        $pathways = Pathway::query()->orderBy('name')->get(['id', 'name', 'code']);
-        $gradingSystems = GradingSystem::query()
-            ->active()
-            ->orderBy('name')
-            ->get(['id', 'name', 'code', 'type']);
+        $subjects = $this->subjects->paginate($filters);
 
         return Inertia::render('primary_secondary/subjects', [
             'subjects' => $subjects->through(
                 fn($s) => (new SubjectResource($s))->resolve()
             ),
-            'departments' => $departments,
-            'curricula' => $curricula,
-            'pathways' => $pathways,
-            'gradingSystems' => $gradingSystems,
+            'departments' => $this->subjects->departments(),
+            'curricula' => $this->subjects->curricula(),
+            'pathways' => $this->subjects->pathways(),
+            'gradingSystems' => $this->subjects->gradingSystems(),
             'filters' => $filters->toArray(),
             'can' => [
                 'create' => $request->user()->can('create', Subject::class),
@@ -72,9 +55,31 @@ class SubjectController extends Controller
                 'delete' => $request->user()->can('delete', new Subject()),
                 'restore' => $request->user()->can('restoreAny', Subject::class),
                 'forceDelete' => $request->user()->can('forceDeleteAny', Subject::class),
+                'export' => $request->user()->can('viewAny', Subject::class),
             ],
         ]);
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Export PDF
+    |--------------------------------------------------------------------------
+    */
+
+    public function exportPdf(Request $request): PdfBuilder
+    {
+        $this->authorize('viewAny', Subject::class);
+
+        $filters = SubjectFilters::fromRequest($request, Subject::SORTS);
+
+        return $this->subjects->renderListPdf($filters);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Store
+    |--------------------------------------------------------------------------
+    */
 
     public function store(StoreSubjectRequest $request): RedirectResponse
     {
@@ -98,6 +103,12 @@ class SubjectController extends Controller
             return back()->withInput();
         }
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Update
+    |--------------------------------------------------------------------------
+    */
 
     public function update(
         UpdateSubjectRequest $request,
@@ -126,6 +137,12 @@ class SubjectController extends Controller
         }
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Destroy
+    |--------------------------------------------------------------------------
+    */
+
     public function destroy(Subject $subject): RedirectResponse
     {
         $this->authorize('delete', $subject);
@@ -148,6 +165,12 @@ class SubjectController extends Controller
             return back();
         }
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Restore
+    |--------------------------------------------------------------------------
+    */
 
     public function restore(int $id): RedirectResponse
     {
@@ -173,6 +196,12 @@ class SubjectController extends Controller
             return back();
         }
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Force Delete
+    |--------------------------------------------------------------------------
+    */
 
     public function forceDestroy(int $id): RedirectResponse
     {

@@ -38,7 +38,6 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -54,7 +53,6 @@ import {
     index as programmesIndex,
     destroy as programmesDestroy,
 } from "@/routes/programmes";
-
 import { index as coursesIndex } from "@/routes/courses";
 import { index as unitsIndex } from "@/routes/units";
 
@@ -100,7 +98,6 @@ interface Props {
         restore?: boolean;
         forceDelete?: boolean;
     };
-    /** Needed so the "Add Unit" header action can populate its dropdowns. */
     courses?: {
         id: number;
         programme_id: number;
@@ -178,10 +175,6 @@ function compactParams(
     return out;
 }
 
-function pluralize(count: number, singular: string, plural: string): string {
-    return `${count} ${count === 1 ? singular : plural}`;
-}
-
 function coursesForProgrammeUrl(programmeId: number): string {
     return coursesIndex({
         query: { programme_id: String(programmeId) },
@@ -226,60 +219,6 @@ function DeletedBadge() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface ProgrammeFilterBarProps {
-    filters: ProgrammeFilters;
-    departments: DepartmentOption[];
-    routeAction: RouteAction;
-}
-
-function ProgrammeFilterBar({
-    filters,
-    departments,
-    routeAction,
-}: ProgrammeFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<ProgrammeFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <Select
-            value={filters.department_id || NONE}
-            onValueChange={(value) =>
-                apply({ department_id: value === NONE ? "" : value })
-            }
-        >
-            <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
-                <Layers className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                <SelectValue placeholder="All departments" />
-            </SelectTrigger>
-            <SelectContent>
-                <SelectItem value={NONE}>All departments</SelectItem>
-                {departments.map((d) => (
-                    <SelectItem key={d.id} value={String(d.id)}>
-                        {d.name} ({d.code})
-                    </SelectItem>
-                ))}
-            </SelectContent>
-        </Select>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -304,14 +243,9 @@ export default function ProgrammeIndex({
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Programme | null>(null);
-
-    /* Unit dialog — opened from the PageHeader "Add Unit" button */
     const [unitModalOpen, setUnitModalOpen] = useState(false);
-
     const [deleteTarget, setDeleteTarget] = useState<Programme | null>(null);
     const [deleting, setDeleting] = useState(false);
-
-    /* Image dialog state */
     const [imageModalOpen, setImageModalOpen] = useState(false);
     const [imageOwner, setImageOwner] = useState<Programme | null>(null);
     const [imageEditing, setImageEditing] = useState<SchoolImage | null>(null);
@@ -340,7 +274,7 @@ export default function ProgrammeIndex({
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                 */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -352,6 +286,148 @@ export default function ProgrammeIndex({
         }),
         [],
     );
+
+    const applyFilter = useCallback(
+        (patch: Partial<ProgrammeFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(() => {
+        const items = [];
+
+        if (departments.length > 0) {
+            items.push(
+                <Select
+                    key="department_id"
+                    value={resolvedFilters.department_id || NONE}
+                    onValueChange={(value) =>
+                        applyFilter({
+                            department_id: value === NONE ? "" : value,
+                        })
+                    }
+                >
+                    <SelectTrigger
+                        aria-label="Filter by department"
+                        className="h-9 w-[200px] border-border bg-background text-sm"
+                    >
+                        <Layers className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <SelectValue placeholder="All departments" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All departments</SelectItem>
+                        {departments.map((d) => (
+                            <SelectItem key={d.id} value={String(d.id)}>
+                                {d.name} ({d.code})
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        items.push(
+            <Select
+                key="award_type"
+                value={resolvedFilters.award_type || NONE}
+                onValueChange={(value) =>
+                    applyFilter({ award_type: value === NONE ? "" : value })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by award type"
+                    className="h-9 w-[165px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="All awards" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All awards</SelectItem>
+                    {Object.entries(AWARD_TYPE_LABELS).map(([val, label]) => (
+                        <SelectItem key={val} value={val}>
+                            {label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="trashed"
+                value={resolvedFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        trashed:
+                            value === NONE
+                                ? ""
+                                : (value as ProgrammeFilters["trashed"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by record state"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        );
+
+        return items;
+    }, [
+        resolvedFilters.department_id,
+        resolvedFilters.award_type,
+        resolvedFilters.is_active,
+        resolvedFilters.trashed,
+        departments,
+        applyFilter,
+    ]);
 
     /* ---------------------------------------------------------------------- */
     /* Programme modal                                                        */
@@ -448,7 +524,6 @@ export default function ProgrammeIndex({
                 sortable: true,
                 icon: GraduationCap,
                 headerClassName: "w-[30%]",
-
                 cell: (programme) => (
                     <div className="flex min-w-0 items-center gap-3">
                         {programme.image_url ? (
@@ -501,7 +576,6 @@ export default function ProgrammeIndex({
                     </div>
                 ),
             },
-
             {
                 key: "department",
                 label: "Department",
@@ -509,14 +583,12 @@ export default function ProgrammeIndex({
                 icon: Layers,
                 headerClassName: "hidden w-[16%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (programme) => (
                     <span className="text-sm text-muted-foreground">
                         {programme.department?.name ?? "—"}
                     </span>
                 ),
             },
-
             {
                 key: "duration_label",
                 label: "Duration",
@@ -524,14 +596,12 @@ export default function ProgrammeIndex({
                 icon: Layers,
                 headerClassName: "hidden w-[10%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (programme) => (
                     <span className="text-sm text-muted-foreground">
                         {programme.duration_label ?? "—"}
                     </span>
                 ),
             },
-
             {
                 key: "enrolments_count",
                 label: "Enrolments",
@@ -539,21 +609,18 @@ export default function ProgrammeIndex({
                 icon: Users,
                 headerClassName: "hidden w-[10%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (programme) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {programme.enrolments_count ?? 0}
                     </span>
                 ),
             },
-
             {
                 key: "is_active",
                 label: "Status",
                 sortable: true,
                 icon: CheckCircle2,
                 headerClassName: "w-[10%]",
-
                 cell: (programme) => (
                     <ActiveBadge isActive={programme.is_active} />
                 ),
@@ -618,6 +685,8 @@ export default function ProgrammeIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(programme) => programme.id}
                     searchPlaceholder="Search by programme name or code..."
                     emptyIcon={GraduationCap}
@@ -628,27 +697,20 @@ export default function ProgrammeIndex({
                             : "There are no programmes yet. Create your first programme to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Programme
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <ProgrammeFilterBar
-                            filters={resolvedFilters}
-                            departments={departments}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(programme) => {
                         if (programme.deleted_at) return null;
 
                         return (
                             <TooltipProvider delayDuration={200}>
                                 <div className="flex items-center justify-end gap-1">
-                                    {/* Manage image */}
                                     {can.update && (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
@@ -672,7 +734,6 @@ export default function ProgrammeIndex({
                                         </Tooltip>
                                     )}
 
-                                    {/* View Courses */}
                                     <Tooltip>
                                         <TooltipTrigger asChild>
                                             <Button
@@ -697,7 +758,6 @@ export default function ProgrammeIndex({
                                         </TooltipContent>
                                     </Tooltip>
 
-                                    {/* View Units */}
                                     <Tooltip>
                                         <TooltipTrigger asChild>
                                             <Button
@@ -722,7 +782,6 @@ export default function ProgrammeIndex({
                                         </TooltipContent>
                                     </Tooltip>
 
-                                    {/* Edit */}
                                     {can.update && (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
@@ -744,7 +803,6 @@ export default function ProgrammeIndex({
                                         </Tooltip>
                                     )}
 
-                                    {/* Delete */}
                                     {can.delete && (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
@@ -781,7 +839,6 @@ export default function ProgrammeIndex({
                 onSuccess={handleModalSuccess}
             />
 
-            {/* Header-level Add Unit — no pre-selection */}
             {can.create && unitModalOpen && (
                 <UnitDialog
                     open={unitModalOpen}
@@ -797,7 +854,6 @@ export default function ProgrammeIndex({
                 />
             )}
 
-            {/* Image dialog for the selected programme */}
             {can.update && imageOwner && (
                 <SchoolImageDialog
                     open={imageModalOpen}

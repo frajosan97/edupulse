@@ -1,6 +1,9 @@
 import { Head, Link, router, usePage } from "@inertiajs/react";
 import {
+    Download,
     Eye,
+    FileSpreadsheet,
+    FileText,
     GraduationCap,
     Pencil,
     Phone,
@@ -15,7 +18,6 @@ import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -26,9 +28,13 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
     Select,
     SelectContent,
@@ -36,34 +42,46 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import BulkAssignClassDialog from "@/components/modals/tenant/bulk-assign-class-dialog";
 
 import { cn } from "@/lib/utils";
-
 import type {
     DataTableColumn,
     DataTableFilters,
     RouteAction,
 } from "@/types/data-table";
-
 import type { PaginatedData } from "@/types";
-
 import {
     create as studentsCreate,
     destroy as studentsDestroy,
     edit as studentsEdit,
+    exportPdf as studentsExportPdf,
     index as studentsIndex,
     show as studentsShow,
 } from "@/routes/students";
-
-import type { StatusOption, Student, StudentFilters } from "@/types/student";
+import type {
+    ClassOptionWithCurriculum,
+    CurriculumOption,
+    PathwayOption,
+    StatusOption,
+    StreamOption,
+    Student,
+    StudentFilters,
+} from "@/types/student";
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
 /* -------------------------------------------------------------------------- */
 
 type InstitutionLevel = "primary" | "secondary" | "college" | "university";
+
+interface FilterOption {
+    value: number | string;
+    label: string;
+    curriculum_id?: number | null;
+    class_id?: number | null;
+    requires_pathway?: boolean;
+}
 
 interface AcademicYearOption {
     id: number;
@@ -95,10 +113,15 @@ interface Props {
 
     options: {
         statuses: StatusOption[];
+        genders?: FilterOption[];
+        classes?: ClassOptionWithCurriculum[];
+        streams?: StreamOption[];
+        curricula?: CurriculumOption[];
+        pathways?: PathwayOption[];
+        academicYears?: FilterOption[];
     };
 
     institutionLevel: InstitutionLevel;
-
     bulkAssignOptions?: BulkAssignOptions | null;
 
     can: {
@@ -108,6 +131,7 @@ interface Props {
         restore: boolean;
         forceDelete: boolean;
         bulkAssignClass: boolean;
+        export?: boolean;
     };
 }
 
@@ -120,19 +144,62 @@ interface FlashData {
     error?: string | null;
 }
 
+type QueryParams = Record<string, string | number | boolean>;
+
 /* -------------------------------------------------------------------------- */
 /* Constants                                                                  */
 /* -------------------------------------------------------------------------- */
 
-const DEFAULT_FILTERS: Partial<StudentFilters> = {
-    search: "",
-    status: "",
-    gender: "",
-    enrolment_status: "",
-    sort: "created_at",
-    dir: "desc",
-    per_page: 15,
-};
+const DEFAULT_SORT = "created_at";
+const DEFAULT_DIR: "asc" | "desc" = "desc";
+const DEFAULT_PER_PAGE = 15;
+
+/** Sentinel for shadcn Select's "empty" option. */
+const NONE = "__none__";
+
+/* -------------------------------------------------------------------------- */
+/* Filter resolution & query compaction                                       */
+/* -------------------------------------------------------------------------- */
+
+function resolveFilters(
+    filters?: Partial<StudentFilters>,
+): StudentFilters & DataTableFilters {
+    const dir = filters?.dir === "asc" ? "asc" : "desc";
+
+    return {
+        search: filters?.search ?? "",
+        status: filters?.status ?? "",
+        gender: filters?.gender ?? "",
+        enrolment_status: filters?.enrolment_status ?? "",
+        trashed: filters?.trashed ?? "",
+
+        county_id: filters?.county_id ?? null,
+        constituency_id: filters?.constituency_id ?? null,
+        ward_id: filters?.ward_id ?? null,
+        location_id: filters?.location_id ?? null,
+
+        academic_year_id: filters?.academic_year_id ?? null,
+        class_id: filters?.class_id ?? null,
+        class_stream_id: filters?.class_stream_id ?? null,
+        curriculum_id: filters?.curriculum_id ?? null,
+        pathway_id: filters?.pathway_id ?? null,
+
+        sort: filters?.sort ?? DEFAULT_SORT,
+        dir,
+        per_page: filters?.per_page ?? DEFAULT_PER_PAGE,
+    } as StudentFilters & DataTableFilters;
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
+}
 
 /* -------------------------------------------------------------------------- */
 /* Student Avatar                                                             */
@@ -218,28 +285,13 @@ export default function StudentIndex({
     const canBulkAssign =
         isSchoolLevel && can.bulkAssignClass && Boolean(bulkAssignOptions);
 
+    const canExport = can.export !== false;
+
     /* ---------------------------------------------------------------------- */
     /* Resolved Filters                                                       */
     /* ---------------------------------------------------------------------- */
 
-    const resolvedFilters = useMemo(
-        () => ({
-            ...DEFAULT_FILTERS,
-            ...filters,
-            search: filters?.search ?? "",
-            status: filters?.status ?? "",
-            gender: filters?.gender ?? "",
-            enrolment_status: filters?.enrolment_status ?? "",
-            sort: filters?.sort ?? "created_at",
-            dir: filters?.dir === "asc" ? ("asc" as const) : ("desc" as const),
-            per_page: filters?.per_page ?? 15,
-            constituency_id: filters?.constituency_id ?? null,
-            ward_id: filters?.ward_id ?? null,
-            location_id: filters?.location_id ?? null,
-            trashed: filters?.trashed ?? "",
-        }),
-        [filters],
-    );
+    const resolvedFilters = useMemo(() => resolveFilters(filters), [filters]);
 
     /* ---------------------------------------------------------------------- */
     /* Local State                                                            */
@@ -247,11 +299,9 @@ export default function StudentIndex({
 
     const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
     const [deleting, setDeleting] = useState(false);
-
     const [selectedStudentIds, setSelectedStudentIds] = useState<
         Array<string | number>
     >([]);
-
     const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
 
     /* ---------------------------------------------------------------------- */
@@ -267,7 +317,6 @@ export default function StudentIndex({
             } else {
                 toast.success(message.message);
             }
-
             return;
         }
 
@@ -302,29 +351,23 @@ export default function StudentIndex({
     /* ---------------------------------------------------------------------- */
 
     const confirmDelete = useCallback(() => {
-        if (!deleteTarget || deleting) {
-            return;
-        }
+        if (!deleteTarget || deleting) return;
 
         setDeleting(true);
 
         router.delete(studentsDestroy(deleteTarget.id).url, {
             preserveScroll: true,
-
             onSuccess: () => {
                 setDeleteTarget(null);
-
                 setSelectedStudentIds((current) =>
                     current.filter(
                         (id) => String(id) !== String(deleteTarget.id),
                     ),
                 );
             },
-
             onError: () => {
                 toast.error("Failed to delete student.");
             },
-
             onFinish: () => {
                 setDeleting(false);
             },
@@ -332,138 +375,495 @@ export default function StudentIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Filter Helpers                                                         */
-    /* ---------------------------------------------------------------------- */
-
-    const buildParams = useCallback(
-        (overrides: Partial<StudentFilters> = {}) => {
-            const merged = {
-                ...resolvedFilters,
-                ...overrides,
-            };
-
-            const params: Record<string, string | number | boolean> = {
-                per_page: merged.per_page ?? 15,
-                sort: merged.sort ?? "created_at",
-                dir: merged.dir ?? "desc",
-                page: 1,
-            };
-
-            if (merged.search) {
-                params.search = merged.search;
-            }
-
-            if (merged.status) {
-                params.status = merged.status;
-            }
-
-            if (merged.gender) {
-                params.gender = merged.gender;
-            }
-
-            if (merged.enrolment_status) {
-                params.enrolment_status = merged.enrolment_status;
-            }
-
-            if (merged.constituency_id) {
-                params.constituency_id = merged.constituency_id;
-            }
-
-            if (merged.ward_id) {
-                params.ward_id = merged.ward_id;
-            }
-
-            if (merged.location_id) {
-                params.location_id = merged.location_id;
-            }
-
-            if (merged.trashed) {
-                params.trashed = merged.trashed;
-            }
-
-            return params;
-        },
-        [resolvedFilters],
-    );
-
-    const applyFilter = useCallback(
-        (overrides: Partial<StudentFilters>) => {
-            router.get(
-                studentsIndex({
-                    query: buildParams(overrides),
-                }).url,
-                {},
-                {
-                    preserveScroll: true,
-                    preserveState: true,
-                    replace: true,
-                },
-            );
-        },
-        [buildParams],
-    );
-
-    /* ---------------------------------------------------------------------- */
-    /* Filter Select Handlers                                                 */
-    /* ---------------------------------------------------------------------- */
-
-    /* -------------------------------------------------------------------------- */
-    /* Filter Select Handlers                                                     */
-    /* -------------------------------------------------------------------------- */
-
-    const setStatus = useCallback(
-        (value: string) => {
-            const status: StudentFilters["status"] =
-                value === "all"
-                    ? ""
-                    : (value as NonNullable<StudentFilters["status"]>);
-
-            applyFilter({ status });
-        },
-        [applyFilter],
-    );
-
-    const setGender = useCallback(
-        (value: string) => {
-            const gender: StudentFilters["gender"] =
-                value === "all"
-                    ? ""
-                    : (value as NonNullable<StudentFilters["gender"]>);
-
-            applyFilter({ gender });
-        },
-        [applyFilter],
-    );
-
-    const setEnrolmentStatus = useCallback(
-        (value: string) => {
-            const enrolment_status: StudentFilters["enrolment_status"] =
-                value === "all"
-                    ? ""
-                    : (value as NonNullable<
-                          StudentFilters["enrolment_status"]
-                      >);
-
-            applyFilter({ enrolment_status });
-        },
-        [applyFilter],
-    );
-
-    /* ---------------------------------------------------------------------- */
-    /* DataTable Route                                                        */
+    /* DataTable Route & Filter Helpers                                       */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
         () => ({
             url: (params) =>
                 studentsIndex({
-                    query: (params ?? {}) as Record<
-                        string,
-                        string | number | boolean
-                    >,
+                    query: (params ?? {}) as QueryParams,
                 }).url,
         }),
         [],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<StudentFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Cascading Filter Options & Handlers                                    */
+    /* ---------------------------------------------------------------------- */
+
+    const selectedCurriculumId = resolvedFilters.curriculum_id
+        ? Number(resolvedFilters.curriculum_id)
+        : null;
+
+    const selectedClassId = resolvedFilters.class_id
+        ? Number(resolvedFilters.class_id)
+        : null;
+
+    const selectedClass = useMemo(
+        () =>
+            selectedClassId !== null
+                ? ((options.classes ?? []).find(
+                      (c) => Number(c.value) === selectedClassId,
+                  ) ?? null)
+                : null,
+        [options.classes, selectedClassId],
+    );
+
+    const classRequiresPathway = Boolean(selectedClass?.requires_pathway);
+
+    const filteredClasses = useMemo(() => {
+        const all = options.classes ?? [];
+        if (selectedCurriculumId === null) return all;
+        return all.filter((c) => c.curriculum_id === selectedCurriculumId);
+    }, [options.classes, selectedCurriculumId]);
+
+    const filteredStreams = useMemo(() => {
+        const all = options.streams ?? [];
+        if (selectedClassId === null) return all;
+        return all.filter((s) => Number(s.class_id) === selectedClassId);
+    }, [options.streams, selectedClassId]);
+
+    const filteredPathways = useMemo(() => {
+        const all = options.pathways ?? [];
+        if (selectedCurriculumId === null) return all;
+        return all.filter((p) => p.curriculum_id === selectedCurriculumId);
+    }, [options.pathways, selectedCurriculumId]);
+
+    const setClass = useCallback(
+        (value: string) => {
+            const class_id = value === NONE ? null : Number(value);
+
+            const cls =
+                class_id !== null
+                    ? ((options.classes ?? []).find(
+                          (c) => Number(c.value) === class_id,
+                      ) ?? null)
+                    : null;
+
+            const curriculum_id = cls?.curriculum_id ?? null;
+            const requiresPathway = Boolean(cls?.requires_pathway);
+
+            const pathway_id =
+                requiresPathway &&
+                (curriculum_id === null ||
+                    Number(resolvedFilters.curriculum_id) === curriculum_id)
+                    ? resolvedFilters.pathway_id
+                    : null;
+
+            applyFilter({
+                class_id,
+                curriculum_id,
+                class_stream_id: null,
+                pathway_id,
+            });
+        },
+        [applyFilter, options.classes, resolvedFilters],
+    );
+
+    const setCurriculum = useCallback(
+        (value: string) => {
+            const curriculum_id = value === NONE ? null : Number(value);
+            let class_id = resolvedFilters.class_id;
+            let class_stream_id = resolvedFilters.class_stream_id;
+            let pathway_id = resolvedFilters.pathway_id;
+
+            if (curriculum_id !== null && class_id !== null) {
+                const cls = (options.classes ?? []).find(
+                    (c) => Number(c.value) === Number(class_id),
+                );
+                if (cls && cls.curriculum_id !== curriculum_id) {
+                    class_id = null;
+                    class_stream_id = null;
+                }
+            }
+
+            if (curriculum_id !== null && pathway_id !== null) {
+                const pathway = (options.pathways ?? []).find(
+                    (p) => Number(p.value) === Number(pathway_id),
+                );
+                if (pathway && pathway.curriculum_id !== curriculum_id) {
+                    pathway_id = null;
+                }
+            }
+
+            applyFilter({
+                curriculum_id,
+                class_id,
+                class_stream_id,
+                pathway_id,
+            });
+        },
+        [applyFilter, options.classes, options.pathways, resolvedFilters],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Toolbar Filter Items (ordered by priority; DataTable handles overflow) */
+    /* ---------------------------------------------------------------------- */
+
+    const toolbarFilters = useMemo(() => {
+        const items = [
+            <Select
+                key="status"
+                value={resolvedFilters.status || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        status:
+                            value === NONE
+                                ? ""
+                                : (value as StudentFilters["status"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All statuses</SelectItem>
+                    {(options.statuses ?? []).map((status) => (
+                        <SelectItem key={status.value} value={status.value}>
+                            {status.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+        ];
+
+        if (isSchoolLevel) {
+            items.push(
+                <Select
+                    key="class_id"
+                    value={
+                        resolvedFilters.class_id
+                            ? String(resolvedFilters.class_id)
+                            : NONE
+                    }
+                    onValueChange={setClass}
+                >
+                    <SelectTrigger
+                        aria-label="Filter by class"
+                        className="h-9 w-[165px] border-border bg-background text-sm"
+                    >
+                        <SelectValue placeholder="All classes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All classes</SelectItem>
+                        {filteredClasses.map((c) => (
+                            <SelectItem key={c.value} value={String(c.value)}>
+                                {c.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+
+                <Select
+                    key="curriculum_id"
+                    value={
+                        resolvedFilters.curriculum_id
+                            ? String(resolvedFilters.curriculum_id)
+                            : NONE
+                    }
+                    onValueChange={setCurriculum}
+                >
+                    <SelectTrigger
+                        aria-label="Filter by curriculum"
+                        className="h-9 w-[155px] border-border bg-background text-sm"
+                    >
+                        <SelectValue placeholder="All curricula" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All curricula</SelectItem>
+                        {(options.curricula ?? []).map((c) => (
+                            <SelectItem key={c.value} value={String(c.value)}>
+                                {c.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+
+            if (selectedClassId !== null) {
+                items.push(
+                    <Select
+                        key="class_stream_id"
+                        value={
+                            resolvedFilters.class_stream_id
+                                ? String(resolvedFilters.class_stream_id)
+                                : NONE
+                        }
+                        onValueChange={(value) =>
+                            applyFilter({
+                                class_stream_id:
+                                    value === NONE ? null : Number(value),
+                            })
+                        }
+                    >
+                        <SelectTrigger
+                            aria-label="Filter by stream"
+                            className="h-9 w-[145px] border-border bg-background text-sm"
+                        >
+                            <SelectValue placeholder="All streams" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={NONE}>All streams</SelectItem>
+                            {filteredStreams.map((s) => (
+                                <SelectItem
+                                    key={s.value}
+                                    value={String(s.value)}
+                                >
+                                    {s.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>,
+                );
+            }
+
+            if (classRequiresPathway) {
+                items.push(
+                    <Select
+                        key="pathway_id"
+                        value={
+                            resolvedFilters.pathway_id
+                                ? String(resolvedFilters.pathway_id)
+                                : NONE
+                        }
+                        onValueChange={(value) =>
+                            applyFilter({
+                                pathway_id:
+                                    value === NONE ? null : Number(value),
+                            })
+                        }
+                    >
+                        <SelectTrigger
+                            aria-label="Filter by pathway"
+                            className="h-9 w-[155px] border-border bg-background text-sm"
+                        >
+                            <SelectValue placeholder="All pathways" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={NONE}>All pathways</SelectItem>
+                            {filteredPathways.map((p) => (
+                                <SelectItem
+                                    key={p.value}
+                                    value={String(p.value)}
+                                >
+                                    {p.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>,
+                );
+            }
+
+            items.push(
+                <Select
+                    key="academic_year_id"
+                    value={
+                        resolvedFilters.academic_year_id
+                            ? String(resolvedFilters.academic_year_id)
+                            : NONE
+                    }
+                    onValueChange={(value) =>
+                        applyFilter({
+                            academic_year_id:
+                                value === NONE ? null : Number(value),
+                        })
+                    }
+                >
+                    <SelectTrigger
+                        aria-label="Filter by academic year"
+                        className="h-9 w-[155px] border-border bg-background text-sm"
+                    >
+                        <SelectValue placeholder="All years" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All years</SelectItem>
+                        {(options.academicYears ?? []).map((year) => (
+                            <SelectItem
+                                key={year.value}
+                                value={String(year.value)}
+                            >
+                                {year.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        items.push(
+            <Select
+                key="gender"
+                value={resolvedFilters.gender || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        gender:
+                            value === NONE
+                                ? ""
+                                : (value as StudentFilters["gender"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by gender"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any gender" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any gender</SelectItem>
+                    <SelectItem value="male">Male</SelectItem>
+                    <SelectItem value="female">Female</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="enrolment_status"
+                value={resolvedFilters.enrolment_status || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        enrolment_status: value === NONE ? "" : value,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by enrolment status"
+                    className="h-9 w-[160px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any enrolment" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any enrolment</SelectItem>
+                    <SelectItem value="enrolled">Enrolled</SelectItem>
+                    <SelectItem value="repeated">Repeated</SelectItem>
+                    <SelectItem value="completed">Completed</SelectItem>
+                    <SelectItem value="deferred">Deferred</SelectItem>
+                    <SelectItem value="transferred">Transferred</SelectItem>
+                    <SelectItem value="withdrawn">Withdrawn</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="trashed"
+                value={resolvedFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        trashed:
+                            value === NONE
+                                ? ""
+                                : (value as StudentFilters["trashed"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by record state"
+                    className="h-9 w-[145px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        );
+
+        return items;
+    }, [
+        resolvedFilters.status,
+        resolvedFilters.class_id,
+        resolvedFilters.curriculum_id,
+        resolvedFilters.class_stream_id,
+        resolvedFilters.pathway_id,
+        resolvedFilters.academic_year_id,
+        resolvedFilters.gender,
+        resolvedFilters.enrolment_status,
+        resolvedFilters.trashed,
+        options.statuses,
+        options.curricula,
+        options.academicYears,
+        isSchoolLevel,
+        selectedClassId,
+        classRequiresPathway,
+        filteredClasses,
+        filteredStreams,
+        filteredPathways,
+        applyFilter,
+        setClass,
+        setCurriculum,
+    ]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Export Handlers                                                        */
+    /* ---------------------------------------------------------------------- */
+
+    const exportQuery = useMemo(
+        () =>
+            compactParams({
+                search: resolvedFilters.search,
+                status: resolvedFilters.status,
+                gender: resolvedFilters.gender,
+                enrolment_status: resolvedFilters.enrolment_status,
+                constituency_id: resolvedFilters.constituency_id,
+                ward_id: resolvedFilters.ward_id,
+                location_id: resolvedFilters.location_id,
+                trashed: resolvedFilters.trashed,
+                sort: resolvedFilters.sort,
+                dir: resolvedFilters.dir,
+                academic_year_id: resolvedFilters.academic_year_id,
+                class_id: resolvedFilters.class_id,
+                class_stream_id: resolvedFilters.class_stream_id,
+                curriculum_id: resolvedFilters.curriculum_id,
+                pathway_id: resolvedFilters.pathway_id,
+            }),
+        [resolvedFilters],
+    );
+
+    const handleExport = useCallback(
+        (format: "pdf" | "excel") => {
+            const url =
+                format === "pdf"
+                    ? studentsExportPdf({ query: exportQuery }).url
+                    : `/students/export-excel${
+                          Object.keys(exportQuery).length
+                              ? `?${new URLSearchParams(
+                                    Object.entries(exportQuery).map(
+                                        ([k, v]) => [k, String(v)],
+                                    ),
+                                ).toString()}`
+                              : ""
+                      }`;
+
+            const a = document.createElement("a");
+            a.href = url;
+            a.rel = "noopener";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        },
+        [exportQuery],
     );
 
     /* ---------------------------------------------------------------------- */
@@ -478,7 +878,6 @@ export default function StudentIndex({
                 sortable: true,
                 icon: UserRound,
                 headerClassName: "w-[34%]",
-
                 cell: (student) => {
                     const studentName =
                         student.name?.trim() || "Unnamed student";
@@ -504,7 +903,6 @@ export default function StudentIndex({
                     );
                 },
             },
-
             {
                 key: "admission_number",
                 label: "Admission",
@@ -512,14 +910,12 @@ export default function StudentIndex({
                 icon: GraduationCap,
                 headerClassName: "hidden w-[16%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (student) => (
                     <span className="font-mono text-xs">
                         {student.admission_number || "—"}
                     </span>
                 ),
             },
-
             {
                 key: "enrolment",
                 label: "Enrolment",
@@ -527,7 +923,6 @@ export default function StudentIndex({
                 icon: GraduationCap,
                 headerClassName: "hidden w-[22%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (student) => (
                     <span className="text-xs text-muted-foreground">
                         {isSchoolLevel
@@ -537,7 +932,6 @@ export default function StudentIndex({
                     </span>
                 ),
             },
-
             {
                 key: "phone",
                 label: "Contact",
@@ -545,7 +939,6 @@ export default function StudentIndex({
                 icon: Phone,
                 headerClassName: "hidden w-[14%] xl:table-cell",
                 className: "hidden xl:table-cell",
-
                 cell: (student) =>
                     student.phone ? (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -556,20 +949,35 @@ export default function StudentIndex({
                         <span className="text-xs text-muted-foreground">—</span>
                     ),
             },
-
             {
                 key: "student_status",
                 label: "Status",
                 sortable: true,
                 icon: GraduationCap,
                 headerClassName: "w-[14%]",
-
                 cell: (student) => (
                     <StatusBadge status={student.student_status} />
                 ),
             },
         ],
         [isSchoolLevel],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Active filters                                                         */
+    /* ---------------------------------------------------------------------- */
+
+    const hasActiveFilters = Boolean(
+        resolvedFilters.search ||
+        resolvedFilters.status ||
+        resolvedFilters.gender ||
+        resolvedFilters.enrolment_status ||
+        resolvedFilters.academic_year_id ||
+        resolvedFilters.class_id ||
+        resolvedFilters.class_stream_id ||
+        resolvedFilters.curriculum_id ||
+        resolvedFilters.pathway_id ||
+        resolvedFilters.trashed,
     );
 
     /* ---------------------------------------------------------------------- */
@@ -595,6 +1003,35 @@ export default function StudentIndex({
                     }
                     actions={
                         <div className="flex flex-wrap items-center gap-2">
+                            {canExport && (
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button type="button" variant="outline">
+                                            <Download className="mr-2 h-4 w-4" />
+                                            Export
+                                        </Button>
+                                    </DropdownMenuTrigger>
+
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem
+                                            onSelect={() => handleExport("pdf")}
+                                        >
+                                            <FileText className="mr-2 h-4 w-4" />
+                                            Download PDF
+                                        </DropdownMenuItem>
+
+                                        <DropdownMenuItem
+                                            onSelect={() =>
+                                                handleExport("excel")
+                                            }
+                                        >
+                                            <FileSpreadsheet className="mr-2 h-4 w-4" />
+                                            Download Excel
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            )}
+
                             {canBulkAssign && (
                                 <Button
                                     type="button"
@@ -631,20 +1068,26 @@ export default function StudentIndex({
                     }
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_SORT}
+                    defaultDir={DEFAULT_DIR}
                     rowKey={(student) => student.id}
                     searchPlaceholder="Search by name, email, admission no.…"
                     emptyIcon={GraduationCap}
                     emptyTitle="No students found"
-                    emptyDescription="Try adjusting your filters or add a new student."
+                    emptyDescription={
+                        hasActiveFilters
+                            ? "No students match your current filters. Try adjusting your search."
+                            : "There are no students yet. Add your first student to get started."
+                    }
                     emptyAction={
-                        can.create ? (
+                        !hasActiveFilters && can.create ? (
                             <Button asChild size="sm">
                                 <Link href={studentsCreate().url}>
                                     <Plus className="mr-2 h-4 w-4" />
                                     Add student
                                 </Link>
                             </Button>
-                        ) : null
+                        ) : undefined
                     }
                     selection={
                         canBulkAssign
@@ -655,91 +1098,7 @@ export default function StudentIndex({
                               }
                             : undefined
                     }
-                    toolbar={
-                        <div className="flex flex-wrap items-center gap-2">
-                            {/* Student status */}
-                            <Select
-                                value={resolvedFilters.status || "all"}
-                                onValueChange={setStatus}
-                            >
-                                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
-                                    <SelectValue placeholder="Status" />
-                                </SelectTrigger>
-
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        All statuses
-                                    </SelectItem>
-
-                                    {(options?.statuses ?? []).map((status) => (
-                                        <SelectItem
-                                            key={status.value}
-                                            value={status.value}
-                                        >
-                                            {status.label}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-
-                            {/* Gender */}
-                            <Select
-                                value={resolvedFilters.gender || "all"}
-                                onValueChange={setGender}
-                            >
-                                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
-                                    <SelectValue placeholder="Gender" />
-                                </SelectTrigger>
-
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        All genders
-                                    </SelectItem>
-                                    <SelectItem value="male">Male</SelectItem>
-                                    <SelectItem value="female">
-                                        Female
-                                    </SelectItem>
-                                    <SelectItem value="other">Other</SelectItem>
-                                </SelectContent>
-                            </Select>
-
-                            {/* Enrolment status */}
-                            <Select
-                                value={
-                                    resolvedFilters.enrolment_status || "all"
-                                }
-                                onValueChange={setEnrolmentStatus}
-                            >
-                                <SelectTrigger className="h-9 w-[160px] border-border bg-muted/50">
-                                    <SelectValue placeholder="Enrolment" />
-                                </SelectTrigger>
-
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        Any enrolment
-                                    </SelectItem>
-                                    <SelectItem value="enrolled">
-                                        Enrolled
-                                    </SelectItem>
-                                    <SelectItem value="repeated">
-                                        Repeated
-                                    </SelectItem>
-                                    <SelectItem value="completed">
-                                        Completed
-                                    </SelectItem>
-                                    <SelectItem value="deferred">
-                                        Deferred
-                                    </SelectItem>
-                                    <SelectItem value="transferred">
-                                        Transferred
-                                    </SelectItem>
-                                    <SelectItem value="withdrawn">
-                                        Withdrawn
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    }
+                    toolbar={toolbarFilters}
                     actions={(student) => {
                         const studentName =
                             student.name?.trim() || "this student";
@@ -794,7 +1153,6 @@ export default function StudentIndex({
                     }}
                 />
 
-                {/* Bulk Class Assignment Dialog */}
                 {canBulkAssign && (
                     <BulkAssignClassDialog
                         open={bulkDialogOpen}
@@ -807,7 +1165,6 @@ export default function StudentIndex({
                     />
                 )}
 
-                {/* Delete Confirmation */}
                 <AlertDialog
                     open={!!deleteTarget}
                     onOpenChange={(open) => {
@@ -853,10 +1210,6 @@ export default function StudentIndex({
         </>
     );
 }
-
-/* -------------------------------------------------------------------------- */
-/* Layout                                                                     */
-/* -------------------------------------------------------------------------- */
 
 StudentIndex.layout = {
     breadcrumbs: [

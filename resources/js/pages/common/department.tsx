@@ -27,7 +27,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -117,6 +123,8 @@ const DEFAULT_FILTERS: DepartmentFilters = {
     per_page: 10,
 };
 
+const NONE = "__none__";
+
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -146,6 +154,17 @@ function resolveFilters(
                 : DEFAULT_FILTERS.dir,
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 function ActiveBadge({ isActive }: { isActive: boolean }) {
@@ -205,12 +224,11 @@ export default function DepartmentIndex({
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Department | null>(null);
-
     const [deleteTarget, setDeleteTarget] = useState<Department | null>(null);
     const [deleting, setDeleting] = useState(false);
 
     /* ---------------------------------------------------------------------- */
-    /* Notifications                                                           */
+    /* Notifications                                                          */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
@@ -233,7 +251,7 @@ export default function DepartmentIndex({
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                  */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -246,8 +264,212 @@ export default function DepartmentIndex({
         [],
     );
 
+    const applyFilter = useCallback(
+        (patch: Partial<DepartmentFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const filteredSchools = useMemo(() => {
+        if (!resolvedFilters.faculty_id) return schools;
+        const facultyId = Number(resolvedFilters.faculty_id);
+        return schools.filter((s) => s.faculty_id === facultyId);
+    }, [schools, resolvedFilters.faculty_id]);
+
+    const setFaculty = useCallback(
+        (value: string) => {
+            const faculty_id = value === NONE ? "" : value;
+            let school_id = resolvedFilters.school_id;
+
+            if (faculty_id && school_id) {
+                const school = schools.find(
+                    (s) => String(s.value) === school_id,
+                );
+                if (school && String(school.faculty_id) !== faculty_id) {
+                    school_id = "";
+                }
+            }
+
+            applyFilter({ faculty_id, school_id });
+        },
+        [applyFilter, resolvedFilters.school_id, schools],
+    );
+
+    const toolbarFilters = useMemo(() => {
+        const items = [
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+        ];
+
+        if (meta.uses_faculties && faculties.length > 0) {
+            items.push(
+                <Select
+                    key="faculty_id"
+                    value={resolvedFilters.faculty_id || NONE}
+                    onValueChange={setFaculty}
+                >
+                    <SelectTrigger
+                        aria-label="Filter by faculty"
+                        className="h-9 w-[170px] border-border bg-background text-sm"
+                    >
+                        <SelectValue placeholder="All faculties" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All faculties</SelectItem>
+                        {faculties.map((f) => (
+                            <SelectItem key={f.value} value={String(f.value)}>
+                                {f.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        if (meta.uses_schools && schools.length > 0) {
+            items.push(
+                <Select
+                    key="school_id"
+                    value={resolvedFilters.school_id || NONE}
+                    onValueChange={(value) =>
+                        applyFilter({
+                            school_id: value === NONE ? "" : value,
+                        })
+                    }
+                >
+                    <SelectTrigger
+                        aria-label="Filter by school"
+                        className="h-9 w-[170px] border-border bg-background text-sm"
+                    >
+                        <SelectValue placeholder="All schools" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All schools</SelectItem>
+                        {filteredSchools.map((s) => (
+                            <SelectItem key={s.value} value={String(s.value)}>
+                                {s.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        if (heads_of_department.length > 0) {
+            items.push(
+                <Select
+                    key="head_of_department_id"
+                    value={resolvedFilters.head_of_department_id || NONE}
+                    onValueChange={(value) =>
+                        applyFilter({
+                            head_of_department_id: value === NONE ? "" : value,
+                        })
+                    }
+                >
+                    <SelectTrigger
+                        aria-label="Filter by head of department"
+                        className="h-9 w-[180px] border-border bg-background text-sm"
+                    >
+                        <SelectValue placeholder="All heads" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All heads</SelectItem>
+                        {heads_of_department.map((h) => (
+                            <SelectItem key={h.value} value={String(h.value)}>
+                                {h.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        items.push(
+            <Select
+                key="trashed"
+                value={resolvedFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        trashed:
+                            value === NONE
+                                ? ""
+                                : (value as DepartmentFilters["trashed"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by record state"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        );
+
+        return items;
+    }, [
+        resolvedFilters.is_active,
+        resolvedFilters.faculty_id,
+        resolvedFilters.school_id,
+        resolvedFilters.head_of_department_id,
+        resolvedFilters.trashed,
+        meta.uses_faculties,
+        meta.uses_schools,
+        faculties,
+        schools.length,
+        filteredSchools,
+        heads_of_department,
+        applyFilter,
+        setFaculty,
+    ]);
+
     /* ---------------------------------------------------------------------- */
-    /* Modal                                                                   */
+    /* Modal                                                                  */
     /* ---------------------------------------------------------------------- */
 
     const openCreate = useCallback(() => {
@@ -271,7 +493,7 @@ export default function DepartmentIndex({
     }, []);
 
     /* ---------------------------------------------------------------------- */
-    /* Delete                                                                  */
+    /* Delete                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const openDelete = useCallback((department: Department) => {
@@ -296,7 +518,7 @@ export default function DepartmentIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Columns                                                                 */
+    /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
 
     const columns: DataTableColumn<Department>[] = useMemo(() => {
@@ -307,7 +529,6 @@ export default function DepartmentIndex({
                 sortable: true,
                 icon: Layers,
                 headerClassName: "w-[32%]",
-
                 cell: (department) => (
                     <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -340,7 +561,6 @@ export default function DepartmentIndex({
                 icon: Building2,
                 headerClassName: "hidden w-[18%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (department) => (
                     <span className="text-sm text-muted-foreground">
                         {department.faculty?.name ?? "—"}
@@ -358,7 +578,6 @@ export default function DepartmentIndex({
                 icon: GraduationCap,
                 headerClassName: "hidden w-[18%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (department) => (
                     <span className="text-sm text-muted-foreground">
                         {department.school?.name ?? "—"}
@@ -375,7 +594,6 @@ export default function DepartmentIndex({
             icon: UserRound,
             headerClassName: "hidden w-[16%] xl:table-cell",
             className: "hidden xl:table-cell",
-
             cell: (department) => (
                 <span className="truncate text-sm text-muted-foreground">
                     {department.head_of_department?.name ?? "—"}
@@ -391,7 +609,6 @@ export default function DepartmentIndex({
             icon: Mail,
             headerClassName: "hidden w-[16%] xl:table-cell",
             className: "hidden xl:table-cell",
-
             cell: (department) => (
                 <div className="space-y-1 text-sm text-muted-foreground">
                     {department.email && (
@@ -420,7 +637,6 @@ export default function DepartmentIndex({
                 icon: GraduationCap,
                 headerClassName: "hidden w-[10%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (department) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {department.programmes_count ?? 0}
@@ -438,7 +654,6 @@ export default function DepartmentIndex({
                 icon: BookOpen,
                 headerClassName: "hidden w-[10%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (department) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {department.subjects_count ?? 0}
@@ -454,7 +669,6 @@ export default function DepartmentIndex({
             sortable: true,
             icon: CheckCircle2,
             headerClassName: "w-[12%]",
-
             cell: (department) => (
                 <ActiveBadge isActive={department.is_active} />
             ),
@@ -464,7 +678,7 @@ export default function DepartmentIndex({
     }, [meta]);
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters = Boolean(
@@ -477,7 +691,7 @@ export default function DepartmentIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -514,6 +728,8 @@ export default function DepartmentIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(department) => department.id}
                     searchPlaceholder="Search by department name or code..."
                     emptyIcon={Layers}
@@ -524,13 +740,14 @@ export default function DepartmentIndex({
                             : "There are no departments yet. Create your first department to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Department
                             </Button>
-                        )
+                        ) : undefined
                     }
+                    toolbar={toolbarFilters}
                     actions={(department) => {
                         if (department.deleted_at) return null;
 

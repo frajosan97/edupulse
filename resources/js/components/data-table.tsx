@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+    Fragment,
+    isValidElement,
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
+} from "react";
 import { router } from "@inertiajs/react";
 import {
     ArrowDown,
@@ -12,12 +22,21 @@ import {
     Rows2,
     Rows3,
     Search,
+    SlidersHorizontal,
     X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
 import {
     Table,
     TableBody,
@@ -46,6 +65,9 @@ import type {
 // --------------------------------------------------------------------------
 // Helpers
 // --------------------------------------------------------------------------
+
+const useIsomorphicLayoutEffect =
+    typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const ENTITIES: Record<string, string> = {
     "&laquo;": "«",
@@ -132,6 +154,32 @@ function headerJustifyClass(align: ColumnAlign = "left"): string {
     if (align === "right") return "justify-end";
     if (align === "center") return "justify-center";
     return "justify-start";
+}
+
+function flattenToolbarItems(node: ReactNode): ReactNode[] {
+    if (node === null || node === undefined || typeof node === "boolean") {
+        return [];
+    }
+
+    if (Array.isArray(node)) {
+        return node.flatMap(flattenToolbarItems);
+    }
+
+    if (isValidElement<{ children?: ReactNode }>(node)) {
+        if (node.type === Fragment) {
+            return flattenToolbarItems(node.props.children);
+        }
+        return [node];
+    }
+
+    return [node];
+}
+
+function getToolbarItemKey(item: ReactNode, index: number): string | number {
+    if (isValidElement(item) && item.key !== null) {
+        return item.key;
+    }
+    return index;
 }
 
 // --------------------------------------------------------------------------
@@ -442,6 +490,145 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
     ]);
 
     // ----------------------------------------------------------------------
+    // Responsive single-row toolbar & overflow dialog
+    // ----------------------------------------------------------------------
+
+    const toolbarItems = useMemo(() => flattenToolbarItems(toolbar), [toolbar]);
+    const itemCount = toolbarItems.length;
+
+    const [visibleCount, setVisibleCount] = useState<number>(itemCount);
+    const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+
+    const filtersRowRef = useRef<HTMLDivElement | null>(null);
+    const searchWrapRef = useRef<HTMLDivElement | null>(null);
+    const resetWrapRef = useRef<HTMLDivElement | null>(null);
+    const moreBtnMeasureRef = useRef<HTMLButtonElement | null>(null);
+    const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+    const measuredWidthsRef = useRef<number[]>([]);
+    const prevItemCountRef = useRef<number>(itemCount);
+
+    const recalculateFilters = useCallback(() => {
+        const rowEl = filtersRowRef.current;
+        if (!rowEl || itemCount === 0) return;
+
+        const rowWidth = rowEl.clientWidth;
+        if (rowWidth <= 0) return;
+
+        const computed = window.getComputedStyle(rowEl);
+        const gap = parseFloat(computed.columnGap || computed.gap || "8") || 8;
+
+        // Refresh widths for currently rendered filter items
+        for (let i = 0; i < itemCount; i++) {
+            const el = itemRefs.current[i];
+            if (el) {
+                measuredWidthsRef.current[i] = Math.ceil(
+                    el.getBoundingClientRect().width,
+                );
+            }
+        }
+
+        // Wait until all item widths have been measured at least once
+        for (let i = 0; i < itemCount; i++) {
+            if (measuredWidthsRef.current[i] === undefined) return;
+        }
+
+        let reservedWidth = 0;
+        if (searchWrapRef.current) {
+            reservedWidth +=
+                Math.ceil(searchWrapRef.current.getBoundingClientRect().width) +
+                gap;
+        }
+        if (resetWrapRef.current) {
+            reservedWidth +=
+                Math.ceil(resetWrapRef.current.getBoundingClientRect().width) +
+                gap;
+        }
+
+        const availableForFilters = Math.max(0, rowWidth - reservedWidth);
+        const moreBtnWidth = moreBtnMeasureRef.current
+            ? Math.ceil(moreBtnMeasureRef.current.getBoundingClientRect().width)
+            : 120;
+
+        // Check if all items fit without the "More filters" button
+        let totalAll = 0;
+        for (let i = 0; i < itemCount; i++) {
+            totalAll += measuredWidthsRef.current[i];
+            if (i > 0) totalAll += gap;
+        }
+
+        if (totalAll <= availableForFilters) {
+            setVisibleCount((prev) => (prev === itemCount ? prev : itemCount));
+            return;
+        }
+
+        // Find max items that fit alongside the "More filters" button
+        let nextVisible = 0;
+        let runningWidth = 0;
+        for (let i = 0; i < itemCount; i++) {
+            const itemWidth = measuredWidthsRef.current[i];
+            const widthWithThisItem =
+                runningWidth + (i > 0 ? gap : 0) + itemWidth;
+            const totalWithMoreBtn = widthWithThisItem + gap + moreBtnWidth;
+
+            if (totalWithMoreBtn <= availableForFilters) {
+                runningWidth = widthWithThisItem;
+                nextVisible = i + 1;
+            } else {
+                break;
+            }
+        }
+
+        setVisibleCount((prev) => (prev === nextVisible ? prev : nextVisible));
+    }, [itemCount]);
+
+    useIsomorphicLayoutEffect(() => {
+        if (prevItemCountRef.current !== itemCount) {
+            prevItemCountRef.current = itemCount;
+            measuredWidthsRef.current = [];
+            itemRefs.current = [];
+            setVisibleCount(itemCount);
+            return;
+        }
+
+        recalculateFilters();
+    }, [
+        itemCount,
+        visibleCount,
+        hasFilters,
+        showSearch,
+        showDensityToggle,
+        toolbar,
+        recalculateFilters,
+    ]);
+
+    useEffect(() => {
+        const rowEl = filtersRowRef.current;
+        if (
+            !rowEl ||
+            itemCount === 0 ||
+            typeof ResizeObserver === "undefined"
+        ) {
+            return;
+        }
+
+        const observer = new ResizeObserver(() => {
+            recalculateFilters();
+        });
+        observer.observe(rowEl);
+        return () => observer.disconnect();
+    }, [itemCount, recalculateFilters]);
+
+    const safeVisibleCount = Math.min(visibleCount, itemCount);
+    const visibleToolbarItems = toolbarItems.slice(0, safeVisibleCount);
+    const hiddenToolbarItems = toolbarItems.slice(safeVisibleCount);
+
+    useEffect(() => {
+        if (moreFiltersOpen && hiddenToolbarItems.length === 0) {
+            setMoreFiltersOpen(false);
+        }
+    }, [moreFiltersOpen, hiddenToolbarItems.length]);
+
+    // ----------------------------------------------------------------------
     // Pagination (fixed for Laravel LengthAwarePaginator URLs)
     // ----------------------------------------------------------------------
 
@@ -574,16 +761,49 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                 className,
             )}
         >
-            {/* Unified Toolbar (collapses cleanly when search/toolbar/filters are all hidden) */}
+            {/* Unified Single-Line Toolbar */}
             {showFilters &&
                 (showSearch ||
-                    Boolean(toolbar) ||
+                    itemCount > 0 ||
                     hasFilters ||
                     showDensityToggle) && (
-                    <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                        <div className="flex flex-1 flex-wrap items-center gap-2">
+                    <div className="relative flex flex-nowrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+                        {/* Hidden reference button for exact width measurement */}
+                        {itemCount > 0 && (
+                            <Button
+                                ref={moreBtnMeasureRef}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                tabIndex={-1}
+                                aria-hidden="true"
+                                className="pointer-events-none invisible absolute -z-10 h-9 shrink-0 gap-1.5 px-2.5 text-xs font-medium"
+                            >
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                <span className="sm:hidden">Filters</span>
+                                <span className="hidden sm:inline">
+                                    More filters
+                                </span>
+                                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/10 px-1 text-[11px] font-semibold tabular-nums text-primary">
+                                    {itemCount}
+                                </span>
+                            </Button>
+                        )}
+
+                        <div
+                            ref={filtersRowRef}
+                            className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-hidden"
+                        >
                             {showSearch && (
-                                <div className="relative w-full sm:max-w-xs">
+                                <div
+                                    ref={searchWrapRef}
+                                    className={cn(
+                                        "relative shrink-0",
+                                        itemCount > 0
+                                            ? "w-[clamp(120px,32vw,256px)]"
+                                            : "w-full sm:max-w-xs",
+                                    )}
+                                >
                                     <Search
                                         className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                                         aria-hidden="true"
@@ -622,25 +842,60 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                 </div>
                             )}
 
-                            {toolbar}
+                            {visibleToolbarItems.map((item, idx) => (
+                                <div
+                                    key={getToolbarItemKey(item, idx)}
+                                    ref={(el) => {
+                                        itemRefs.current[idx] = el;
+                                    }}
+                                    className="shrink-0"
+                                >
+                                    {item}
+                                </div>
+                            ))}
 
-                            {hasFilters && (
+                            {hiddenToolbarItems.length > 0 && (
                                 <Button
                                     type="button"
-                                    variant="ghost"
+                                    variant="outline"
                                     size="sm"
-                                    onClick={clearFilters}
-                                    className="h-9 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                                    onClick={() => setMoreFiltersOpen(true)}
+                                    className="h-9 shrink-0 gap-1.5 px-2.5 text-xs font-medium"
                                 >
-                                    <RotateCcw className="h-3.5 w-3.5" />
-                                    Reset
+                                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                                    <span className="sm:hidden">Filters</span>
+                                    <span className="hidden sm:inline">
+                                        More filters
+                                    </span>
+                                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/10 px-1 text-[11px] font-semibold tabular-nums text-primary">
+                                        {hiddenToolbarItems.length}
+                                    </span>
                                 </Button>
+                            )}
+
+                            {hasFilters && (
+                                <div ref={resetWrapRef} className="shrink-0">
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={clearFilters}
+                                        className="h-9 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                                        title="Reset filters"
+                                        aria-label="Reset filters"
+                                    >
+                                        <RotateCcw className="h-3.5 w-3.5" />
+                                        <span className="hidden sm:inline">
+                                            Reset
+                                        </span>
+                                    </Button>
+                                </div>
                             )}
                         </div>
 
                         {showDensityToggle && (
                             <div
-                                className="inline-flex shrink-0 items-center self-start rounded-lg bg-muted p-0.5 sm:self-auto"
+                                className="inline-flex shrink-0 items-center rounded-lg bg-muted p-0.5"
                                 role="group"
                                 aria-label="Table row density"
                             >
@@ -654,10 +909,13 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                             : "text-muted-foreground hover:text-foreground",
                                     )}
                                     aria-pressed={density === "compact"}
+                                    aria-label="Compact rows"
                                     title="Compact rows"
                                 >
                                     <Rows3 className="h-3.5 w-3.5" />
-                                    Compact
+                                    <span className="hidden sm:inline">
+                                        Compact
+                                    </span>
                                 </button>
                                 <button
                                     type="button"
@@ -669,15 +927,73 @@ export function DataTable<T, F extends DataTableFilters = DataTableFilters>({
                                             : "text-muted-foreground hover:text-foreground",
                                     )}
                                     aria-pressed={density === "comfortable"}
+                                    aria-label="Comfortable rows"
                                     title="Comfortable rows"
                                 >
                                     <Rows2 className="h-3.5 w-3.5" />
-                                    Cozy
+                                    <span className="hidden sm:inline">
+                                        Cozy
+                                    </span>
                                 </button>
                             </div>
                         )}
                     </div>
                 )}
+
+            {/* Remaining Filters Dialog */}
+            {itemCount > 0 && (
+                <Dialog
+                    open={moreFiltersOpen}
+                    onOpenChange={setMoreFiltersOpen}
+                >
+                    <DialogContent className="sm:max-w-lg">
+                        <DialogHeader>
+                            <DialogTitle>More filters</DialogTitle>
+                            <DialogDescription>
+                                Refine your results using the remaining filters.
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="grid grid-cols-1 gap-3 py-2 sm:grid-cols-2">
+                            {hiddenToolbarItems.map((item, idx) => (
+                                <div
+                                    key={getToolbarItemKey(
+                                        item,
+                                        safeVisibleCount + idx,
+                                    )}
+                                    className="min-w-0 [&>*]:!w-full"
+                                >
+                                    {item}
+                                </div>
+                            ))}
+                        </div>
+
+                        <DialogFooter className="gap-2 sm:justify-between">
+                            {hasFilters ? (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={clearFilters}
+                                    className="gap-1.5 text-muted-foreground hover:text-foreground"
+                                >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    Reset filters
+                                </Button>
+                            ) : (
+                                <div />
+                            )}
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setMoreFiltersOpen(false)}
+                            >
+                                Done
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+            )}
 
             {/* Contextual Bulk Action Bar */}
             {selection && selectedKeys.length > 0 && (

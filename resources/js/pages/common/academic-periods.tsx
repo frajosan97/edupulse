@@ -12,7 +12,6 @@ import {
     CalendarRange,
     CheckCircle2,
     Clock,
-    Layers,
     Loader2,
     Pencil,
     Plus,
@@ -27,7 +26,6 @@ import type {
     DataTableFilters,
     RouteAction,
 } from "@/types/data-table";
-
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +36,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -51,12 +48,10 @@ import {
 } from "@/components/ui/alert-dialog";
 
 import { cn } from "@/lib/utils";
-
 import {
     index as academicPeriodsIndex,
     destroy as academicPeriodsDestroy,
 } from "@/routes/academic-periods";
-
 import type {
     AcademicPeriod,
     AcademicPeriodStatus,
@@ -172,36 +167,28 @@ function resolveFilters(
 
     return {
         search: filters?.search ?? "",
-
         academic_year_id: filters?.academic_year_id
             ? String(filters.academic_year_id)
             : "",
-
         period_type: PERIOD_TYPES.includes(periodType as AcademicPeriodType)
             ? (periodType as AcademicPeriodType)
             : "",
-
         status: STATUSES.includes(status as AcademicPeriodStatus)
             ? (status as AcademicPeriodStatus)
             : "",
-
         is_current:
             filters?.is_current === true || filters?.is_current === false
                 ? filters.is_current
                 : "",
-
         trashed:
             filters?.trashed === "only" || filters?.trashed === "with"
                 ? filters.trashed
                 : "",
-
         sort: filters?.sort || DEFAULT_FILTERS.sort,
-
         dir:
             filters?.dir === "asc" || filters?.dir === "desc"
                 ? filters.dir
                 : DEFAULT_FILTERS.dir,
-
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
 }
@@ -283,108 +270,6 @@ function DeletedBadge() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface AcademicPeriodFilterBarProps {
-    filters: AcademicPeriodFilters;
-    academicYears: AcademicYearOption[];
-    routeAction: RouteAction;
-}
-
-function AcademicPeriodFilterBar({
-    filters,
-    academicYears,
-    routeAction,
-}: AcademicPeriodFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<AcademicPeriodFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.academic_year_id || NONE}
-                onValueChange={(value) =>
-                    apply({ academic_year_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
-                    <CalendarRange className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                    <SelectValue placeholder="All academic years" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All academic years</SelectItem>
-                    {academicYears.map((year) => (
-                        <SelectItem key={year.id} value={String(year.id)}>
-                            {year.name} ({year.code})
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={filters.period_type || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        period_type:
-                            value === NONE ? "" : (value as AcademicPeriodType),
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-44">
-                    <SelectValue placeholder="All types" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All types</SelectItem>
-                    {PERIOD_TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>
-                            {PERIOD_TYPE_LABELS[type]}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={filters.status || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        status:
-                            value === NONE
-                                ? ""
-                                : (value as AcademicPeriodStatus),
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-44">
-                    <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All statuses</SelectItem>
-                    {STATUSES.map((status) => (
-                        <SelectItem key={status} value={status}>
-                            {STATUS_CONFIG[status].label}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -407,14 +292,13 @@ export default function AcademicPeriodIndex({
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<AcademicPeriod | null>(null);
-
     const [deleteTarget, setDeleteTarget] = useState<AcademicPeriod | null>(
         null,
     );
     const [deleting, setDeleting] = useState(false);
 
     /* ---------------------------------------------------------------------- */
-    /* Notifications                                                           */
+    /* Notifications                                                          */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
@@ -426,22 +310,19 @@ export default function AcademicPeriodIndex({
             case "success":
                 toast.success(notification.message);
                 break;
-
             case "warning":
                 toast.warning(notification.message);
                 break;
-
             case "info":
                 toast.info(notification.message);
                 break;
-
             default:
                 toast.error(notification.message);
         }
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                  */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -454,8 +335,115 @@ export default function AcademicPeriodIndex({
         [],
     );
 
+    const applyFilter = useCallback(
+        (patch: Partial<AcademicPeriodFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="academic_year_id"
+                value={resolvedFilters.academic_year_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        academic_year_id: value === NONE ? "" : value,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by academic year"
+                    className="h-9 w-[210px] border-border bg-background text-sm"
+                >
+                    <CalendarRange className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <SelectValue placeholder="All academic years" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All academic years</SelectItem>
+                    {academicYears.map((year) => (
+                        <SelectItem key={year.id} value={String(year.id)}>
+                            {year.name} ({year.code})
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="period_type"
+                value={resolvedFilters.period_type || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        period_type:
+                            value === NONE ? "" : (value as AcademicPeriodType),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by period type"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="All types" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All types</SelectItem>
+                    {PERIOD_TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                            {PERIOD_TYPE_LABELS[type]}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="status"
+                value={resolvedFilters.status || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        status:
+                            value === NONE
+                                ? ""
+                                : (value as AcademicPeriodStatus),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All statuses</SelectItem>
+                    {STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                            {STATUS_CONFIG[status].label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedFilters.academic_year_id,
+            resolvedFilters.period_type,
+            resolvedFilters.status,
+            academicYears,
+            applyFilter,
+        ],
+    );
+
     /* ---------------------------------------------------------------------- */
-    /* Modal                                                                   */
+    /* Modal                                                                  */
     /* ---------------------------------------------------------------------- */
 
     const openCreate = useCallback(() => {
@@ -470,10 +458,7 @@ export default function AcademicPeriodIndex({
 
     const handleModalChange = useCallback((open: boolean) => {
         setModalOpen(open);
-
-        if (!open) {
-            setEditing(null);
-        }
+        if (!open) setEditing(null);
     }, []);
 
     const handleModalSuccess = useCallback(() => {
@@ -482,7 +467,7 @@ export default function AcademicPeriodIndex({
     }, []);
 
     /* ---------------------------------------------------------------------- */
-    /* Delete                                                                  */
+    /* Delete                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const openDelete = useCallback((academicPeriod: AcademicPeriod) => {
@@ -490,9 +475,7 @@ export default function AcademicPeriodIndex({
     }, []);
 
     const closeDelete = useCallback(() => {
-        if (!deleting) {
-            setDeleteTarget(null);
-        }
+        if (!deleting) setDeleteTarget(null);
     }, [deleting]);
 
     const confirmDelete = useCallback(() => {
@@ -502,15 +485,12 @@ export default function AcademicPeriodIndex({
 
         router.delete(academicPeriodsDestroy(deleteTarget.id).url, {
             preserveScroll: true,
-
             onSuccess: () => {
                 setDeleteTarget(null);
             },
-
             onError: () => {
                 toast.error("Failed to delete academic period.");
             },
-
             onFinish: () => {
                 setDeleting(false);
             },
@@ -518,7 +498,7 @@ export default function AcademicPeriodIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Columns                                                                 */
+    /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
 
     const columns: DataTableColumn<AcademicPeriod>[] = useMemo(
@@ -529,7 +509,6 @@ export default function AcademicPeriodIndex({
                 sortable: true,
                 icon: CalendarDays,
                 headerClassName: "w-[30%]",
-
                 cell: (academicPeriod) => (
                     <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -554,7 +533,6 @@ export default function AcademicPeriodIndex({
                     </div>
                 ),
             },
-
             {
                 key: "academic_year_id",
                 label: "Academic Year",
@@ -562,7 +540,6 @@ export default function AcademicPeriodIndex({
                 icon: CalendarRange,
                 headerClassName: "hidden w-[20%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (academicPeriod) => (
                     <div className="min-w-0">
                         <p className="truncate text-sm font-medium">
@@ -575,7 +552,6 @@ export default function AcademicPeriodIndex({
                     </div>
                 ),
             },
-
             {
                 key: "period_type",
                 label: "Type",
@@ -583,14 +559,12 @@ export default function AcademicPeriodIndex({
                 icon: CalendarRange,
                 headerClassName: "hidden w-[12%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (academicPeriod) => (
                     <Badge variant="secondary">
                         {PERIOD_TYPE_LABELS[academicPeriod.period_type]}
                     </Badge>
                 ),
             },
-
             {
                 key: "start_date",
                 label: "Start Date",
@@ -598,14 +572,12 @@ export default function AcademicPeriodIndex({
                 icon: CalendarRange,
                 headerClassName: "hidden w-[15%] xl:table-cell",
                 className: "hidden xl:table-cell",
-
                 cell: (academicPeriod) => (
                     <span className="text-sm text-muted-foreground">
                         {formatDate(academicPeriod.start_date)}
                     </span>
                 ),
             },
-
             {
                 key: "end_date",
                 label: "End Date",
@@ -613,21 +585,18 @@ export default function AcademicPeriodIndex({
                 icon: CalendarRange,
                 headerClassName: "hidden w-[15%] xl:table-cell",
                 className: "hidden xl:table-cell",
-
                 cell: (academicPeriod) => (
                     <span className="text-sm text-muted-foreground">
                         {formatDate(academicPeriod.end_date)}
                     </span>
                 ),
             },
-
             {
                 key: "status",
                 label: "Status",
                 sortable: true,
                 icon: Clock,
                 headerClassName: "w-[15%]",
-
                 cell: (academicPeriod) => (
                     <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge status={academicPeriod.status} />
@@ -645,7 +614,7 @@ export default function AcademicPeriodIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters = Boolean(
@@ -658,7 +627,7 @@ export default function AcademicPeriodIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -703,6 +672,8 @@ export default function AcademicPeriodIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(academicPeriod) => academicPeriod.id}
                     searchPlaceholder="Search by period name, code, or type..."
                     emptyIcon={CalendarRange}
@@ -713,21 +684,16 @@ export default function AcademicPeriodIndex({
                             : "There are no academic periods yet. Create your first period to get started."
                     }
                     emptyAction={
+                        !hasActiveFilters &&
                         can.create &&
-                        academicYears.length > 0 && (
+                        academicYears.length > 0 ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Academic Period
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <AcademicPeriodFilterBar
-                            filters={resolvedFilters}
-                            academicYears={academicYears}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(academicPeriod) => {
                         if (academicPeriod.deleted_at) return null;
 

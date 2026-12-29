@@ -32,7 +32,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -106,7 +105,6 @@ const DEFAULT_FILTERS: UnitFilters = {
     per_page: 10,
 };
 
-/** Sentinel for shadcn Select's "empty" option. */
 const NONE = "__none__";
 
 /* -------------------------------------------------------------------------- */
@@ -135,7 +133,6 @@ function resolveFilters(filters?: Partial<UnitFilters>): UnitFilters {
     };
 }
 
-/** Strips empty values so the URL stays clean. */
 function compactParams(
     obj: Record<string, unknown>,
 ): Record<string, string | number | boolean> {
@@ -179,126 +176,6 @@ function DeletedBadge() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface UnitFilterBarProps {
-    filters: UnitFilters;
-    programmes: ProgrammeOption[];
-    courses: CourseOption[];
-    routeAction: RouteAction;
-}
-
-function UnitFilterBar({
-    filters,
-    programmes,
-    courses,
-    routeAction,
-}: UnitFilterBarProps) {
-    /** Navigate with the current filters + a patch. Resets to page 1. */
-    const apply = useCallback(
-        (patch: Partial<UnitFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                // Reset pagination whenever filters change
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    /** When the programme changes, drop a stale course selection. */
-    const handleProgrammeChange = useCallback(
-        (value: string) => {
-            const programmeId = value === NONE ? "" : value;
-
-            const keepCourse =
-                filters.course_id &&
-                courses.some(
-                    (c) =>
-                        String(c.id) === filters.course_id &&
-                        String(c.programme_id) === programmeId,
-                );
-
-            apply({
-                programme_id: programmeId,
-                course_id: keepCourse ? filters.course_id : "",
-            });
-        },
-        [apply, filters.course_id, courses],
-    );
-
-    const visibleCourses = useMemo(
-        () =>
-            filters.programme_id
-                ? courses.filter(
-                      (c) => String(c.programme_id) === filters.programme_id,
-                  )
-                : courses,
-        [courses, filters.programme_id],
-    );
-
-    return (
-        <>
-            {/* Programme */}
-            <Select
-                value={filters.programme_id || NONE}
-                onValueChange={handleProgrammeChange}
-            >
-                <SelectTrigger className="h-9 w-full sm:w-48 border-border bg-muted/50">
-                    <GraduationCap className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                    <SelectValue placeholder="All programmes" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All programmes</SelectItem>
-                    {programmes.map((p) => (
-                        <SelectItem key={p.id} value={String(p.id)}>
-                            {p.name}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            {/* Course (filtered by programme) */}
-            <Select
-                value={filters.course_id || NONE}
-                onValueChange={(value) =>
-                    apply({ course_id: value === NONE ? "" : value })
-                }
-                disabled={!filters.programme_id || visibleCourses.length === 0}
-            >
-                <SelectTrigger className="h-9 w-full sm:w-56 border-border bg-muted/50">
-                    <BookMarked className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                    <SelectValue
-                        placeholder={
-                            !filters.programme_id
-                                ? "Select programme first"
-                                : visibleCourses.length === 0
-                                  ? "No courses"
-                                  : "All courses"
-                        }
-                    />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All courses</SelectItem>
-                    {visibleCourses.map((c) => (
-                        <SelectItem key={c.id} value={String(c.id)}>
-                            {c.name} ({c.code})
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-        </>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -322,12 +199,11 @@ export default function UnitIndex({
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Unit | null>(null);
-
     const [deleteTarget, setDeleteTarget] = useState<Unit | null>(null);
     const [deleting, setDeleting] = useState(false);
 
     /* ---------------------------------------------------------------------- */
-    /* Notifications                                                           */
+    /* Notifications                                                          */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
@@ -350,7 +226,7 @@ export default function UnitIndex({
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                  */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -363,8 +239,200 @@ export default function UnitIndex({
         [],
     );
 
+    const applyFilter = useCallback(
+        (patch: Partial<UnitFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const handleProgrammeChange = useCallback(
+        (value: string) => {
+            const programmeId = value === NONE ? "" : value;
+
+            const keepCourse =
+                resolvedFilters.course_id &&
+                courses.some(
+                    (c) =>
+                        String(c.id) === resolvedFilters.course_id &&
+                        String(c.programme_id) === programmeId,
+                );
+
+            applyFilter({
+                programme_id: programmeId,
+                course_id: keepCourse ? resolvedFilters.course_id : "",
+            });
+        },
+        [applyFilter, resolvedFilters.course_id, courses],
+    );
+
+    const visibleCourses = useMemo(
+        () =>
+            resolvedFilters.programme_id
+                ? courses.filter(
+                      (c) =>
+                          String(c.programme_id) ===
+                          resolvedFilters.programme_id,
+                  )
+                : courses,
+        [courses, resolvedFilters.programme_id],
+    );
+
+    const toolbarFilters = useMemo(() => {
+        const items = [];
+
+        if (programmes.length > 0) {
+            items.push(
+                <Select
+                    key="programme_id"
+                    value={resolvedFilters.programme_id || NONE}
+                    onValueChange={handleProgrammeChange}
+                >
+                    <SelectTrigger
+                        aria-label="Filter by programme"
+                        className="h-9 w-[190px] border-border bg-background text-sm"
+                    >
+                        <GraduationCap className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <SelectValue placeholder="All programmes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All programmes</SelectItem>
+                        {programmes.map((p) => (
+                            <SelectItem key={p.id} value={String(p.id)}>
+                                {p.name}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        if (courses.length > 0) {
+            items.push(
+                <Select
+                    key="course_id"
+                    value={resolvedFilters.course_id || NONE}
+                    onValueChange={(value) =>
+                        applyFilter({
+                            course_id: value === NONE ? "" : value,
+                        })
+                    }
+                    disabled={
+                        !resolvedFilters.programme_id ||
+                        visibleCourses.length === 0
+                    }
+                >
+                    <SelectTrigger
+                        aria-label="Filter by course"
+                        className="h-9 w-[210px] border-border bg-background text-sm"
+                    >
+                        <BookMarked className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <SelectValue
+                            placeholder={
+                                !resolvedFilters.programme_id
+                                    ? "Select programme first"
+                                    : visibleCourses.length === 0
+                                      ? "No courses"
+                                      : "All courses"
+                            }
+                        />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All courses</SelectItem>
+                        {visibleCourses.map((c) => (
+                            <SelectItem key={c.id} value={String(c.id)}>
+                                {c.name} ({c.code})
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        items.push(
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="trashed"
+                value={resolvedFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        trashed:
+                            value === NONE
+                                ? ""
+                                : (value as UnitFilters["trashed"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by record state"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        );
+
+        return items;
+    }, [
+        resolvedFilters.programme_id,
+        resolvedFilters.course_id,
+        resolvedFilters.is_active,
+        resolvedFilters.trashed,
+        programmes,
+        courses.length,
+        visibleCourses,
+        handleProgrammeChange,
+        applyFilter,
+    ]);
+
     /* ---------------------------------------------------------------------- */
-    /* Modal                                                                   */
+    /* Modal                                                                  */
     /* ---------------------------------------------------------------------- */
 
     const openCreate = useCallback(() => {
@@ -388,7 +456,7 @@ export default function UnitIndex({
     }, []);
 
     /* ---------------------------------------------------------------------- */
-    /* Delete                                                                  */
+    /* Delete                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const openDelete = useCallback((unit: Unit) => {
@@ -413,7 +481,7 @@ export default function UnitIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Columns                                                                 */
+    /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
 
     const columns: DataTableColumn<Unit>[] = useMemo(
@@ -508,7 +576,7 @@ export default function UnitIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters = Boolean(
@@ -520,7 +588,7 @@ export default function UnitIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -556,6 +624,8 @@ export default function UnitIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(unit) => unit.id}
                     searchPlaceholder="Search by unit name or code..."
                     emptyIcon={Library}
@@ -566,21 +636,14 @@ export default function UnitIndex({
                             : "There are no units yet. Create your first unit to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Unit
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <UnitFilterBar
-                            filters={resolvedFilters}
-                            programmes={programmes}
-                            courses={courses}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(unit) => {
                         if (unit.deleted_at) return null;
 

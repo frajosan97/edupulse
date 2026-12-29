@@ -22,7 +22,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -43,6 +49,10 @@ import type { GradingSystemRef } from "@/types/class-model";
 import type { PaginatedData } from "@/types";
 import CurriculumDialog from "@/components/modals/tenant/curriculum-dialog";
 
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
 interface CurriculumFilters extends DataTableFilters {
     grading_system_id: number | "";
     is_active: "" | boolean;
@@ -58,6 +68,10 @@ interface Props {
 
 type QueryParams = Record<string, string | number | boolean>;
 
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
 const DEFAULT_FILTERS: CurriculumFilters = {
     search: "",
     grading_system_id: "",
@@ -68,15 +82,26 @@ const DEFAULT_FILTERS: CurriculumFilters = {
     per_page: 10,
 };
 
+const NONE = "__none__";
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
 function resolveFilters(
     filters?: Partial<CurriculumFilters>,
 ): CurriculumFilters {
+    const rawGradingId = filters?.grading_system_id;
+    const parsedGradingId =
+        rawGradingId !== undefined && rawGradingId !== ""
+            ? Number(rawGradingId)
+            : NaN;
+
     return {
         search: filters?.search ?? "",
-        grading_system_id:
-            typeof filters?.grading_system_id === "number"
-                ? filters.grading_system_id
-                : "",
+        grading_system_id: Number.isFinite(parsedGradingId)
+            ? parsedGradingId
+            : "",
         is_active:
             typeof filters?.is_active === "boolean" ? filters.is_active : "",
         is_default:
@@ -88,6 +113,17 @@ function resolveFilters(
                 : DEFAULT_FILTERS.dir,
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 function ActiveBadge({ active }: { active: boolean }) {
@@ -118,6 +154,10 @@ function DefaultBadge() {
         </Badge>
     );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
 
 export default function CurriculumIndex({
     curricula,
@@ -165,6 +205,93 @@ export default function CurriculumIndex({
                 curriculaIndex({ query: (params ?? {}) as QueryParams }).url,
         }),
         [],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<CurriculumFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_default"
+                value={
+                    resolvedFilters.is_default === ""
+                        ? NONE
+                        : resolvedFilters.is_default
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_default:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by default status"
+                    className="h-9 w-[140px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Default?" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any</SelectItem>
+                    <SelectItem value="true">Default only</SelectItem>
+                    <SelectItem value="false">Non-default</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [resolvedFilters.is_active, resolvedFilters.is_default, applyFilter],
     );
 
     const openCreate = useCallback(() => {
@@ -302,6 +429,8 @@ export default function CurriculumIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(c) => c.id}
                     searchPlaceholder="Search by name, code, or description..."
                     emptyIcon={BookOpen}
@@ -312,12 +441,13 @@ export default function CurriculumIndex({
                             : "There are no curricula yet. Create one to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" /> Add Curriculum
                             </Button>
-                        )
+                        ) : undefined
                     }
+                    toolbar={toolbarFilters}
                     actions={(c) => (
                         <>
                             {can.update && (

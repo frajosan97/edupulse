@@ -27,16 +27,23 @@ use App\Models\Subject;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Ward;
+use App\Support\ReportContext;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Spatie\LaravelPdf\Facades\Pdf;
+use Spatie\LaravelPdf\PdfBuilder;
 
 class StudentService
 {
     private const DEFAULT_INSTITUTION_LEVEL = User::INSTITUTION_PRIMARY;
+    private const PDF_LIST_VIEW = 'reports.tenant.student-list';
+    public const MAX_EXPORT_ROWS = 5000;
 
     private const VALID_INSTITUTION_LEVELS = [
         User::INSTITUTION_PRIMARY,
@@ -72,9 +79,6 @@ class StudentService
         return $level;
     }
 
-    /**
-     * Whether this institution supports class enrolment (primary / secondary).
-     */
     public function supportsClassEnrolment(): bool
     {
         return $this->isSchoolLevel();
@@ -113,12 +117,6 @@ class StudentService
      | Student relationships
      | ──────────────────────────────────────────────────────────────────── */
 
-    /**
-     * Lightweight relationship set — used on index and as the base for
-     * show/edit (which call loadStudentRelationships to add heavy subrelations).
-     *
-     * @return array<int, string>
-     */
     private function studentRelationships(): array
     {
         $relations = [
@@ -127,11 +125,7 @@ class StudentService
             'user.constituency:id,name',
             'user.ward:id,name',
             'user.location:id,name',
-
-            // Guardians (shared with every level)
             'guardians.user',
-
-            // Exams — summary + per-subject breakdown live here
             'examMarks.exam',
             'examMarks.exam.academicYear',
         ];
@@ -164,24 +158,26 @@ class StudentService
         return $student->load(array_merge(
             $this->studentRelationships(),
             [
-                // Heavy only on show/edit — index doesn't need the item rows
                 'examMarks.items.markable',
             ],
         ));
     }
 
     /* ────────────────────────────────────────────────────────────────────
-     | Index
+     | Base query (shared by pagination and PDF export)
      | ──────────────────────────────────────────────────────────────────── */
 
-    public function paginate(StudentFilters $filters): LengthAwarePaginator
+    private function baseQuery(StudentFilters $filters): Builder
     {
         $hasGeographyFilter = $filters->countyId !== null
             || $filters->constituencyId !== null
             || $filters->wardId !== null
             || $filters->locationId !== null;
 
-        return Student::query()
+        $isSchool = $this->isSchoolLevel();
+
+        /** @var Builder $query */
+        $query = Student::query()
             ->with($this->studentRelationships())
             ->when(
                 $filters->search !== '',
@@ -190,6 +186,13 @@ class StudentService
             ->when(
                 $filters->status !== '',
                 fn($q) => $q->where('student_status', $filters->status)
+            )
+            ->when(
+                $filters->gender !== '',
+                fn($q) => $q->whereHas(
+                    'user',
+                    fn($u) => $u->where('gender', $filters->gender)
+                )
             )
             ->when(
                 $hasGeographyFilter,
@@ -215,6 +218,43 @@ class StudentService
                 )
             )
             ->when(
+                $filters->enrolmentStatus !== '',
+                fn($q) => $q->whereHas(
+                    $isSchool ? 'classEnrolments' : 'programmeEnrolments',
+                    fn($e) => $e->where('status', $filters->enrolmentStatus)
+                )
+            )
+            ->when(
+                $isSchool && $filters->hasEnrolmentFilters(),
+                fn($q) => $q->whereHas(
+                    'classEnrolments',
+                    fn($e) => $e
+                        ->when(
+                            $filters->academicYearId !== null,
+                            fn($x) => $x->where('academic_year_id', $filters->academicYearId)
+                        )
+                        ->when(
+                            $filters->classId !== null,
+                            fn($x) => $x->where('class_id', $filters->classId)
+                        )
+                        ->when(
+                            $filters->classStreamId !== null,
+                            fn($x) => $x->where('class_stream_id', $filters->classStreamId)
+                        )
+                        ->when(
+                            $filters->pathwayId !== null,
+                            fn($x) => $x->where('pathway_id', $filters->pathwayId)
+                        )
+                        ->when(
+                            $filters->curriculumId !== null,
+                            fn($x) => $x->whereHas(
+                                'class',
+                                fn($c) => $c->where('curriculum_id', $filters->curriculumId)
+                            )
+                        )
+                )
+            )
+            ->when(
                 $filters->trashed === 'only',
                 fn($q) => $q->onlyTrashed()
             )
@@ -222,15 +262,103 @@ class StudentService
                 $filters->trashed === 'with',
                 fn($q) => $q->withTrashed()
             )
-            ->orderBy($filters->sort, $filters->dir)
+            ->orderBy($filters->sort, $filters->dir);
+
+        return $query;
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+     | Index
+     | ──────────────────────────────────────────────────────────────────── */
+
+    public function paginate(StudentFilters $filters): LengthAwarePaginator
+    {
+        return $this->baseQuery($filters)
             ->paginate($filters->perPage)
             ->withQueryString();
     }
 
-    /**
-     * Options for the bulk class-assignment modal.
-     * Returns null for non-school institutions.
-     */
+    public function allForPdf(StudentFilters $filters): Collection
+    {
+        return $this->baseQuery($filters)
+            ->limit(self::MAX_EXPORT_ROWS)
+            ->get();
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+     | PDF Rendering (Spatie laravel-pdf + Cloudflare driver)
+     | ──────────────────────────────────────────────────────────────────── */
+
+    public function renderListPdf(StudentFilters $filters): PdfBuilder
+    {
+        $filename = 'student-list-' . now()->format('Y-m-d-His') . '.pdf';
+
+        return Pdf::view(
+            self::PDF_LIST_VIEW,
+            ReportContext::make([
+                'students' => $this->allForPdf($filters),
+                'filterSummary' => $this->filterSummary($filters),
+                'institutionLevel' => $this->institutionLevel(),
+                'isSchoolLevel' => $this->isSchoolLevel(),
+            ]),
+        )
+            ->driver('cloudflare')
+            ->format('a4')
+            ->download($filename);
+    }
+
+    private function filterSummary(StudentFilters $filters): string
+    {
+        $bits = [];
+
+        if ($filters->search !== '') {
+            $bits[] = 'Search: "' . $filters->search . '"';
+        }
+        if ($filters->status !== '') {
+            $bits[] = 'Status: ' . Str::headline($filters->status);
+        }
+        if ($filters->gender !== '') {
+            $bits[] = 'Gender: ' . Str::headline($filters->gender);
+        }
+        if ($filters->enrolmentStatus !== '') {
+            $bits[] = 'Enrolment: ' . Str::headline($filters->enrolmentStatus);
+        }
+        if ($filters->academicYearId !== null) {
+            if ($year = AcademicYear::find($filters->academicYearId)) {
+                $bits[] = 'Year: ' . ($year->name ?? $year->code ?? $year->id);
+            }
+        }
+        if ($filters->classId !== null) {
+            if ($class = ClassModel::find($filters->classId)) {
+                $bits[] = 'Class: ' . $class->name;
+            }
+        }
+        if ($filters->classStreamId !== null) {
+            if ($stream = ClassStream::find($filters->classStreamId)) {
+                $bits[] = 'Stream: ' . ($stream->stream?->name ?? '#' . $stream->id);
+            }
+        }
+        if ($filters->curriculumId !== null) {
+            if ($curriculum = Curriculum::find($filters->curriculumId)) {
+                $bits[] = 'Curriculum: ' . $curriculum->name;
+            }
+        }
+        if ($filters->pathwayId !== null) {
+            if ($pathway = Pathway::find($filters->pathwayId)) {
+                $bits[] = 'Pathway: ' . $pathway->name;
+            }
+        }
+        if ($filters->trashed !== '') {
+            $bits[] = 'Trashed: ' . $filters->trashed;
+        }
+
+        return implode(' • ', $bits);
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+     | Options & form lookups
+     | ──────────────────────────────────────────────────────────────────── */
+
     public function bulkAssignOptions(): ?array
     {
         if (!$this->isSchoolLevel()) {
@@ -276,18 +404,6 @@ class StudentService
         ];
     }
 
-    /* ────────────────────────────────────────────────────────────────────
-     | Bulk class assignment
-     | ──────────────────────────────────────────────────────────────────── */
-
-    /**
-     * Bulk-assign active students to a class (and optional stream) for a year.
-     *
-     * @param  array<int, int>  $studentIds
-     * @return array{assigned: int, skipped: int}
-     *
-     * @throws ValidationException
-     */
     public function bulkAssignClass(
         array $studentIds,
         int $academicYearId,
@@ -298,25 +414,15 @@ class StudentService
         $skipped = 0;
 
         DB::transaction(function () use ($studentIds, $academicYearId, $classId, $classStreamId, &$assigned, &$skipped): void {
-            // ---------------------------------------------------------
-            // Validate academic year
-            // ---------------------------------------------------------
-
             $academicYear = AcademicYear::query()
                 ->lockForUpdate()
                 ->find($academicYearId);
 
             if (!$academicYear) {
                 throw ValidationException::withMessages([
-                    'academic_year_id' => __(
-                        'The selected academic year is unavailable.'
-                    ),
+                    'academic_year_id' => __('The selected academic year is unavailable.'),
                 ]);
             }
-
-            // ---------------------------------------------------------
-            // Validate class
-            // ---------------------------------------------------------
 
             $class = ClassModel::query()
                 ->lockForUpdate()
@@ -324,15 +430,9 @@ class StudentService
 
             if (!$class) {
                 throw ValidationException::withMessages([
-                    'class_id' => __(
-                        'The selected class is unavailable.'
-                    ),
+                    'class_id' => __('The selected class is unavailable.'),
                 ]);
             }
-
-            // ---------------------------------------------------------
-            // Validate optional class stream
-            // ---------------------------------------------------------
 
             $classStream = null;
 
@@ -345,16 +445,10 @@ class StudentService
 
                 if (!$classStream) {
                     throw ValidationException::withMessages([
-                        'class_stream_id' => __(
-                            'The selected stream is inactive or does not belong to the selected class.'
-                        ),
+                        'class_stream_id' => __('The selected stream is inactive or does not belong to the selected class.'),
                     ]);
                 }
             }
-
-            // ---------------------------------------------------------
-            // Load and validate selected students
-            // ---------------------------------------------------------
 
             $students = Student::query()
                 ->with('user:id,name')
@@ -366,24 +460,15 @@ class StudentService
 
             if ($students->count() !== count($studentIds)) {
                 throw ValidationException::withMessages([
-                    'student_ids' => __(
-                        'Some selected students are inactive or unavailable.'
-                    ),
+                    'student_ids' => __('Some selected students are inactive or unavailable.'),
                 ]);
             }
-
-            // ---------------------------------------------------------
-            // Check existing active enrolments and assign
-            // ---------------------------------------------------------
 
             foreach ($students as $student) {
                 $existingEnrolment = StudentClassEnrolment::query()
                     ->where('student_id', $student->id)
                     ->where('academic_year_id', $academicYearId)
-                    ->whereIn('status', [
-                        'enrolled',
-                        'repeated',
-                    ])
+                    ->whereIn('status', ['enrolled', 'repeated'])
                     ->lockForUpdate()
                     ->first();
 
@@ -393,7 +478,6 @@ class StudentService
 
                     if ($sameClass && $sameStream) {
                         $skipped++;
-
                         continue;
                     }
 
@@ -401,38 +485,24 @@ class StudentService
                         'student_ids' => __(
                             ':student already has an active class enrolment for the selected academic year.',
                             [
-                                'student' => $student->user?->name
-                                    ?? $student->admission_number,
+                                'student' => $student->user?->name ?? $student->admission_number,
                             ]
                         ),
                     ]);
                 }
 
-                // -----------------------------------------------------
-                // Check stream capacity
-                // -----------------------------------------------------
-
                 if ($classStream !== null && $classStream->capacity !== null) {
                     $enrolledCount = StudentClassEnrolment::query()
                         ->where('class_stream_id', $classStream->id)
-                        ->whereIn('status', [
-                            'enrolled',
-                            'repeated',
-                        ])
+                        ->whereIn('status', ['enrolled', 'repeated'])
                         ->count();
 
                     if ($enrolledCount >= $classStream->capacity) {
                         throw ValidationException::withMessages([
-                            'class_stream_id' => __(
-                                'The selected stream has reached its capacity.'
-                            ),
+                            'class_stream_id' => __('The selected stream has reached its capacity.'),
                         ]);
                     }
                 }
-
-                // -----------------------------------------------------
-                // Create enrolment
-                // -----------------------------------------------------
 
                 StudentClassEnrolment::create([
                     'student_id' => $student->id,
@@ -457,19 +527,14 @@ class StudentService
      | Create
      | ──────────────────────────────────────────────────────────────────── */
 
-    /**
-     * @return array{student: Student, plain_password: string}
-     */
     public function create(StudentData $data): array
     {
         $level = $this->institutionLevel();
-
         $this->assertValidLevelInputs($level, $data);
 
         $plainPassword = $data->admission_number;
 
         return DB::transaction(function () use ($data, $level, $plainPassword): array {
-            // 1. User identity
             /** @var User $user */
             $user = User::query()->create([
                 'username' => $data->admission_number,
@@ -482,20 +547,15 @@ class StudentService
                 'status' => User::STATUS_ACTIVE,
                 'password' => $plainPassword,
                 'password_changed' => false,
-
                 'county_id' => $data->county_id,
                 'constituency_id' => $data->constituency_id,
                 'ward_id' => $data->ward_id,
                 'location_id' => $data->location_id,
             ]);
 
-            // 2. Mark student verified
             $user->markEmailAsVerified();
-
-            // 3. Assign student role
             $user->assignRole(User::ROLE_STUDENT);
 
-            // 4. Student profile
             /** @var Student $student */
             $student = $user->student()->create([
                 'admission_number' => $data->admission_number,
@@ -507,14 +567,12 @@ class StudentService
                 'student_status' => $data->student_status,
             ]);
 
-            // 5. Institution-specific enrolment
             if ($this->isSchoolLevel($level)) {
                 $this->createClassEnrolment($student, $data);
             } elseif ($this->isTertiaryLevel($level)) {
                 $this->createProgrammeEnrolment($student, $data);
             }
 
-            // 6. Guardians
             if ($data->guardians !== []) {
                 $this->syncGuardians($student, $data->guardians);
             }
@@ -530,18 +588,12 @@ class StudentService
      | Update
      | ──────────────────────────────────────────────────────────────────── */
 
-    /**
-     * @param  array<string, mixed>  $data
-     */
     public function update(Student $student, array $data): Student
     {
         $level = $this->institutionLevel();
-
         $this->assertValidUpdateInputs($level, $data);
 
         return DB::transaction(function () use ($student, $data, $level): Student {
-            // 1. User identity (email is system-managed and never updated;
-            //    username stays in sync with the admission number)
             $userPayload = collect($data)->only([
                 'first_name',
                 'middle_name',
@@ -560,7 +612,6 @@ class StudentService
 
             $student->user?->update($userPayload);
 
-            // 2. Student profile
             $student->update(collect($data)->only([
                 'admission_number',
                 'admission_date',
@@ -571,19 +622,16 @@ class StudentService
                 'student_status',
             ])->all());
 
-            // 3. Institution-specific enrolment
             if ($this->isSchoolLevel($level)) {
                 $this->updateClassEnrolment($student, $data);
             } elseif ($this->isTertiaryLevel($level)) {
                 $this->updateProgrammeEnrolment($student, $data);
             }
 
-            // 4. Guardians (only if key present)
             if (array_key_exists('guardians', $data) && is_array($data['guardians'])) {
                 $this->syncGuardians($student, $data['guardians']);
             }
 
-            // 5. Reload
             return $student->fresh($this->studentRelationships());
         });
     }
@@ -592,14 +640,8 @@ class StudentService
      | Guardians
      | ──────────────────────────────────────────────────────────────────── */
 
-    /**
-     * Sync guardians for a student.
-     *
-     * @param  array<int, array<string, mixed>>  $guardians
-     */
     private function syncGuardians(Student $student, array $guardians): void
     {
-        // Normalize: only one primary.
         $primarySeen = false;
         foreach ($guardians as $i => $g) {
             if (!empty($g['is_primary_contact'])) {
@@ -706,9 +748,6 @@ class StudentService
         return $candidate;
     }
 
-    /**
-     * Generate a unique username for a guardian, based on their name.
-     */
     private function generateGuardianUsername(array $payload): string
     {
         $base = Str::slug(
@@ -727,19 +766,11 @@ class StudentService
         return $candidate;
     }
 
-    /**
-     * Generate a system-managed email for a student.
-     *
-     * Prefers the admission number as the local part (guaranteed unique,
-     * meaningful for the institution) and falls back to a name slug when
-     * the admission number is missing.
-     */
     private function generateStudentEmail(StudentData $data): string
     {
         $admissionNumber = trim((string) ($data->admission_number ?? ''));
 
         if ($admissionNumber !== '') {
-            // Normalize to a safe local-part: lowercase alphanumerics + dots/dashes.
             $base = Str::slug($admissionNumber, '.') ?: 'student';
         } else {
             $base = Str::slug(
@@ -771,9 +802,7 @@ class StudentService
             && $student->user_id !== null
             && $actor->is($student->user)
         ) {
-            throw new \DomainException(
-                'A student cannot delete their own account.'
-            );
+            throw new \DomainException('A student cannot delete their own account.');
         }
 
         DB::transaction(function () use ($student): void {
@@ -802,13 +831,12 @@ class StudentService
     }
 
     /* ────────────────────────────────────────────────────────────────────
-     | Form options
+     | Form options & filter options
      | ──────────────────────────────────────────────────────────────────── */
 
     public function formOptions(): array
     {
         $level = $this->institutionLevel();
-
         $isSchool = $this->isSchoolLevel($level);
         $isTertiary = $this->isTertiaryLevel($level);
 
@@ -816,21 +844,14 @@ class StudentService
             'institution_level' => $level,
             'is_school_level' => $isSchool,
             'is_tertiary_level' => $isTertiary,
-
             'genders' => $this->genderOptions(),
             'statuses' => $this->statusOptions(),
-
-            // School branch
             'classes' => $isSchool ? $this->classes() : [],
             'streams' => $isSchool ? $this->streams() : [],
             'curricula' => $isSchool ? $this->curricula() : [],
             'pathways' => $isSchool ? $this->pathways() : [],
-
-            // Tertiary branch
             'programmes' => $isTertiary ? $this->programmes() : [],
             'courses' => $isTertiary ? $this->courses() : [],
-
-            // Shared
             'academic_years' => $this->academicYears(),
             'counties' => $this->counties(),
         ];
@@ -850,7 +871,7 @@ class StudentService
             ])->values()->all();
     }
 
-    private function genderOptions(): array
+    public function genderOptions(): array
     {
         return collect(User::GENDERS)
             ->map(fn(string $gender): array => [
@@ -859,6 +880,62 @@ class StudentService
             ])
             ->values()
             ->all();
+    }
+
+    public function classOptions(): array
+    {
+        return collect($this->classes())
+            ->map(fn(array $c): array => [
+                'value' => $c['value'],
+                'label' => $c['label'],
+                'curriculum_id' => $c['curriculum_id'] ?? null,
+                'curriculum_code' => $c['curriculum_code'] ?? null,
+                'requires_pathway' => $c['requires_pathway'] ?? false,
+            ])
+            ->values()
+            ->all();
+    }
+
+    public function streamOptions(): array
+    {
+        return collect($this->streams())
+            ->map(fn(array $s): array => [
+                'value' => $s['value'],
+                'label' => $s['label'],
+                'class_id' => $s['class_id'] ?? null,
+            ])
+            ->values()
+            ->all();
+    }
+
+    public function curriculaOptions(): array
+    {
+        return collect($this->curricula())
+            ->map(fn(array $c): array => [
+                'value' => $c['value'],
+                'label' => $c['label'],
+                'code' => $c['code'] ?? null,
+                'requires_pathway' => $c['requires_pathway'] ?? false,
+            ])
+            ->values()
+            ->all();
+    }
+
+    public function pathwayOptions(): array
+    {
+        return collect($this->pathways())
+            ->map(fn(array $p): array => [
+                'value' => $p['value'],
+                'label' => $p['label'],
+                'curriculum_id' => $p['curriculum_id'] ?? null,
+            ])
+            ->values()
+            ->all();
+    }
+
+    public function academicYearOptions(): array
+    {
+        return $this->academicYears();
     }
 
     private function counties(): array
@@ -873,9 +950,6 @@ class StudentService
             ->all();
     }
 
-    /**
-     * @return array<int, array{value: int, label: string, curriculum_id: ?int, curriculum_code: ?string}>
-     */
     private function classes(): array
     {
         return ClassModel::query()
@@ -887,13 +961,11 @@ class StudentService
                 'label' => $class->name,
                 'curriculum_id' => $class->curriculum_id,
                 'curriculum_code' => $class->curriculum?->code,
+                'requires_pathway' => strcasecmp((string) $class->curriculum?->code, 'CBC') === 0,
             ])
             ->all();
     }
 
-    /**
-     * @return array<int, array{value: int, label: string}>
-     */
     private function streams(): array
     {
         return ClassStream::query()
@@ -904,13 +976,11 @@ class StudentService
             ->map(fn($item): array => [
                 'value' => $item->id,
                 'label' => "{$item->class->name} - {$item->stream->name}",
+                'class_id' => $item->class_id,
             ])
             ->all();
     }
 
-    /**
-     * @return array<int, array{value: int, label: string, code: ?string, requires_pathway: bool}>
-     */
     private function curricula(): array
     {
         return Curriculum::query()
@@ -925,9 +995,6 @@ class StudentService
             ->all();
     }
 
-    /**
-     * @return array<int, array{value: int, label: string, curriculum_id: ?int}>
-     */
     private function pathways(): array
     {
         return Pathway::query()
@@ -996,9 +1063,6 @@ class StudentService
         $this->syncClassSubjects($enrolment, $data->pathway_id);
     }
 
-    /**
-     * @param  array<string, mixed>  $data
-     */
     private function updateClassEnrolment(Student $student, array $data): void
     {
         /** @var StudentClassEnrolment|null $enrolment */
@@ -1025,21 +1089,9 @@ class StudentService
             ])->all());
         }
 
-        // Reload so the class/curriculum reflects any change before syncing.
         $enrolment->load('class.curriculum');
     }
 
-    /**
-     * Sync StudentSubject rows from the class's curriculum + the enrolment's
-     * pathway.
-     *
-     * Idempotent: existing rows whose subject is still valid are kept (their
-     * status/selected_at preserved); stale rows are deleted; missing rows
-     * are created.
-     *
-     * @param  int|null  $pathwayId  Explicit pathway from the request. When
-     *                               null, the enrolment's stored pathway is used.
-     */
     private function syncClassSubjects(
         StudentClassEnrolment $enrolment,
         ?int $pathwayId = null,
@@ -1050,15 +1102,11 @@ class StudentService
         $curriculumId = $class?->curriculum_id;
 
         if (!$curriculumId) {
-            // No curriculum configured → leave existing subjects untouched.
             return;
         }
 
-        // Fall back to the enrolment's stored pathway when none was supplied.
         $pathwayId ??= $enrolment->pathway_id;
 
-        // CBC curricula require a pathway; only then do we filter
-        // pathway-scoped subjects out of the sync.
         $requiresPathway = strcasecmp((string) $class->curriculum?->code, 'CBC') === 0;
 
         $subjectIds = Subject::query()
@@ -1098,11 +1146,6 @@ class StudentService
      | Tertiary enrolment
      | ──────────────────────────────────────────────────────────────────── */
 
-    /**
-     * A student gets one programme enrolment per programme/course.
-     * Units are registered through the student portal — the admin form only
-     * records the enrolment itself.
-     */
     private function createProgrammeEnrolment(Student $student, StudentData $data): void
     {
         $student->programmeEnrolments()->create([
@@ -1115,9 +1158,6 @@ class StudentService
         ]);
     }
 
-    /**
-     * @param  array<string, mixed>  $data
-     */
     private function updateProgrammeEnrolment(Student $student, array $data): void
     {
         /** @var StudentProgrammeEnrolment|null $enrolment */
@@ -1171,13 +1211,9 @@ class StudentService
                 ->find($data->class_id);
 
             if (!$class) {
-                throw new InvalidArgumentException(
-                    'The selected class does not exist.'
-                );
+                throw new InvalidArgumentException('The selected class does not exist.');
             }
 
-            // If the request carries an explicit curriculum, it must match
-            // the curriculum attached to the selected class.
             if (
                 $data->curriculum_id !== null
                 && $class->curriculum_id !== $data->curriculum_id
@@ -1187,15 +1223,11 @@ class StudentService
                 );
             }
 
-            // Pathway requirement: if the class's curriculum requires one,
-            // it must be provided.
             if (
                 strcasecmp((string) $class->curriculum?->code, 'CBC') === 0
                 && $data->pathway_id === null
             ) {
-                throw new InvalidArgumentException(
-                    'A pathway is required for CBC classes.'
-                );
+                throw new InvalidArgumentException('A pathway is required for CBC classes.');
             }
 
             return;
@@ -1224,9 +1256,6 @@ class StudentService
         throw new InvalidArgumentException("Unknown institution level `{$level}`.");
     }
 
-    /**
-     * @param  array<string, mixed>  $data
-     */
     private function assertValidUpdateInputs(string $level, array $data): void
     {
         if ($this->isSchoolLevel($level)) {
@@ -1246,17 +1275,13 @@ class StudentService
                 );
             }
 
-            // Validate class / curriculum / pathway consistency when the
-            // request carries a class_id.
             if (!empty($data['class_id'])) {
                 $class = ClassModel::query()
                     ->with('curriculum:id,code')
                     ->find($data['class_id']);
 
                 if (!$class) {
-                    throw new InvalidArgumentException(
-                        'The selected class does not exist.'
-                    );
+                    throw new InvalidArgumentException('The selected class does not exist.');
                 }
 
                 if (
@@ -1272,9 +1297,7 @@ class StudentService
                     strcasecmp((string) $class->curriculum?->code, 'CBC') === 0
                     && empty($data['pathway_id'])
                 ) {
-                    throw new InvalidArgumentException(
-                        'A pathway is required for CBC classes.'
-                    );
+                    throw new InvalidArgumentException('A pathway is required for CBC classes.');
                 }
             }
 
@@ -1308,10 +1331,6 @@ class StudentService
      | Helpers
      | ──────────────────────────────────────────────────────────────────── */
 
-    /**
-     * Normalize a request value that may be an int, a numeric string,
-     * an empty string, or null — into a nullable int.
-     */
     private function normalizeNullableInt(mixed $value): ?int
     {
         if ($value === null || $value === '') {

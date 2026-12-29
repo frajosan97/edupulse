@@ -4,6 +4,9 @@ import {
     BookText,
     Building2,
     CheckCircle2,
+    Download,
+    FileSpreadsheet,
+    FileText,
     Layers,
     Loader2,
     Pencil,
@@ -23,13 +26,18 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -44,6 +52,7 @@ import {
 import {
     index as subjectsIndex,
     destroy as subjectsDestroy,
+    exportPdf as subjectsExportPdf,
 } from "@/routes/subjects";
 import type { Subject } from "@/types/subject";
 import type { CurriculumRef } from "@/types/curriculum";
@@ -83,6 +92,7 @@ interface Props {
         delete: boolean;
         restore?: boolean;
         forceDelete?: boolean;
+        export?: boolean;
     };
 }
 
@@ -187,153 +197,6 @@ function TypeBadge({ type }: { type: "core" | "elective" }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters                                                            */
-/* -------------------------------------------------------------------------- */
-
-interface SubjectFilterBarProps {
-    filters: SubjectFilters;
-    departments: DepartmentOption[];
-    curricula: CurriculumRef[];
-    pathways: Pathway[];
-    routeAction: RouteAction;
-}
-
-function SubjectFilterBar({
-    filters,
-    departments,
-    curricula,
-    pathways,
-    routeAction,
-}: SubjectFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<SubjectFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.department_id || NONE}
-                onValueChange={(value) =>
-                    apply({ department_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-[170px] border-border bg-muted/50">
-                    <SelectValue placeholder="Department" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All departments</SelectItem>
-                    {departments.map((d) => (
-                        <SelectItem key={d.value} value={String(d.value)}>
-                            {d.label}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={filters.curriculum_id || NONE}
-                onValueChange={(value) =>
-                    apply({ curriculum_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
-                    <SelectValue placeholder="Curriculum" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All curricula</SelectItem>
-                    {curricula.map((c) => (
-                        <SelectItem key={c.id} value={String(c.id)}>
-                            {c.name}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={filters.pathway_id || NONE}
-                onValueChange={(value) =>
-                    apply({ pathway_id: value === NONE ? "" : value })
-                }
-            >
-                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
-                    <SelectValue placeholder="Pathway" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All pathways</SelectItem>
-                    {pathways.map((p) => (
-                        <SelectItem key={p.id} value={String(p.id)}>
-                            {p.name}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={filters.type || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        type:
-                            value === NONE
-                                ? ""
-                                : (value as "core" | "elective"),
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[120px] border-border bg-muted/50">
-                    <SelectValue placeholder="Type" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any type</SelectItem>
-                    <SelectItem value="core">Core</SelectItem>
-                    <SelectItem value="elective">Elective</SelectItem>
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={
-                    filters.is_active === ""
-                        ? NONE
-                        : filters.is_active
-                          ? "true"
-                          : "false"
-                }
-                onValueChange={(value) =>
-                    apply({
-                        is_active:
-                            value === NONE
-                                ? ""
-                                : value === "true"
-                                  ? true
-                                  : false,
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[120px] border-border bg-muted/50">
-                    <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any status</SelectItem>
-                    <SelectItem value="true">Active</SelectItem>
-                    <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -388,27 +251,257 @@ export default function SubjectIndex({
         [],
     );
 
+    const applyFilter = useCallback(
+        (patch: Partial<SubjectFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Toolbar Filter Items (flat array so DataTable can overflow cleanly)    */
+    /* ---------------------------------------------------------------------- */
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="department_id"
+                value={resolvedFilters.department_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        department_id: value === NONE ? "" : value,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by department"
+                    className="h-9 w-[170px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Department" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All departments</SelectItem>
+                    {departments.map((d) => (
+                        <SelectItem key={d.value} value={String(d.value)}>
+                            {d.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="curriculum_id"
+                value={resolvedFilters.curriculum_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        curriculum_id: value === NONE ? "" : value,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by curriculum"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Curriculum" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All curricula</SelectItem>
+                    {curricula.map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                            {c.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="pathway_id"
+                value={resolvedFilters.pathway_id || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        pathway_id: value === NONE ? "" : value,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by pathway"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Pathway" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All pathways</SelectItem>
+                    {pathways.map((p) => (
+                        <SelectItem key={p.id} value={String(p.id)}>
+                            {p.name}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="type"
+                value={resolvedFilters.type || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        type:
+                            value === NONE
+                                ? ""
+                                : (value as "core" | "elective"),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by type"
+                    className="h-9 w-[125px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Type" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any type</SelectItem>
+                    <SelectItem value="core">Core</SelectItem>
+                    <SelectItem value="elective">Elective</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[125px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedFilters.department_id,
+            resolvedFilters.curriculum_id,
+            resolvedFilters.pathway_id,
+            resolvedFilters.type,
+            resolvedFilters.is_active,
+            departments,
+            curricula,
+            pathways,
+            applyFilter,
+        ],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Export                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const exportQuery = useMemo(
+        () =>
+            compactParams({
+                search: resolvedFilters.search,
+                department_id: resolvedFilters.department_id,
+                curriculum_id: resolvedFilters.curriculum_id,
+                pathway_id: resolvedFilters.pathway_id,
+                type: resolvedFilters.type,
+                is_active:
+                    resolvedFilters.is_active === ""
+                        ? ""
+                        : resolvedFilters.is_active
+                          ? "1"
+                          : "0",
+                trashed: resolvedFilters.trashed,
+                sort: resolvedFilters.sort,
+                dir: resolvedFilters.dir,
+            }),
+        [resolvedFilters],
+    );
+
+    const handleExport = useCallback(
+        (format: "pdf" | "excel") => {
+            const url =
+                format === "pdf"
+                    ? subjectsExportPdf({ query: exportQuery }).url
+                    : `/subjects/export-excel${
+                          Object.keys(exportQuery).length
+                              ? `?${new URLSearchParams(
+                                    Object.entries(exportQuery).map(
+                                        ([k, v]) => [k, String(v)],
+                                    ),
+                                ).toString()}`
+                              : ""
+                      }`;
+
+            const a = document.createElement("a");
+            a.href = url;
+            a.rel = "noopener";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        },
+        [exportQuery],
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Modal                                                                  */
+    /* ---------------------------------------------------------------------- */
+
     const openCreate = useCallback(() => {
         setEditing(null);
         setModalOpen(true);
     }, []);
+
     const openEdit = useCallback((s: Subject) => {
         setEditing(s);
         setModalOpen(true);
     }, []);
+
     const handleModalChange = useCallback((open: boolean) => {
         setModalOpen(open);
         if (!open) setEditing(null);
     }, []);
+
     const handleModalSuccess = useCallback(() => {
         setModalOpen(false);
         setEditing(null);
     }, []);
 
+    /* ---------------------------------------------------------------------- */
+    /* Delete                                                                 */
+    /* ---------------------------------------------------------------------- */
+
     const openDelete = useCallback((s: Subject) => setDeleteTarget(s), []);
     const closeDelete = useCallback(() => {
         if (!deleting) setDeleteTarget(null);
     }, [deleting]);
+
     const confirmDelete = useCallback(() => {
         if (!deleteTarget || deleting) return;
         setDeleting(true);
@@ -419,6 +512,10 @@ export default function SubjectIndex({
             onFinish: () => setDeleting(false),
         });
     }, [deleteTarget, deleting]);
+
+    /* ---------------------------------------------------------------------- */
+    /* Columns                                                                */
+    /* ---------------------------------------------------------------------- */
 
     const columns: DataTableColumn<Subject>[] = useMemo(
         () => [
@@ -508,6 +605,8 @@ export default function SubjectIndex({
         resolvedFilters.trashed,
     );
 
+    const canExport = can.export !== false;
+
     return (
         <>
             <Head title="Subjects" />
@@ -526,11 +625,41 @@ export default function SubjectIndex({
                         </p>
                     }
                     actions={
-                        can.create && (
-                            <Button onClick={openCreate}>
-                                <Plus className="mr-2 h-4 w-4" /> Add Subject
-                            </Button>
-                        )
+                        <div className="flex flex-wrap items-center gap-2">
+                            {canExport && (
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button type="button" variant="outline">
+                                            <Download className="mr-2 h-4 w-4" />
+                                            Export
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem
+                                            onSelect={() => handleExport("pdf")}
+                                        >
+                                            <FileText className="mr-2 h-4 w-4" />
+                                            Download PDF
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            onSelect={() =>
+                                                handleExport("excel")
+                                            }
+                                        >
+                                            <FileSpreadsheet className="mr-2 h-4 w-4" />
+                                            Download Excel
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            )}
+
+                            {can.create && (
+                                <Button onClick={openCreate}>
+                                    <Plus className="mr-2 h-4 w-4" /> Add
+                                    Subject
+                                </Button>
+                            )}
+                        </div>
                     }
                 />
 
@@ -539,6 +668,8 @@ export default function SubjectIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(s) => s.id}
                     searchPlaceholder="Search by name, code, or short name..."
                     emptyIcon={BookText}
@@ -549,21 +680,13 @@ export default function SubjectIndex({
                             : "There are no subjects yet. Create one to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" /> Add Subject
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <SubjectFilterBar
-                            filters={resolvedFilters}
-                            departments={departments}
-                            curricula={curricula}
-                            pathways={pathways}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(s) => {
                         if (s.deleted_at) return null;
                         return (

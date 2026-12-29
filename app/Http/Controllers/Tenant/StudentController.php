@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\LaravelPdf\PdfBuilder;
 use Throwable;
 
 class StudentController extends Controller
@@ -55,6 +56,12 @@ class StudentController extends Controller
             'filters' => $filters->toArray(),
             'options' => [
                 'statuses' => $this->students->statusOptions(),
+                'genders' => $this->students->genderOptions(),
+                'curricula' => $isSchoolLevel ? $this->students->curriculaOptions() : [],
+                'pathways' => $isSchoolLevel ? $this->students->pathwayOptions() : [],
+                'classes' => $isSchoolLevel ? $this->students->classOptions() : [],
+                'streams' => $isSchoolLevel ? $this->students->streamOptions() : [],
+                'academicYears' => $isSchoolLevel ? $this->students->academicYearOptions() : [],
             ],
             'bulkAssignOptions' => $this->students->bulkAssignOptions(),
             'institutionLevel' => $institutionLevel,
@@ -65,8 +72,22 @@ class StudentController extends Controller
                 'restore' => $request->user()->can('restoreAny', Student::class),
                 'forceDelete' => $request->user()->can('forceDeleteAny', Student::class),
                 'bulkAssignClass' => $isSchoolLevel && $request->user()->can('updateAny', Student::class),
+                'export' => $request->user()->can('viewAny', Student::class),
             ],
         ]);
+    }
+
+    // ---------------------------------------------------------------------
+    // Export PDF
+    // ---------------------------------------------------------------------
+
+    public function exportPdf(Request $request): PdfBuilder
+    {
+        $this->authorize('viewAny', Student::class);
+
+        $filters = StudentFilters::fromRequest($request);
+
+        return $this->students->renderListPdf($filters);
     }
 
     // ---------------------------------------------------------------------

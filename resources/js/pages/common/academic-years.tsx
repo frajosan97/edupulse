@@ -27,7 +27,6 @@ import type {
     DataTableFilters,
     RouteAction,
 } from "@/types/data-table";
-
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +37,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -51,15 +49,12 @@ import {
 } from "@/components/ui/alert-dialog";
 
 import { cn } from "@/lib/utils";
-
 import {
     index as academicYearsIndex,
     destroy as academicYearsDestroy,
 } from "@/routes/academic-years";
-
 import type { AcademicYear, AcademicYearStatus } from "@/types/academic-year";
 import type { PaginatedData } from "@/types";
-
 import AcademicYearDialog from "@/components/modals/tenant/academic-year-dialog";
 
 /* -------------------------------------------------------------------------- */
@@ -143,28 +138,22 @@ function resolveFilters(
 
     return {
         search: filters?.search ?? "",
-
         status: STATUSES.includes(status as AcademicYearStatus)
             ? (status as AcademicYearStatus)
             : "",
-
         is_current:
             filters?.is_current === true || filters?.is_current === false
                 ? filters.is_current
                 : "",
-
         trashed:
             filters?.trashed === "only" || filters?.trashed === "with"
                 ? filters.trashed
                 : "",
-
         sort: filters?.sort || DEFAULT_FILTERS.sort,
-
         dir:
             filters?.dir === "asc" || filters?.dir === "desc"
                 ? filters.dir
                 : DEFAULT_FILTERS.dir,
-
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
 }
@@ -246,62 +235,6 @@ function DeletedBadge() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface AcademicYearFilterBarProps {
-    filters: AcademicYearFilters;
-    routeAction: RouteAction;
-}
-
-function AcademicYearFilterBar({
-    filters,
-    routeAction,
-}: AcademicYearFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<AcademicYearFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.status || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        status:
-                            value === NONE ? "" : (value as AcademicYearStatus),
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-44">
-                    <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All statuses</SelectItem>
-                    {STATUSES.map((status) => (
-                        <SelectItem key={status} value={status}>
-                            {STATUS_CONFIG[status].label}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -325,7 +258,6 @@ export default function AcademicYearIndex({
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<AcademicYear | null>(null);
-
     const [deleteTarget, setDeleteTarget] = useState<AcademicYear | null>(null);
     const [deleting, setDeleting] = useState(false);
 
@@ -342,22 +274,19 @@ export default function AcademicYearIndex({
             case "success":
                 toast.success(notification.message);
                 break;
-
             case "warning":
                 toast.warning(notification.message);
                 break;
-
             case "info":
                 toast.info(notification.message);
                 break;
-
             default:
                 toast.error(notification.message);
         }
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                 */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -368,6 +297,53 @@ export default function AcademicYearIndex({
                 }).url,
         }),
         [],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<AcademicYearFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="status"
+                value={resolvedFilters.status || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        status:
+                            value === NONE ? "" : (value as AcademicYearStatus),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[160px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All statuses</SelectItem>
+                    {STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                            {STATUS_CONFIG[status].label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+        ],
+        [resolvedFilters.status, applyFilter],
     );
 
     /* ---------------------------------------------------------------------- */
@@ -386,10 +362,7 @@ export default function AcademicYearIndex({
 
     const handleModalChange = useCallback((open: boolean) => {
         setModalOpen(open);
-
-        if (!open) {
-            setEditing(null);
-        }
+        if (!open) setEditing(null);
     }, []);
 
     const handleModalSuccess = useCallback(() => {
@@ -406,9 +379,7 @@ export default function AcademicYearIndex({
     }, []);
 
     const closeDelete = useCallback(() => {
-        if (!deleting) {
-            setDeleteTarget(null);
-        }
+        if (!deleting) setDeleteTarget(null);
     }, [deleting]);
 
     const confirmDelete = useCallback(() => {
@@ -418,15 +389,12 @@ export default function AcademicYearIndex({
 
         router.delete(academicYearsDestroy(deleteTarget.id).url, {
             preserveScroll: true,
-
             onSuccess: () => {
                 setDeleteTarget(null);
             },
-
             onError: () => {
                 toast.error("Failed to delete academic year.");
             },
-
             onFinish: () => {
                 setDeleting(false);
             },
@@ -445,7 +413,6 @@ export default function AcademicYearIndex({
                 sortable: true,
                 icon: CalendarDays,
                 headerClassName: "w-[36%]",
-
                 cell: (academicYear) => (
                     <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -470,7 +437,6 @@ export default function AcademicYearIndex({
                     </div>
                 ),
             },
-
             {
                 key: "start_date",
                 label: "Start Date",
@@ -478,14 +444,12 @@ export default function AcademicYearIndex({
                 icon: CalendarRange,
                 headerClassName: "hidden w-[16%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (academicYear) => (
                     <span className="text-sm text-muted-foreground">
                         {formatDate(academicYear.start_date)}
                     </span>
                 ),
             },
-
             {
                 key: "end_date",
                 label: "End Date",
@@ -493,14 +457,12 @@ export default function AcademicYearIndex({
                 icon: CalendarRange,
                 headerClassName: "hidden w-[16%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (academicYear) => (
                     <span className="text-sm text-muted-foreground">
                         {formatDate(academicYear.end_date)}
                     </span>
                 ),
             },
-
             {
                 key: "periods_count",
                 label: "Periods",
@@ -508,21 +470,18 @@ export default function AcademicYearIndex({
                 icon: Layers,
                 headerClassName: "hidden w-[10%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (academicYear) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {academicYear.periods_count ?? 0}
                     </span>
                 ),
             },
-
             {
                 key: "status",
                 label: "Status",
                 sortable: true,
                 icon: Clock,
                 headerClassName: "w-[14%]",
-
                 cell: (academicYear) => (
                     <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge status={academicYear.status} />
@@ -540,7 +499,7 @@ export default function AcademicYearIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters = Boolean(
@@ -551,7 +510,7 @@ export default function AcademicYearIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -587,6 +546,8 @@ export default function AcademicYearIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(academicYear) => academicYear.id}
                     searchPlaceholder="Search by academic year name or code..."
                     emptyIcon={CalendarDays}
@@ -597,19 +558,14 @@ export default function AcademicYearIndex({
                             : "There are no academic years yet. Create your first academic year to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Academic Year
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <AcademicYearFilterBar
-                            filters={resolvedFilters}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(academicYear) => {
                         if (academicYear.deleted_at) return null;
 

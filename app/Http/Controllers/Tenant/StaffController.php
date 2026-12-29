@@ -15,20 +15,17 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\LaravelPdf\PdfBuilder;
 use Throwable;
 
 class StaffController extends Controller
 {
-    /**
-     * Institution level for this request (resolved once).
-     */
     private readonly string $institutionLevel;
 
     public function __construct(
         private readonly StaffService $staff,
         Request $request,
     ) {
-        // Resolve once. Adapt to your tenancy package.
         $tenant = function_exists('tenant') ? tenant() : null;
 
         $this->institutionLevel = $tenant?->institution_type
@@ -68,6 +65,21 @@ class StaffController extends Controller
 
     /*
     |--------------------------------------------------------------------------
+    | Export PDF
+    |--------------------------------------------------------------------------
+    */
+
+    public function exportPdf(Request $request): PdfBuilder
+    {
+        $this->authorize('viewAny', User::class);
+
+        $filters = StaffFilters::fromRequest($request);
+
+        return $this->staff->renderListPdf($filters);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Create
     |--------------------------------------------------------------------------
     */
@@ -91,11 +103,6 @@ class StaffController extends Controller
     {
         try {
             $result = $this->staff->create($request->validated());
-
-            // TODO: send invitation with $result['plain_password'].
-            // Mail::to($result['user']->email)->send(
-            //     new StaffInvitation($result['user'], $result['plain_password'])
-            // );
 
             Inertia::flash('toast', [
                 'type' => 'success',

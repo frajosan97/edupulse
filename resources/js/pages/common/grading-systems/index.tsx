@@ -31,7 +31,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -207,120 +206,6 @@ function DeletedBadge() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface GradingSystemFilterBarProps {
-    filters: GradingSystemFilters;
-    routeAction: RouteAction;
-}
-
-function GradingSystemFilterBar({
-    filters,
-    routeAction,
-}: GradingSystemFilterBarProps) {
-    const apply = useCallback(
-        (patch: Partial<GradingSystemFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.type || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        type:
-                            value === NONE ? "" : (value as GradingSystemType),
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
-                    <SelectValue placeholder="All types" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>All types</SelectItem>
-                    {TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>
-                            {TYPE_LABEL[type]}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={
-                    filters.is_active === ""
-                        ? NONE
-                        : filters.is_active
-                          ? "true"
-                          : "false"
-                }
-                onValueChange={(value) =>
-                    apply({
-                        is_active:
-                            value === NONE
-                                ? ""
-                                : value === "true"
-                                  ? true
-                                  : false,
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
-                    <SelectValue placeholder="Any status" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any status</SelectItem>
-                    <SelectItem value="true">Active</SelectItem>
-                    <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-            </Select>
-
-            <Select
-                value={
-                    filters.is_default === ""
-                        ? NONE
-                        : filters.is_default
-                          ? "true"
-                          : "false"
-                }
-                onValueChange={(value) =>
-                    apply({
-                        is_default:
-                            value === NONE
-                                ? ""
-                                : value === "true"
-                                  ? true
-                                  : false,
-                    })
-                }
-            >
-                <SelectTrigger className="h-9 w-[130px] border-border bg-muted/50">
-                    <SelectValue placeholder="Default?" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Any</SelectItem>
-                    <SelectItem value="true">Default only</SelectItem>
-                    <SelectItem value="false">Non-default</SelectItem>
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -372,7 +257,7 @@ export default function GradingSystemIndex({
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                 */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -383,6 +268,124 @@ export default function GradingSystemIndex({
                 }).url,
         }),
         [],
+    );
+
+    const applyFilter = useCallback(
+        (patch: Partial<GradingSystemFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(
+        () => [
+            <Select
+                key="type"
+                value={resolvedFilters.type || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        type:
+                            value === NONE ? "" : (value as GradingSystemType),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by type"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="All types" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>All types</SelectItem>
+                    {TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                            {TYPE_LABEL[type]}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="is_default"
+                value={
+                    resolvedFilters.is_default === ""
+                        ? NONE
+                        : resolvedFilters.is_default
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_default:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by default status"
+                    className="h-9 w-[140px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Default?" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any</SelectItem>
+                    <SelectItem value="true">Default only</SelectItem>
+                    <SelectItem value="false">Non-default</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedFilters.type,
+            resolvedFilters.is_active,
+            resolvedFilters.is_default,
+            applyFilter,
+        ],
     );
 
     /* ---------------------------------------------------------------------- */
@@ -513,7 +516,7 @@ export default function GradingSystemIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters = Boolean(
@@ -525,7 +528,7 @@ export default function GradingSystemIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -561,6 +564,8 @@ export default function GradingSystemIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(s) => s.id}
                     searchPlaceholder="Search by name, code, or description..."
                     emptyIcon={Award}
@@ -571,19 +576,14 @@ export default function GradingSystemIndex({
                             : "There are no grading systems yet. Create one to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" /> Add Grading
                                 System
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <GradingSystemFilterBar
-                            filters={resolvedFilters}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(s) => {
                         if (s.deleted_at) return null;
 

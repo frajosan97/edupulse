@@ -23,7 +23,13 @@ import type {
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -91,6 +97,8 @@ const DEFAULT_FILTERS: SchoolFilters = {
     per_page: 10,
 };
 
+const NONE = "__none__";
+
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -114,6 +122,17 @@ function resolveFilters(filters?: Partial<SchoolFilters>): SchoolFilters {
                 : DEFAULT_FILTERS.dir,
         per_page: filters?.per_page ?? DEFAULT_FILTERS.per_page,
     };
+}
+
+function compactParams(
+    obj: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || v === null || v === "") continue;
+        out[k] = v as string | number | boolean;
+    }
+    return out;
 }
 
 function ActiveBadge({ isActive }: { isActive: boolean }) {
@@ -170,17 +189,15 @@ export default function SchoolIndex({
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<School | null>(null);
-
     const [deleteTarget, setDeleteTarget] = useState<School | null>(null);
     const [deleting, setDeleting] = useState(false);
 
     /* ---------------------------------------------------------------------- */
-    /* Notifications                                                           */
+    /* Notifications                                                          */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
         const notification = flash?.toast;
-
         if (!notification?.message) return;
 
         switch (notification.type) {
@@ -199,7 +216,7 @@ export default function SchoolIndex({
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                  */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -212,8 +229,126 @@ export default function SchoolIndex({
         [],
     );
 
+    const applyFilter = useCallback(
+        (patch: Partial<SchoolFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(() => {
+        const items = [];
+
+        if (faculties.length > 0) {
+            items.push(
+                <Select
+                    key="faculty_id"
+                    value={resolvedFilters.faculty_id || NONE}
+                    onValueChange={(value) =>
+                        applyFilter({
+                            faculty_id: value === NONE ? "" : value,
+                        })
+                    }
+                >
+                    <SelectTrigger
+                        aria-label="Filter by faculty"
+                        className="h-9 w-[190px] border-border bg-background text-sm"
+                    >
+                        <Layers className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <SelectValue placeholder="All faculties" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All faculties</SelectItem>
+                        {faculties.map((f) => (
+                            <SelectItem key={f.id} value={String(f.id)}>
+                                {f.display_name || f.name}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        items.push(
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="trashed"
+                value={resolvedFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        trashed:
+                            value === NONE
+                                ? ""
+                                : (value as SchoolFilters["trashed"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by record state"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        );
+
+        return items;
+    }, [
+        resolvedFilters.faculty_id,
+        resolvedFilters.is_active,
+        resolvedFilters.trashed,
+        faculties,
+        applyFilter,
+    ]);
+
     /* ---------------------------------------------------------------------- */
-    /* Modal                                                                   */
+    /* Modal                                                                  */
     /* ---------------------------------------------------------------------- */
 
     const openCreate = useCallback(() => {
@@ -237,7 +372,7 @@ export default function SchoolIndex({
     }, []);
 
     /* ---------------------------------------------------------------------- */
-    /* Delete                                                                  */
+    /* Delete                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const openDelete = useCallback((school: School) => {
@@ -262,7 +397,7 @@ export default function SchoolIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Columns                                                                 */
+    /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
 
     const columns: DataTableColumn<School>[] = useMemo(
@@ -273,7 +408,6 @@ export default function SchoolIndex({
                 sortable: true,
                 icon: Building2,
                 headerClassName: "w-[32%]",
-
                 cell: (school) => (
                     <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -296,7 +430,6 @@ export default function SchoolIndex({
                     </div>
                 ),
             },
-
             {
                 key: "faculty",
                 label: "Faculty",
@@ -304,14 +437,12 @@ export default function SchoolIndex({
                 icon: Layers,
                 headerClassName: "hidden w-[20%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (school) => (
                     <span className="text-sm text-muted-foreground">
                         {school.faculty?.name ?? "—"}
                     </span>
                 ),
             },
-
             {
                 key: "departments_count",
                 label: "Departments",
@@ -319,21 +450,18 @@ export default function SchoolIndex({
                 icon: BookOpen,
                 headerClassName: "hidden w-[12%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (school) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {school.departments_count ?? 0}
                     </span>
                 ),
             },
-
             {
                 key: "is_active",
                 label: "Status",
                 sortable: true,
                 icon: CheckCircle2,
                 headerClassName: "w-[12%]",
-
                 cell: (school) => <ActiveBadge isActive={school.is_active} />,
             },
         ],
@@ -341,7 +469,7 @@ export default function SchoolIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters = Boolean(
@@ -352,7 +480,7 @@ export default function SchoolIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -388,6 +516,8 @@ export default function SchoolIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(school) => school.id}
                     searchPlaceholder="Search by school name or code..."
                     emptyIcon={Building2}
@@ -398,13 +528,14 @@ export default function SchoolIndex({
                             : "There are no schools yet. Create your first school to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add School
                             </Button>
-                        )
+                        ) : undefined
                     }
+                    toolbar={toolbarFilters}
                     actions={(school) => {
                         if (school.deleted_at) return null;
 
@@ -496,10 +627,6 @@ export default function SchoolIndex({
         </>
     );
 }
-
-/* -------------------------------------------------------------------------- */
-/* Layout                                                                     */
-/* -------------------------------------------------------------------------- */
 
 SchoolIndex.layout = {
     breadcrumbs: [

@@ -37,7 +37,6 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -53,7 +52,6 @@ import {
     index as coursesIndex,
     destroy as coursesDestroy,
 } from "@/routes/courses";
-
 import { index as unitsIndex } from "@/routes/units";
 
 import type { Course } from "@/types/course";
@@ -135,7 +133,6 @@ function resolveFilters(filters?: Partial<CourseFilters>): CourseFilters {
     };
 }
 
-/** Strips empty values so the URL stays clean. */
 function compactParams(
     obj: Record<string, unknown>,
 ): Record<string, string | number | boolean> {
@@ -188,61 +185,6 @@ function unitsForProgrammeUrl(programmeId: number, courseId?: number): string {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface CourseFilterBarProps {
-    filters: CourseFilters;
-    programmes: ProgrammeOption[];
-    routeAction: RouteAction;
-}
-
-function CourseFilterBar({
-    filters,
-    programmes,
-    routeAction,
-}: CourseFilterBarProps) {
-    /** Navigate with the current filters + a patch. Resets to page 1. */
-    const apply = useCallback(
-        (patch: Partial<CourseFilters>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <Select
-            value={filters.programme_id || NONE}
-            onValueChange={(value) =>
-                apply({ programme_id: value === NONE ? "" : value })
-            }
-        >
-            <SelectTrigger className="h-9 w-full border-border bg-muted/50 sm:w-56">
-                <GraduationCap className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                <SelectValue placeholder="All programmes" />
-            </SelectTrigger>
-            <SelectContent>
-                <SelectItem value={NONE}>All programmes</SelectItem>
-                {programmes.map((p) => (
-                    <SelectItem key={p.id} value={String(p.id)}>
-                        {p.name} ({p.code})
-                    </SelectItem>
-                ))}
-            </SelectContent>
-        </Select>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -265,15 +207,12 @@ export default function CourseIndex({
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<Course | null>(null);
-
-    /* Unit dialog — opened from the PageHeader "Add Unit" button */
     const [unitModalOpen, setUnitModalOpen] = useState(false);
-
     const [deleteTarget, setDeleteTarget] = useState<Course | null>(null);
     const [deleting, setDeleting] = useState(false);
 
     /* ---------------------------------------------------------------------- */
-    /* Notifications                                                           */
+    /* Notifications                                                          */
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
@@ -296,7 +235,7 @@ export default function CourseIndex({
     }, [flash?.toast?.message, flash?.toast?.type]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes                                                                  */
+    /* Routes & Filter Handlers                                               */
     /* ---------------------------------------------------------------------- */
 
     const routeAction: RouteAction = useMemo(
@@ -308,6 +247,124 @@ export default function CourseIndex({
         }),
         [],
     );
+
+    const applyFilter = useCallback(
+        (patch: Partial<CourseFilters>) => {
+            const next = compactParams({
+                ...resolvedFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [resolvedFilters, routeAction],
+    );
+
+    const toolbarFilters = useMemo(() => {
+        const items = [];
+
+        if (programmes.length > 0) {
+            items.push(
+                <Select
+                    key="programme_id"
+                    value={resolvedFilters.programme_id || NONE}
+                    onValueChange={(value) =>
+                        applyFilter({
+                            programme_id: value === NONE ? "" : value,
+                        })
+                    }
+                >
+                    <SelectTrigger
+                        aria-label="Filter by programme"
+                        className="h-9 w-[200px] border-border bg-background text-sm"
+                    >
+                        <GraduationCap className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <SelectValue placeholder="All programmes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NONE}>All programmes</SelectItem>
+                        {programmes.map((p) => (
+                            <SelectItem key={p.id} value={String(p.id)}>
+                                {p.name} ({p.code})
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>,
+            );
+        }
+
+        items.push(
+            <Select
+                key="is_active"
+                value={
+                    resolvedFilters.is_active === ""
+                        ? NONE
+                        : resolvedFilters.is_active
+                          ? "true"
+                          : "false"
+                }
+                onValueChange={(value) =>
+                    applyFilter({
+                        is_active:
+                            value === NONE
+                                ? ""
+                                : value === "true"
+                                  ? true
+                                  : false,
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by status"
+                    className="h-9 w-[135px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Any status" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Any status</SelectItem>
+                    <SelectItem value="true">Active</SelectItem>
+                    <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+            </Select>,
+
+            <Select
+                key="trashed"
+                value={resolvedFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyFilter({
+                        trashed:
+                            value === NONE
+                                ? ""
+                                : (value as CourseFilters["trashed"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter by record state"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        );
+
+        return items;
+    }, [
+        resolvedFilters.programme_id,
+        resolvedFilters.is_active,
+        resolvedFilters.trashed,
+        programmes,
+        applyFilter,
+    ]);
 
     /* ---------------------------------------------------------------------- */
     /* Course modal                                                           */
@@ -350,7 +407,7 @@ export default function CourseIndex({
     }, []);
 
     /* ---------------------------------------------------------------------- */
-    /* Delete                                                                  */
+    /* Delete                                                                 */
     /* ---------------------------------------------------------------------- */
 
     const openDelete = useCallback((course: Course) => {
@@ -375,7 +432,7 @@ export default function CourseIndex({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Columns                                                                 */
+    /* Columns                                                                */
     /* ---------------------------------------------------------------------- */
 
     const columns: DataTableColumn<Course>[] = useMemo(
@@ -386,7 +443,6 @@ export default function CourseIndex({
                 sortable: true,
                 icon: BookMarked,
                 headerClassName: "w-[34%]",
-
                 cell: (course) => (
                     <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -408,7 +464,6 @@ export default function CourseIndex({
                     </div>
                 ),
             },
-
             {
                 key: "programme",
                 label: "Programme",
@@ -416,7 +471,6 @@ export default function CourseIndex({
                 icon: GraduationCap,
                 headerClassName: "hidden w-[24%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (course) => {
                     if (!course.programme) {
                         return (
@@ -445,7 +499,6 @@ export default function CourseIndex({
                     );
                 },
             },
-
             {
                 key: "units_count",
                 label: "Units",
@@ -453,14 +506,12 @@ export default function CourseIndex({
                 icon: Layers,
                 headerClassName: "hidden w-[10%] md:table-cell",
                 className: "hidden md:table-cell",
-
                 cell: (course) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {course.units_count ?? 0}
                     </span>
                 ),
             },
-
             {
                 key: "enrolments_count",
                 label: "Enrolments",
@@ -468,21 +519,18 @@ export default function CourseIndex({
                 icon: BookOpen,
                 headerClassName: "hidden w-[10%] lg:table-cell",
                 className: "hidden lg:table-cell",
-
                 cell: (course) => (
                     <span className="text-sm tabular-nums text-muted-foreground">
                         {course.enrolments_count ?? 0}
                     </span>
                 ),
             },
-
             {
                 key: "is_active",
                 label: "Status",
                 sortable: true,
                 icon: CheckCircle2,
                 headerClassName: "w-[12%]",
-
                 cell: (course) => <ActiveBadge isActive={course.is_active} />,
             },
         ],
@@ -490,7 +538,7 @@ export default function CourseIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveFilters = Boolean(
@@ -501,7 +549,7 @@ export default function CourseIndex({
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                  */
+    /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
     return (
@@ -543,6 +591,8 @@ export default function CourseIndex({
                     filters={resolvedFilters}
                     columns={columns}
                     routeAction={routeAction}
+                    defaultSort={DEFAULT_FILTERS.sort}
+                    defaultDir={DEFAULT_FILTERS.dir}
                     rowKey={(course) => course.id}
                     searchPlaceholder="Search by course name or code..."
                     emptyIcon={BookMarked}
@@ -553,27 +603,20 @@ export default function CourseIndex({
                             : "There are no courses yet. Create your first course to get started."
                     }
                     emptyAction={
-                        can.create && (
+                        !hasActiveFilters && can.create ? (
                             <Button size="sm" onClick={openCreate}>
                                 <Plus className="mr-2 h-4 w-4" />
                                 Add Course
                             </Button>
-                        )
+                        ) : undefined
                     }
-                    toolbar={
-                        <CourseFilterBar
-                            filters={resolvedFilters}
-                            programmes={programmes}
-                            routeAction={routeAction}
-                        />
-                    }
+                    toolbar={toolbarFilters}
                     actions={(course) => {
                         if (course.deleted_at) return null;
 
                         return (
                             <TooltipProvider delayDuration={200}>
                                 <div className="flex items-center justify-end gap-1">
-                                    {/* View Units */}
                                     {course.programme && (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
@@ -601,7 +644,6 @@ export default function CourseIndex({
                                         </Tooltip>
                                     )}
 
-                                    {/* Edit */}
                                     {can.update && (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
@@ -623,7 +665,6 @@ export default function CourseIndex({
                                         </Tooltip>
                                     )}
 
-                                    {/* Delete */}
                                     {can.delete && (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
@@ -659,7 +700,6 @@ export default function CourseIndex({
                 onSuccess={handleModalSuccess}
             />
 
-            {/* Header-level Add Unit — no pre-selection */}
             {can.create && unitModalOpen && (
                 <UnitDialog
                     open={unitModalOpen}

@@ -1,12 +1,19 @@
 import { Head, router, usePage } from "@inertiajs/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    Award,
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
+import {
     BarChart3,
     FileSpreadsheet,
     FileText,
     Layers,
-    RefreshCw,
+    RotateCcw,
+    SlidersHorizontal,
     TrendingDown,
     TrendingUp,
     Trophy,
@@ -25,6 +32,14 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+import {
     Select,
     SelectContent,
     SelectItem,
@@ -42,7 +57,9 @@ import {
 } from "@/components/ui/table";
 
 import { index as meritListsIndex } from "@/routes/merit-lists";
-import { show as reportCardsShow } from "@/routes/report-cards";
+
+const useIsomorphicLayoutEffect =
+    typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 interface CurriculumRef {
     id: number;
@@ -312,14 +329,264 @@ export default function MeritListShow({
         [filters, classroom.id],
     );
 
+    /* ---------------------------------------------------------------------- */
+    /* Single-line responsive filter bar & More Filters dialog                */
+    /* ---------------------------------------------------------------------- */
+
+    const filterItems = useMemo(() => {
+        const items = [
+            {
+                key: "exam_id",
+                widthClass: "w-[clamp(175px,44vw,300px)] shrink-0",
+                element: (
+                    <div>
+                        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                            Examination
+                        </label>
+                        <Select
+                            value={filters.exam_id?.toString() ?? NONE}
+                            onValueChange={(value) =>
+                                updateFilter({
+                                    exam_id:
+                                        value === NONE ? null : Number(value),
+                                })
+                            }
+                        >
+                            <SelectTrigger aria-label="Examination">
+                                <SelectValue placeholder="Select examination" />
+                            </SelectTrigger>
+
+                            <SelectContent>
+                                <SelectItem value={NONE}>
+                                    Select examination
+                                </SelectItem>
+
+                                {exams.map((exam) => (
+                                    <SelectItem
+                                        key={exam.id}
+                                        value={String(exam.id)}
+                                    >
+                                        {exam.name}
+                                        {exam.academic_year
+                                            ? ` · ${exam.academic_year}`
+                                            : ""}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                ),
+            },
+        ];
+
+        if (classroom.streams.length > 0) {
+            items.push({
+                key: "stream_id",
+                widthClass: "w-[175px] shrink-0",
+                element: (
+                    <div>
+                        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                            Stream
+                        </label>
+                        <Select
+                            value={filters.stream_id?.toString() ?? NONE}
+                            onValueChange={(value) =>
+                                updateFilter({
+                                    stream_id:
+                                        value === NONE ? null : Number(value),
+                                })
+                            }
+                        >
+                            <SelectTrigger aria-label="Stream">
+                                <SelectValue placeholder="All streams" />
+                            </SelectTrigger>
+
+                            <SelectContent>
+                                <SelectItem value={NONE}>
+                                    All streams
+                                </SelectItem>
+
+                                {classroom.streams.map((stream) => (
+                                    <SelectItem
+                                        key={stream.id}
+                                        value={String(stream.id)}
+                                    >
+                                        {stream.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                ),
+            });
+        }
+
+        if (pathways.length > 0) {
+            items.push({
+                key: "pathway_id",
+                widthClass: "w-[175px] shrink-0",
+                element: (
+                    <div>
+                        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                            Pathway
+                        </label>
+                        <Select
+                            value={filters.pathway_id?.toString() ?? NONE}
+                            onValueChange={(value) =>
+                                updateFilter({
+                                    pathway_id:
+                                        value === NONE ? null : Number(value),
+                                })
+                            }
+                        >
+                            <SelectTrigger aria-label="Pathway">
+                                <SelectValue placeholder="All pathways" />
+                            </SelectTrigger>
+
+                            <SelectContent>
+                                <SelectItem value={NONE}>
+                                    All pathways
+                                </SelectItem>
+
+                                {pathways.map((pathway) => (
+                                    <SelectItem
+                                        key={pathway.id}
+                                        value={String(pathway.id)}
+                                    >
+                                        {pathway.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                ),
+            });
+        }
+
+        return items;
+    }, [
+        filters.exam_id,
+        filters.stream_id,
+        filters.pathway_id,
+        exams,
+        classroom.streams,
+        pathways,
+        updateFilter,
+    ]);
+
+    const itemCount = filterItems.length;
+    const [visibleCount, setVisibleCount] = useState<number>(itemCount);
+    const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+
+    const filterRowRef = useRef<HTMLDivElement | null>(null);
+    const moreBtnMeasureRef = useRef<HTMLButtonElement | null>(null);
+    const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+    const measuredWidthsRef = useRef<number[]>([]);
+    const prevItemCountRef = useRef<number>(itemCount);
+
+    const recalculateFilters = useCallback(() => {
+        const rowEl = filterRowRef.current;
+        if (!rowEl || itemCount === 0) return;
+
+        const rowWidth = rowEl.clientWidth;
+        if (rowWidth <= 0) return;
+
+        const computed = window.getComputedStyle(rowEl);
+        const gap =
+            parseFloat(computed.columnGap || computed.gap || "12") || 12;
+
+        for (let i = 0; i < itemCount; i++) {
+            const el = itemRefs.current[i];
+            if (el) {
+                measuredWidthsRef.current[i] = Math.ceil(
+                    el.getBoundingClientRect().width,
+                );
+            }
+        }
+
+        for (let i = 0; i < itemCount; i++) {
+            if (measuredWidthsRef.current[i] === undefined) return;
+        }
+
+        const moreBtnWidth = moreBtnMeasureRef.current
+            ? Math.ceil(moreBtnMeasureRef.current.getBoundingClientRect().width)
+            : 120;
+
+        let totalAll = 0;
+        for (let i = 0; i < itemCount; i++) {
+            totalAll += measuredWidthsRef.current[i];
+            if (i > 0) totalAll += gap;
+        }
+
+        if (totalAll <= rowWidth) {
+            setVisibleCount((prev) => (prev === itemCount ? prev : itemCount));
+            return;
+        }
+
+        let nextVisible = 0;
+        let runningWidth = 0;
+        for (let i = 0; i < itemCount; i++) {
+            const itemWidth = measuredWidthsRef.current[i];
+            const widthWithThisItem =
+                runningWidth + (i > 0 ? gap : 0) + itemWidth;
+            const totalWithMoreBtn = widthWithThisItem + gap + moreBtnWidth;
+
+            if (totalWithMoreBtn <= rowWidth) {
+                runningWidth = widthWithThisItem;
+                nextVisible = i + 1;
+            } else {
+                break;
+            }
+        }
+
+        setVisibleCount((prev) => (prev === nextVisible ? prev : nextVisible));
+    }, [itemCount]);
+
+    useIsomorphicLayoutEffect(() => {
+        if (prevItemCountRef.current !== itemCount) {
+            prevItemCountRef.current = itemCount;
+            measuredWidthsRef.current = [];
+            itemRefs.current = [];
+            setVisibleCount(itemCount);
+            return;
+        }
+
+        recalculateFilters();
+    }, [itemCount, visibleCount, filterItems, recalculateFilters]);
+
+    useEffect(() => {
+        const rowEl = filterRowRef.current;
+        if (
+            !rowEl ||
+            itemCount === 0 ||
+            typeof ResizeObserver === "undefined"
+        ) {
+            return;
+        }
+
+        const observer = new ResizeObserver(() => {
+            recalculateFilters();
+        });
+        observer.observe(rowEl);
+        return () => observer.disconnect();
+    }, [itemCount, recalculateFilters]);
+
+    const safeVisibleCount = Math.min(visibleCount, itemCount);
+    const visibleFilterItems = filterItems.slice(0, safeVisibleCount);
+    const hiddenFilterItems = filterItems.slice(safeVisibleCount);
+
+    useEffect(() => {
+        if (moreFiltersOpen && hiddenFilterItems.length === 0) {
+            setMoreFiltersOpen(false);
+        }
+    }, [moreFiltersOpen, hiddenFilterItems.length]);
+
+    const hasSubFilters = Boolean(filters.stream_id || filters.pathway_id);
+
     const summary = analysis.summary;
-
     const subjectAverages = analysis.overview?.subject_averages ?? {};
-
     const streamAverages = analysis.overview?.stream_averages ?? {};
-
     const distribution = analysis.grade_distribution;
-
     const hasAnalysis = Boolean(summary);
 
     return (
@@ -385,154 +652,125 @@ export default function MeritListShow({
                                     </a>
                                 </Button>
                             )}
-
-                            {/* {hasAnalysis && filters.exam_id && (
-                                <Button
-                                    size="sm"
-                                    onClick={() =>
-                                        router.visit(
-                                            reportCardsShow({
-                                                class: classroom.id,
-                                                query: {
-                                                    exam_id: filters.exam_id!,
-                                                },
-                                            }).url,
-                                        )
-                                    }
-                                >
-                                    <Award className="mr-1.5 h-4 w-4" />
-                                    Report Cards
-                                </Button>
-                            )} */}
                         </div>
                     }
                 />
 
                 <Card>
-                    <CardContent className="flex flex-wrap items-end gap-4 p-4">
-                        <div className="min-w-[220px] flex-1">
-                            <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                                Examination
-                            </label>
+                    <CardContent className="relative p-4">
+                        {/* Hidden reference button for exact width measurement */}
+                        <Button
+                            ref={moreBtnMeasureRef}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            tabIndex={-1}
+                            aria-hidden="true"
+                            className="pointer-events-none invisible absolute -z-10 h-9 shrink-0 gap-1.5 px-2.5 text-xs font-medium"
+                        >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            <span className="sm:hidden">Filters</span>
+                            <span className="hidden sm:inline">
+                                More filters
+                            </span>
+                            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/10 px-1 text-[11px] font-semibold tabular-nums text-primary">
+                                {itemCount}
+                            </span>
+                        </Button>
 
-                            <Select
-                                value={filters.exam_id?.toString() ?? NONE}
-                                onValueChange={(value) =>
-                                    updateFilter({
-                                        exam_id:
-                                            value === NONE
-                                                ? null
-                                                : Number(value),
-                                    })
-                                }
-                            >
-                                <SelectTrigger>
-                                    <SelectValue placeholder="Select examination" />
-                                </SelectTrigger>
+                        <div
+                            ref={filterRowRef}
+                            className="flex flex-nowrap items-end gap-3 overflow-hidden"
+                        >
+                            {visibleFilterItems.map((item, idx) => (
+                                <div
+                                    key={item.key}
+                                    ref={(el) => {
+                                        itemRefs.current[idx] = el;
+                                    }}
+                                    className={item.widthClass}
+                                >
+                                    {item.element}
+                                </div>
+                            ))}
 
-                                <SelectContent>
-                                    <SelectItem value={NONE}>
-                                        Select examination
-                                    </SelectItem>
-
-                                    {exams.map((exam) => (
-                                        <SelectItem
-                                            key={exam.id}
-                                            value={String(exam.id)}
-                                        >
-                                            {exam.name}
-                                            {exam.academic_year
-                                                ? ` · ${exam.academic_year}`
-                                                : ""}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            {hiddenFilterItems.length > 0 && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setMoreFiltersOpen(true)}
+                                    className="h-9 shrink-0 gap-1.5 px-2.5 text-xs font-medium"
+                                >
+                                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                                    <span className="sm:hidden">Filters</span>
+                                    <span className="hidden sm:inline">
+                                        More filters
+                                    </span>
+                                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/10 px-1 text-[11px] font-semibold tabular-nums text-primary">
+                                        {hiddenFilterItems.length}
+                                    </span>
+                                </Button>
+                            )}
                         </div>
-
-                        {classroom.streams.length > 0 && (
-                            <div className="min-w-[170px]">
-                                <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                                    Stream
-                                </label>
-
-                                <Select
-                                    value={
-                                        filters.stream_id?.toString() ?? NONE
-                                    }
-                                    onValueChange={(value) =>
-                                        updateFilter({
-                                            stream_id:
-                                                value === NONE
-                                                    ? null
-                                                    : Number(value),
-                                        })
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="All streams" />
-                                    </SelectTrigger>
-
-                                    <SelectContent>
-                                        <SelectItem value={NONE}>
-                                            All streams
-                                        </SelectItem>
-
-                                        {classroom.streams.map((stream) => (
-                                            <SelectItem
-                                                key={stream.id}
-                                                value={String(stream.id)}
-                                            >
-                                                {stream.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        )}
-
-                        {pathways.length > 0 && (
-                            <div className="min-w-[170px]">
-                                <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                                    Pathway
-                                </label>
-
-                                <Select
-                                    value={
-                                        filters.pathway_id?.toString() ?? NONE
-                                    }
-                                    onValueChange={(value) =>
-                                        updateFilter({
-                                            pathway_id:
-                                                value === NONE
-                                                    ? null
-                                                    : Number(value),
-                                        })
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="All pathways" />
-                                    </SelectTrigger>
-
-                                    <SelectContent>
-                                        <SelectItem value={NONE}>
-                                            All pathways
-                                        </SelectItem>
-
-                                        {pathways.map((pathway) => (
-                                            <SelectItem
-                                                key={pathway.id}
-                                                value={String(pathway.id)}
-                                            >
-                                                {pathway.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        )}
                     </CardContent>
                 </Card>
+
+                {/* Remaining Filters Dialog */}
+                <Dialog
+                    open={moreFiltersOpen}
+                    onOpenChange={setMoreFiltersOpen}
+                >
+                    <DialogContent className="sm:max-w-lg">
+                        <DialogHeader>
+                            <DialogTitle>More filters</DialogTitle>
+                            <DialogDescription>
+                                Refine the class analysis using the remaining
+                                filters.
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="grid grid-cols-1 gap-3 py-2 sm:grid-cols-2">
+                            {hiddenFilterItems.map((item) => (
+                                <div
+                                    key={item.key}
+                                    className="min-w-0 [&>*]:!w-full"
+                                >
+                                    {item.element}
+                                </div>
+                            ))}
+                        </div>
+
+                        <DialogFooter className="gap-2 sm:justify-between">
+                            {hasSubFilters ? (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
+                                        updateFilter({
+                                            stream_id: null,
+                                            pathway_id: null,
+                                        })
+                                    }
+                                    className="gap-1.5 text-muted-foreground hover:text-foreground"
+                                >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    Reset filters
+                                </Button>
+                            ) : (
+                                <div />
+                            )}
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setMoreFiltersOpen(false)}
+                            >
+                                Done
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
 
                 {!hasAnalysis ? (
                     <Card>
@@ -826,7 +1064,7 @@ function StreamAveragesCard({ data }: { data: Record<string, StreamAverage> }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Overall grade distribution                                                */
+/* Overall grade distribution                                                 */
 /* -------------------------------------------------------------------------- */
 
 function OverallDistributionCard({
@@ -895,7 +1133,7 @@ function OverallDistributionCard({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Subject grade distribution                                                */
+/* Subject grade distribution                                                 */
 /* -------------------------------------------------------------------------- */
 
 function BySubjectDistributionCard({
@@ -969,7 +1207,7 @@ function BySubjectDistributionCard({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Stream grade distribution                                                 */
+/* Stream grade distribution                                                  */
 /* -------------------------------------------------------------------------- */
 
 function ByStreamDistributionCard({

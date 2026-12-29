@@ -32,7 +32,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-
 import {
     AlertDialog,
     AlertDialogAction,
@@ -43,7 +42,6 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { index as gradingSystemsIndex } from "@/routes/grading-systems";
@@ -280,59 +278,6 @@ function DeletedBadge() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Toolbar filters — rendered inside DataTable via `toolbar` prop            */
-/* -------------------------------------------------------------------------- */
-
-interface TrashedFilterBarProps<
-    T extends DataTableFilters & { trashed?: "" | "only" | "with" },
-> {
-    filters: T;
-    routeAction: RouteAction;
-}
-
-function TrashedFilterBar<
-    T extends DataTableFilters & { trashed?: "" | "only" | "with" },
->({ filters, routeAction }: TrashedFilterBarProps<T>) {
-    const apply = useCallback(
-        (patch: Partial<T>) => {
-            const next = compactParams({
-                ...filters,
-                ...patch,
-                page: "",
-            });
-            router.get(routeAction.url({} as never), next, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
-        },
-        [filters, routeAction],
-    );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <Select
-                value={filters.trashed || NONE}
-                onValueChange={(value) =>
-                    apply({
-                        trashed: value === NONE ? "" : value,
-                    } as Partial<T>)
-                }
-            >
-                <SelectTrigger className="h-9 w-[150px] border-border bg-muted/50">
-                    <SelectValue placeholder="Active only" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={NONE}>Active only</SelectItem>
-                    <SelectItem value="with">Include deleted</SelectItem>
-                    <SelectItem value="only">Deleted only</SelectItem>
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Page                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -451,7 +396,7 @@ export default function GradingSystemShow({
         setEditingClass(null);
     }, []);
 
-    /* ------------------------------- Delete -------------------------------- */
+    /* ------------------------------- Delete ------------------------------- */
 
     const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
     const [deleting, setDeleting] = useState(false);
@@ -479,7 +424,7 @@ export default function GradingSystemShow({
     }, [deleteTarget, deleting]);
 
     /* ---------------------------------------------------------------------- */
-    /* Routes for tab tables                                                  */
+    /* Routes & Toolbar Filters for tab tables                                */
     /* ---------------------------------------------------------------------- */
 
     const scaleRouteAction: RouteAction = useMemo(
@@ -500,6 +445,94 @@ export default function GradingSystemShow({
                 }).url,
         }),
         [],
+    );
+
+    const applyTableFilter = useCallback(
+        <T extends DataTableFilters>(
+            currentFilters: T,
+            routeAction: RouteAction,
+            patch: Partial<T>,
+        ) => {
+            const next = compactParams({
+                ...currentFilters,
+                ...patch,
+                page: "",
+            });
+            router.get(routeAction.url({} as never), next, {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            });
+        },
+        [],
+    );
+
+    const scaleToolbarFilters = useMemo(
+        () => [
+            <Select
+                key="trashed"
+                value={resolvedScaleFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyTableFilter(resolvedScaleFilters, scaleRouteAction, {
+                        trashed:
+                            value === NONE
+                                ? ""
+                                : (value as ScaleFilters["trashed"]),
+                    })
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter scales by record state"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [resolvedScaleFilters, scaleRouteAction, applyTableFilter],
+    );
+
+    const classificationToolbarFilters = useMemo(
+        () => [
+            <Select
+                key="trashed"
+                value={resolvedClassificationFilters.trashed || NONE}
+                onValueChange={(value) =>
+                    applyTableFilter(
+                        resolvedClassificationFilters,
+                        classificationRouteAction,
+                        {
+                            trashed:
+                                value === NONE
+                                    ? ""
+                                    : (value as ClassificationFilters["trashed"]),
+                        },
+                    )
+                }
+            >
+                <SelectTrigger
+                    aria-label="Filter classifications by record state"
+                    className="h-9 w-[150px] border-border bg-background text-sm"
+                >
+                    <SelectValue placeholder="Active only" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={NONE}>Active only</SelectItem>
+                    <SelectItem value="with">Include deleted</SelectItem>
+                    <SelectItem value="only">Deleted only</SelectItem>
+                </SelectContent>
+            </Select>,
+        ],
+        [
+            resolvedClassificationFilters,
+            classificationRouteAction,
+            applyTableFilter,
+        ],
     );
 
     /* ---------------------------------------------------------------------- */
@@ -676,7 +709,7 @@ export default function GradingSystemShow({
         );
 
     /* ---------------------------------------------------------------------- */
-    /* Active filters                                                          */
+    /* Active filters                                                         */
     /* ---------------------------------------------------------------------- */
 
     const hasActiveScaleFilters = Boolean(
@@ -775,6 +808,8 @@ export default function GradingSystemShow({
                                 filters={resolvedScaleFilters}
                                 columns={scaleColumns}
                                 routeAction={scaleRouteAction}
+                                defaultSort={DEFAULT_SCALE_FILTERS.sort}
+                                defaultDir={DEFAULT_SCALE_FILTERS.dir}
                                 rowKey={(s) => s.id}
                                 searchPlaceholder="Search by grade, label, or remark..."
                                 emptyIcon={BarChart3}
@@ -785,7 +820,8 @@ export default function GradingSystemShow({
                                         : "Add a grade scale to start mapping scores."
                                 }
                                 emptyAction={
-                                    can.createScale && (
+                                    !hasActiveScaleFilters &&
+                                    can.createScale ? (
                                         <Button
                                             size="sm"
                                             onClick={openCreateScale}
@@ -793,14 +829,9 @@ export default function GradingSystemShow({
                                             <Plus className="mr-2 h-4 w-4" />
                                             Add grade scale
                                         </Button>
-                                    )
+                                    ) : undefined
                                 }
-                                toolbar={
-                                    <TrashedFilterBar<ScaleFilters>
-                                        filters={resolvedScaleFilters}
-                                        routeAction={scaleRouteAction}
-                                    />
-                                }
+                                toolbar={scaleToolbarFilters}
                                 actions={(s) => {
                                     if (s.deleted_at) return null;
 
@@ -868,6 +899,10 @@ export default function GradingSystemShow({
                                 filters={resolvedClassificationFilters}
                                 columns={classificationColumns}
                                 routeAction={classificationRouteAction}
+                                defaultSort={
+                                    DEFAULT_CLASSIFICATION_FILTERS.sort
+                                }
+                                defaultDir={DEFAULT_CLASSIFICATION_FILTERS.dir}
                                 rowKey={(c) => c.id}
                                 searchPlaceholder="Search by name or description..."
                                 emptyIcon={Layers}
@@ -878,7 +913,8 @@ export default function GradingSystemShow({
                                         : "Add a classification to map values to result bands."
                                 }
                                 emptyAction={
-                                    can.createClassification && (
+                                    !hasActiveClassificationFilters &&
+                                    can.createClassification ? (
                                         <Button
                                             size="sm"
                                             onClick={openCreateClass}
@@ -886,14 +922,9 @@ export default function GradingSystemShow({
                                             <Plus className="mr-2 h-4 w-4" />
                                             Add classification
                                         </Button>
-                                    )
+                                    ) : undefined
                                 }
-                                toolbar={
-                                    <TrashedFilterBar<ClassificationFilters>
-                                        filters={resolvedClassificationFilters}
-                                        routeAction={classificationRouteAction}
-                                    />
-                                }
+                                toolbar={classificationToolbarFilters}
                                 actions={(c) => {
                                     if (c.deleted_at) return null;
 
