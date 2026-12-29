@@ -11,7 +11,7 @@ import {
     TabbedForm,
     useTabbedForm,
     type FormTab,
-} from "@/components/forms";
+} from "@/components/forms/components";
 
 import { index as schoolThemeIndex } from "@/routes/school-themes";
 import type { SchoolThemeEditProps } from "@/types/school-theme";

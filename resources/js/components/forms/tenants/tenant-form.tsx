@@ -18,7 +18,7 @@ import {
     TabbedForm,
     useTabbedForm,
     type FormTab,
-} from "@/components/forms";
+} from "@/components/forms/components";
 
 import {
     index as tenantsIndex,
@@ -26,11 +26,11 @@ import {
     update as tenantsUpdate,
 } from "@/routes/tenants";
 
-import { BasicTab } from "./form-tabs/basic-tab";
-import { DomainsTab } from "./form-tabs/domains-tab";
-import { LocationTab } from "./form-tabs/location-tab";
-import { ModulesTab } from "./form-tabs/modules-tab";
-import { ReviewTab } from "./form-tabs/review-tab";
+import { BasicTab } from "./tabs/basic-tab";
+import { DomainsTab } from "./tabs/domains-tab";
+import { LocationTab } from "./tabs/location-tab";
+import { ModulesTab } from "./tabs/modules-tab";
+import { ReviewTab } from "./tabs/review-tab";
 
 import type { InstitutionType, TenantStatus } from "@/types/enums";
 import type { Module, Tenant } from "@/types";

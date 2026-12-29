@@ -16,7 +16,7 @@ import {
     TabbedForm,
     useTabbedForm,
     type FormTab,
-} from "@/components/forms";
+} from "@/components/forms/components";
 import { Field } from "@/components/input-form-field";
 
 import { useGeography } from "@/hooks/use-geography";

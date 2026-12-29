@@ -4,12 +4,12 @@ import { useCallback, useMemo } from "react";
 import { FormSelect, selectValue } from "@/components/ui/form-select";
 import type { RSOption } from "@/components/ui/form-select";
 import { Field } from "@/components/input-form-field";
-import { FormSection } from "@/components/forms";
+import { FormSection } from "@/components/forms/components";
 
 import { useGeography } from "@/hooks/use-geography";
 import type { GeographicEntity } from "@/types/school-profile";
 
-import type { TabSharedProps } from "../types";
+import type { TabSharedProps } from "@/types/student-form";
 
 function toGeoOptions(entities: GeographicEntity[]): RSOption<number>[] {
     return entities.map((entity) => ({

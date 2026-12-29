@@ -1,19 +1,27 @@
 // resources/js/components/modules/module-form.tsx
 import { Head, useForm, usePage } from "@inertiajs/react";
+import {
+    CircleDollarSign,
+    Info,
+    RotateCcw,
+    Sparkles,
+    Star,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, type FormEvent } from "react";
 import { toast } from "sonner";
-import { CircleDollarSign, Info, Save, Sparkles, Star } from "lucide-react";
 
-import { PageHeader } from "@/components/page-header";
 import { FormErrors } from "@/components/form-errors";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import {
     FormFooter,
+    ReviewRow,
     TabbedForm,
     useTabbedForm,
     type FormTab,
-} from "@/components/forms";
+} from "@/components/forms/components";
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 import {
     index as modulesIndex,
@@ -21,10 +29,10 @@ import {
     update as modulesUpdate,
 } from "@/routes/modules";
 
-import { IdentityTab } from "./form-tabs/identity-tab";
-import { PricingTab } from "./form-tabs/pricing-tab";
-import { FeaturesTab } from "./form-tabs/features-tab";
-import { VisibilityTab } from "./form-tabs/visibility-tab";
+import { FeaturesTab } from "./tabs/features-tab";
+import { IdentityTab } from "./tabs/identity-tab";
+import { PricingTab } from "./tabs/pricing-tab";
+import { VisibilityTab } from "./tabs/visibility-tab";
 
 import {
     EMPTY_MODULE_FORM,
@@ -125,6 +133,10 @@ export function ModuleForm({
     /* Tabs                                                                   */
     /* ---------------------------------------------------------------------- */
 
+    const featureCount = Array.isArray(data.features)
+        ? data.features.length
+        : 0;
+
     const tabs = useMemo<FormTab<TabKey>[]>(
         () => [
             {
@@ -142,7 +154,7 @@ export function ModuleForm({
             {
                 key: "features",
                 label: "Features",
-                description: "What the module includes",
+                description: `${featureCount} item${featureCount === 1 ? "" : "s"} included`,
                 icon: Sparkles,
             },
             {
@@ -152,7 +164,7 @@ export function ModuleForm({
                 icon: Star,
             },
         ],
-        [],
+        [featureCount],
     );
 
     /* ---------------------------------------------------------------------- */
@@ -185,7 +197,7 @@ export function ModuleForm({
     }, [err]);
 
     /* ---------------------------------------------------------------------- */
-    /* Validation errors → per-tab flags                                      */
+    /* Validation errors & completion → per-tab flags                         */
     /* ---------------------------------------------------------------------- */
 
     const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(() => {
@@ -215,7 +227,26 @@ export function ModuleForm({
         };
     }, [err]);
 
-    // Single source of truth for the active tab — same as StudentForm.
+    const completedMap = useMemo<Partial<Record<TabKey, boolean>>>(
+        () => ({
+            identity: Boolean(
+                String(data.name ?? "").trim() &&
+                String(data.code ?? "").trim(),
+            ),
+            pricing: data.base_price !== null && data.base_price !== undefined,
+            features: featureCount > 0,
+            visibility: Boolean(data.is_active || data.featured),
+        }),
+        [
+            data.name,
+            data.code,
+            data.base_price,
+            data.is_active,
+            data.featured,
+            featureCount,
+        ],
+    );
+
     const [rawTab, setTab] = useTabbedForm(
         tabs,
         "identity",
@@ -289,6 +320,7 @@ export function ModuleForm({
         if (processing) return;
 
         reset();
+        submittedOnce.current = false;
         setTab("identity");
         toast.info("Form reset.");
     }, [processing, reset, setTab]);
@@ -305,10 +337,104 @@ export function ModuleForm({
     };
 
     /* ---------------------------------------------------------------------- */
-    /* Render                                                                 */
+    /* Live Inspector Summary (aside)                                         */
     /* ---------------------------------------------------------------------- */
 
     const normalizedIcon = normalizeModuleIcon(data.icon);
+
+    const inspectorAside = (
+        <div className="space-y-3 rounded-2xl border border-border/80 bg-card/95 p-3.5 shadow-[0_1px_2px_0_rgb(0_0_0_/_0.03)]">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                    Module summary
+                </span>
+                <div className="flex items-center gap-1">
+                    {data.featured && (
+                        <Badge
+                            variant="secondary"
+                            className="h-5 px-1.5 text-[10px]"
+                        >
+                            Featured
+                        </Badge>
+                    )}
+                    <Badge
+                        variant={data.is_active ? "default" : "outline"}
+                        className="h-5 px-1.5 text-[10px]"
+                    >
+                        {data.is_active ? "Active" : "Inactive"}
+                    </Badge>
+                </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                <ReviewRow
+                    label="Module"
+                    value={
+                        String(data.name ?? "").trim() ? (
+                            <span className="flex items-center gap-2">
+                                <i
+                                    className={cn(
+                                        "bi",
+                                        normalizedIcon,
+                                        "text-sm text-primary",
+                                    )}
+                                    aria-hidden="true"
+                                />
+                                <span className="min-w-0 truncate">
+                                    {data.name}
+                                </span>
+                                {String(data.code ?? "").trim() && (
+                                    <span className="shrink-0 font-mono text-[11px] font-normal text-muted-foreground">
+                                        ({data.code})
+                                    </span>
+                                )}
+                            </span>
+                        ) : (
+                            <span className="text-muted-foreground">
+                                Untitled module
+                            </span>
+                        )
+                    }
+                />
+
+                <ReviewRow
+                    label="Pricing"
+                    value={
+                        <span className="tabular-nums">
+                            Base: {data.base_price || "0"} •{" "}
+                            {data.included_students || "0"} students
+                        </span>
+                    }
+                />
+
+                <ReviewRow
+                    label="Features"
+                    value={
+                        <span className="tabular-nums">
+                            {featureCount} feature
+                            {featureCount === 1 ? "" : "s"} configured
+                        </span>
+                    }
+                />
+            </div>
+
+            <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={resetForm}
+                disabled={processing}
+                className="w-full justify-start rounded-xl text-xs text-muted-foreground hover:text-foreground"
+            >
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                Reset form
+            </Button>
+        </div>
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* Render                                                                 */
+    /* ---------------------------------------------------------------------- */
 
     return (
         <>
@@ -320,16 +446,16 @@ export function ModuleForm({
                 }
             />
 
-            <div className="mx-auto w-full max-w-5xl space-y-5 p-4 md:p-6">
+            <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
                 <PageHeader
                     title={isEdit ? "Edit Module" : "Create Module"}
                     icon={
-                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20 sm:h-14 sm:w-14">
                             <i
                                 className={cn(
                                     "bi",
                                     normalizedIcon,
-                                    "text-2xl leading-none",
+                                    "text-xl leading-none sm:text-2xl",
                                 )}
                                 aria-hidden="true"
                             />
@@ -352,6 +478,8 @@ export function ModuleForm({
                     active={tab}
                     onSelect={setTab}
                     errorMap={errorMap}
+                    completedMap={completedMap}
+                    aside={inspectorAside}
                     onSubmit={handleSubmit}
                     footer={
                         <FormFooter

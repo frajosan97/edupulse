@@ -3,10 +3,7 @@ import { usePage } from "@inertiajs/react";
 import Navbar from "@/components/partials/pages/navbar";
 import FooterBottomBar from "@/components/partials/pages/footer-bottom-bar";
 import useAppData from "@/hooks/use-app-data";
-import {
-    getApplicantNavItems,
-    resolveApplicantActiveId,
-} from "@/lib/applicant-nav-items";
+import { getApplicantNavItems } from "@/lib/applicant-nav-items";
 import type { BreadcrumbItem } from "@/types";
 
 export default function ApplicationLayout({
@@ -21,11 +18,7 @@ export default function ApplicationLayout({
 
     return (
         <div className="relative flex min-h-screen flex-col bg-background font-sans text-foreground antialiased">
-            <Navbar
-                variant="primary"
-                active={resolveApplicantActiveId(url)}
-                items={getApplicantNavItems()}
-            />
+            <Navbar variant="primary" items={getApplicantNavItems()} />
 
             <main className="flex-1">{children}</main>
 

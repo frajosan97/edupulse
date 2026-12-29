@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { FormSelect, selectValue } from "@/components/ui/form-select";
 import type { RSOption } from "@/components/ui/form-select";
 import { Field } from "@/components/input-form-field";
-import { FormSection } from "@/components/forms";
+import { FormSection } from "@/components/forms/components";
 
 import {
     RELATIONSHIP_OPTIONS,
@@ -14,7 +14,7 @@ import {
     guardianFullName,
     type GuardianFormValues,
     type TabSharedProps,
-} from "../types";
+} from "@/types/student-form";
 
 function reqLabel(text: string) {
     return (

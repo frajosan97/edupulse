@@ -1,33 +1,41 @@
-import { useForm } from "@inertiajs/react";
+import { Link, useForm } from "@inertiajs/react";
 import {
+    ArrowLeft,
     BadgeCheck,
     GraduationCap,
     Lock,
     MapPin,
     School,
-    UserRound,
     UserPlus,
+    UserRound,
     Users,
 } from "lucide-react";
 import { useCallback, useMemo, useRef, type FormEvent } from "react";
 
 import {
     FormFooter,
+    ReviewRow,
     TabbedForm,
     useTabbedForm,
     type FormTab,
-} from "@/components/forms";
+} from "@/components/forms/components";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 
 import { index as studentsIndex } from "@/routes/students";
 
 import type { Student, StudentFormOptions } from "@/types/student";
 
-import { defaultsFrom, type StudentFormValues, type TabKey } from "./types";
+import {
+    defaultsFrom,
+    type StudentFormValues,
+    type TabKey,
+} from "@/types/student-form";
 
-import { IdentityTab } from "./tabs/identity-tab";
-import { GuardiansTab } from "./tabs/guardians-tab";
-import { LocationTab } from "./tabs/location-tab";
 import { EnrolmentTab } from "./tabs/enrolment-tab";
+import { GuardiansTab } from "./tabs/guardians-tab";
+import { IdentityTab } from "./tabs/identity-tab";
+import { LocationTab } from "./tabs/location-tab";
 import { ReviewTab } from "./tabs/review-tab";
 
 /* -------------------------------------------------------------------------- */
@@ -94,6 +102,19 @@ export function StudentForm({
     );
 
     /* ---------------------------------------------------------------------- */
+    /* Derived                                                                */
+    /* ---------------------------------------------------------------------- */
+
+    const guardianCount = Array.isArray(data.guardians)
+        ? data.guardians.length
+        : 0;
+
+    const fullName = [data.first_name, data.middle_name, data.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+
+    /* ---------------------------------------------------------------------- */
     /* Tabs                                                                   */
     /* ---------------------------------------------------------------------- */
 
@@ -122,7 +143,7 @@ export function StudentForm({
             {
                 key: "guardians",
                 label: "Parents / Guardians",
-                description: "Family & emergency contacts",
+                description: `${guardianCount} contact${guardianCount === 1 ? "" : "s"}`,
                 icon: Users,
             },
             {
@@ -132,11 +153,11 @@ export function StudentForm({
                 icon: BadgeCheck,
             },
         ],
-        [isSchool],
+        [isSchool, guardianCount],
     );
 
     /* ---------------------------------------------------------------------- */
-    /* Validation errors → per-tab flags                                      */
+    /* Validation errors & completion → per-tab flags                         */
     /* ---------------------------------------------------------------------- */
 
     const errorMap = useMemo<Partial<Record<TabKey, boolean>>>(() => {
@@ -185,6 +206,31 @@ export function StudentForm({
             review: false,
         };
     }, [errors]);
+
+    const completedMap = useMemo<Partial<Record<TabKey, boolean>>>(
+        () => ({
+            identity: Boolean(
+                data.first_name?.trim() && data.last_name?.trim(),
+            ),
+            enrolment: Boolean(
+                data.academic_year_id &&
+                (isSchool ? data.class_id : data.programme_id),
+            ),
+            location: Boolean(data.county_id || data.county_label),
+            guardians: guardianCount > 0,
+        }),
+        [
+            data.first_name,
+            data.last_name,
+            data.academic_year_id,
+            data.class_id,
+            data.programme_id,
+            data.county_id,
+            data.county_label,
+            isSchool,
+            guardianCount,
+        ],
+    );
 
     const [tab, setTab] = useTabbedForm(
         tabs,
@@ -257,6 +303,89 @@ export function StudentForm({
     };
 
     /* ---------------------------------------------------------------------- */
+    /* Live Inspector Summary (aside)                                         */
+    /* ---------------------------------------------------------------------- */
+
+    const inspectorAside = (
+        <div className="space-y-3 rounded-2xl border border-border/80 bg-card/95 p-3.5 shadow-[0_1px_2px_0_rgb(0_0_0_/_0.03)]">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                    Student summary
+                </span>
+                <Badge
+                    variant="outline"
+                    className="h-5 px-1.5 text-[10px] capitalize"
+                >
+                    {data.student_status || "active"}
+                </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                <ReviewRow
+                    label="Student"
+                    value={
+                        fullName || (
+                            <span className="text-muted-foreground">
+                                New student
+                            </span>
+                        )
+                    }
+                />
+
+                <ReviewRow
+                    label="Admission #"
+                    value={
+                        data.admission_number?.trim() ? (
+                            <span className="font-mono text-xs">
+                                {data.admission_number}
+                            </span>
+                        ) : (
+                            <span className="text-muted-foreground">
+                                Auto / Pending
+                            </span>
+                        )
+                    }
+                />
+
+                <ReviewRow
+                    label="Guardians"
+                    value={
+                        <span className="tabular-nums">
+                            {guardianCount} contact
+                            {guardianCount === 1 ? "" : "s"}
+                        </span>
+                    }
+                />
+            </div>
+
+            {!isEdit && (
+                <div className="rounded-xl border border-border/60 bg-muted/35 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                    <p className="flex items-start gap-1.5">
+                        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground/70" />
+                        <span>
+                            A temporary password is generated and emailed to the
+                            student at their system-generated address. They must
+                            set their own password at first sign-in.
+                        </span>
+                    </p>
+                </div>
+            )}
+
+            <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start rounded-xl text-xs text-muted-foreground hover:text-foreground"
+            >
+                <Link href={cancelHref}>
+                    <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
+                    Back to students
+                </Link>
+            </Button>
+        </div>
+    );
+
+    /* ---------------------------------------------------------------------- */
     /* Render                                                                 */
     /* ---------------------------------------------------------------------- */
 
@@ -266,19 +395,9 @@ export function StudentForm({
             active={tab}
             onSelect={setTab}
             errorMap={errorMap}
+            completedMap={completedMap}
+            aside={inspectorAside}
             onSubmit={handleSubmit}
-            aside={
-                <div className="mt-4 hidden rounded-xl border bg-muted/40 p-3 text-xs text-muted-foreground lg:block">
-                    <p className="flex items-start gap-1.5">
-                        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>
-                            A temporary password is generated and emailed to the
-                            student at their system-generated address. They must
-                            set their own password at first sign-in.
-                        </span>
-                    </p>
-                </div>
-            }
             footer={
                 <FormFooter
                     currentIndex={currentIndex}

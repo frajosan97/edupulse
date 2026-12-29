@@ -4,9 +4,9 @@ import { useMemo } from "react";
 import { FormSelect, selectValue } from "@/components/ui/form-select";
 import type { RSOption } from "@/components/ui/form-select";
 import { Field } from "@/components/input-form-field";
-import { FormSection } from "@/components/forms";
+import { FormSection } from "@/components/forms/components";
 
-import type { TabSharedProps } from "../types";
+import type { TabSharedProps } from "@/types/student-form";
 
 function reqLabel(text: string) {
     return (

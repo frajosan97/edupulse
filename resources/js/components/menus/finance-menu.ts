@@ -196,12 +196,6 @@ export const financeMenu: SidebarMenuGroup[] = [
                 icon: CalendarCheck,
                 permission: "finance.close",
             },
-            {
-                title: "Finance Settings",
-                href: "/system-settings/school-profile",
-                icon: Settings2,
-                permission: "settings.view",
-            },
         ],
     },
 ];

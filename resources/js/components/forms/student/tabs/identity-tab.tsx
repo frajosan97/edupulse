@@ -4,10 +4,10 @@ import { Input } from "@/components/ui/input";
 import { FormSelect, selectValue } from "@/components/ui/form-select";
 import type { RSOption } from "@/components/ui/form-select";
 import { Field } from "@/components/input-form-field";
-import { FormSection } from "@/components/forms";
+import { FormSection } from "@/components/forms/components";
 
 import type { Gender, StudentStatus } from "@/types/student";
-import type { TabSharedProps } from "../types";
+import type { TabSharedProps } from "@/types/student-form";
 
 export interface IdentityTabProps extends TabSharedProps {}
 

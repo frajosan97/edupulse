@@ -1,13 +1,13 @@
 import { BadgeCheck, Calendar, Mail, Phone, Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { FormSection, ReviewRow } from "@/components/forms";
+import { FormSection, ReviewRow } from "@/components/forms/components";
 
 import {
     RELATIONSHIP_OPTIONS,
     guardianFullName,
     type TabSharedProps,
-} from "../types";
+} from "@/types/student-form";
 
 export interface ReviewTabProps extends TabSharedProps {
     isEdit: boolean;
