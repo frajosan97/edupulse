@@ -178,7 +178,7 @@ export interface PageProps {
 /* Computed theme snapshot                                                    */
 /* -------------------------------------------------------------------------- */
 
-interface ThemeSnapshot {
+export interface ThemeSnapshot {
     primary: string;
     primaryForeground: string;
     secondary: string;

@@ -108,7 +108,7 @@ Route::middleware([
         // Finance reporting / control (all static)
         Route::get('trial-balance', [TrialBalanceController::class, 'index'])->name('trial-balance.index');
         Route::get('audit-trail', [AuditTrailController::class, 'index'])->name('audit-trail.index');
-        Route::get('reports', [ReportsController::class, 'index'])->name('reports.index');
+        Route::get('finance-reports', [ReportsController::class, 'index'])->name('finance-reports.index');
         Route::get('reconciliation', [ReconciliationController::class, 'index'])->name('reconciliation.index');
         Route::get('period-close', [PeriodCloseController::class, 'index'])->name('period-close.index');
         Route::get('year-end-close', [YearEndCloseController::class, 'index'])->name('year-end-close.index');

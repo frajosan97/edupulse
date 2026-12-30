@@ -24,10 +24,44 @@ import type { SidebarMenuGroup } from "./types";
 
 export const financeMenu: SidebarMenuGroup[] = [
     /* ------------------------------------------------------------------ */
-    /* 1. Setup                                                           */
+    /* 1. Management & Setup                                                */
     /* ------------------------------------------------------------------ */
     {
-        label: "Setup",
+        label: "Finance Management",
+        module: "finance",
+        items: [
+            {
+                title: "Financial Reports",
+                href: "/finance-reports",
+                icon: BarChart3,
+                permission: "finance.reports.view",
+            },
+            {
+                title: "Invoices",
+                href: "/fee-invoices",
+                icon: ReceiptText,
+                permission: "invoices.view",
+            },
+            {
+                title: "Payments",
+                href: "/payments",
+                icon: CreditCard,
+                permission: "payments.view",
+            },
+            {
+                title: "Expenses",
+                href: "/expenses",
+                icon: FileText,
+                permission: "expenses.view",
+            },
+        ],
+    },
+
+    /* ------------------------------------------------------------------ */
+    /* 2. Setup                                                           */
+    /* ------------------------------------------------------------------ */
+    {
+        label: "Finance Setup",
         module: "finance",
         items: [
             {
@@ -76,24 +110,12 @@ export const financeMenu: SidebarMenuGroup[] = [
     },
 
     /* ------------------------------------------------------------------ */
-    /* 2. Student Finance (billing cycle)                                 */
+    /* 3. Student Finance                                                 */
     /* ------------------------------------------------------------------ */
     {
         label: "Student Finance",
         module: "finance",
         items: [
-            {
-                title: "Invoices",
-                href: "/fee-invoices",
-                icon: ReceiptText,
-                permission: "invoices.view",
-            },
-            {
-                title: "Payments",
-                href: "/payments",
-                icon: CreditCard,
-                permission: "payments.view",
-            },
             {
                 title: "Student Credits",
                 href: "/student-credits",
@@ -110,32 +132,10 @@ export const financeMenu: SidebarMenuGroup[] = [
     },
 
     /* ------------------------------------------------------------------ */
-    /* 3. Expenses (spending cycle)                                       */
+    /* 4. Ledger & Control                                                */
     /* ------------------------------------------------------------------ */
     {
-        label: "Expenses",
-        module: "finance",
-        items: [
-            {
-                title: "Expenses",
-                href: "/expenses",
-                icon: FileText,
-                permission: "expenses.view",
-            },
-            {
-                title: "Pending Approvals",
-                href: "/expenses?status=pending",
-                icon: FileCheck2,
-                permission: "finance.approve",
-            },
-        ],
-    },
-
-    /* ------------------------------------------------------------------ */
-    /* 4. Ledger                                                          */
-    /* ------------------------------------------------------------------ */
-    {
-        label: "Ledger",
+        label: "Ledger & Control",
         module: "finance",
         items: [
             {
@@ -155,22 +155,6 @@ export const financeMenu: SidebarMenuGroup[] = [
                 href: "/trial-balance",
                 icon: Scale,
                 permission: "trial-balance.view",
-            },
-        ],
-    },
-
-    /* ------------------------------------------------------------------ */
-    /* 5. Reporting & Control                                             */
-    /* ------------------------------------------------------------------ */
-    {
-        label: "Reporting & Control",
-        module: "finance",
-        items: [
-            {
-                title: "Reports",
-                href: "/finance-reports",
-                icon: BarChart3,
-                permission: "finance.reports.view",
             },
             {
                 title: "Audit Trail",

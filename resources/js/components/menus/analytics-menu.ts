@@ -11,12 +11,14 @@ import {
 import type { SidebarMenuGroup } from "./types";
 
 export const analyticsMenu: SidebarMenuGroup[] = [
+
     // ----------------------------------------------
-    // Shared across all institution types
+    // Primary & Secondary
     // ----------------------------------------------
     {
         label: "Examination Management",
         module: "analytics",
+        institutionTypes: ["primary", "secondary"],
         items: [
             {
                 title: "Grading Systems",
@@ -32,17 +34,6 @@ export const analyticsMenu: SidebarMenuGroup[] = [
                 roles: ['admin'],
                 permission: "examinations.view",
             },
-        ],
-    },
-
-    // ----------------------------------------------
-    // Primary & Secondary
-    // ----------------------------------------------
-    {
-        label: "Assessment",
-        module: "analytics",
-        institutionTypes: ["primary", "secondary"],
-        items: [
             {
                 title: "Marks Entry",
                 href: "/marks-entry",
@@ -67,10 +58,24 @@ export const analyticsMenu: SidebarMenuGroup[] = [
     // College & University
     // ----------------------------------------------
     {
-        label: "Assessment",
+        label: "Examination Management",
         module: "analytics",
         institutionTypes: ["college", "university"],
         items: [
+            {
+                title: "Grading Systems",
+                href: "/grading-systems",
+                icon: ChartNoAxesCombined,
+                roles: ['admin'],
+                permission: "grading-systems.view",
+            },
+            {
+                title: "Exams",
+                href: "/exams",
+                icon: ClipboardList,
+                roles: ['admin'],
+                permission: "examinations.view",
+            },
             {
                 title: "Marks Entry",
                 href: "/marks-entry",
