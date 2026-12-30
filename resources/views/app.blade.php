@@ -1,5 +1,6 @@
 @php
     $themes = data_get($page, 'props.context.data.themes', []);
+    $logo = data_get($page, 'props.context.data.images.logo', null);
 
     $cssVariables = $themes['css_variables'] ?? '';
 
@@ -39,9 +40,9 @@
         })();
     </script>
 
-    <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="icon" href={{ $logo ?? "/favicon.ico" }} sizes="any">
+    <link rel="icon" href={{ $logo ?? "/favicon.ico" }} type="image/svg+xml">
+    <link rel="apple-touch-icon" href={{ $logo ?? "/apple-touch-icon.png" }}>
 
     @fonts
 

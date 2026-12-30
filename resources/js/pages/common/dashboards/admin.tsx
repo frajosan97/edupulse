@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
     AlertCircle,
     ArrowUpRight,
@@ -8,9 +8,12 @@ import {
     GraduationCap,
     Landmark,
     Receipt,
+    UserCog,
     UserPlus,
     Users,
 } from "lucide-react";
+import { router } from "@inertiajs/react";
+import { toast } from "sonner";
 import type {
     AdminDashboardProps,
     AdminQuickAction,
@@ -28,6 +31,11 @@ import {
     formatPaymentMethod,
     normalizeOutstandingBreakdown,
 } from "@/lib/formatters";
+import {
+    generatePdfReport,
+    type PdfKpi,
+    type PdfSection,
+} from "@/lib/pdf-report";
 import * as InteractiveChartsModule from "@/components/charts/interactive-charts";
 import * as MiniCalendarModule from "@/components/widgets/mini-calendar";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
@@ -40,12 +48,16 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { useDashboardNav } from "@/hooks/use-dashboard-nav";
 import { StatsCards, type StatCardData } from "@/components/stats-card";
 import {
     SalutationCard,
     SalutationFooterItem,
 } from "@/components/dashboard/salutation-card";
+
+import payments from "@/routes/payments";
+import feeInvoices from "@/routes/fee-invoices";
+import students from "@/routes/students";
+import staff from "@/routes/staff";
 
 type AdminDashboardPageProps = AdminDashboardProps & {
     currencySymbol?: string;
@@ -60,8 +72,18 @@ type PaymentFilters = DataTableFilters & {
     method?: string;
 };
 
+type QuickActionItem = {
+    id: AdminQuickAction;
+    label: string;
+    icon: typeof UserPlus;
+    visible: boolean;
+    href?: string;
+    onClick?: () => void;
+    disabled?: boolean;
+};
+
 const PAYMENT_ROUTE_ACTION = {
-    url: () => "/finance/payments",
+    url: () => payments.index().url,
 };
 
 const ALERT_TONE = {
@@ -144,7 +166,19 @@ export default function AdminDashboardView({
     onQuickAction,
     onNavigate,
 }: AdminDashboardPageProps) {
-    const nav = useDashboardNav(institution_folder, onNavigate);
+    const nav = useCallback(
+        (href: string, opts?: { preserveState?: boolean }) => {
+            if (typeof onNavigate === "function") {
+                onNavigate(href);
+                return;
+            }
+            router.visit(href, {
+                preserveScroll: opts?.preserveState ?? false,
+                preserveState: opts?.preserveState ?? false,
+            });
+        },
+        [onNavigate],
+    );
 
     const stats = statsProp ?? {
         students: 0,
@@ -189,16 +223,18 @@ export default function AdminDashboardView({
     const hasAcademics = Boolean(modules?.academics);
     const hasHR = Boolean(modules?.hr);
 
-    const breakdown = normalizeOutstandingBreakdown(outstandingBreakdown);
-    const collectionPct =
-        finance.invoiced > 0
-            ? ((finance.collected / finance.invoiced) * 100).toFixed(1)
-            : "0.0";
+    const breakdown = useMemo(
+        () => normalizeOutstandingBreakdown(outstandingBreakdown),
+        [outstandingBreakdown],
+    );
 
-    // ----------------------------------------------------------------------
-    // Client-side DataTable state for Recent Fee Payments
-    // (No extra backend call required; wraps recentPayments prop directly)
-    // ----------------------------------------------------------------------
+    const collectionPct = useMemo(
+        () =>
+            finance.invoiced > 0
+                ? ((finance.collected / finance.invoiced) * 100).toFixed(1)
+                : "0.0",
+        [finance.invoiced, finance.collected],
+    );
 
     const [paymentFilters, setPaymentFilters] = useState<PaymentFilters>({
         search: "",
@@ -217,9 +253,7 @@ export default function AdminDashboardView({
         return Array.from(unique).sort();
     }, [recentPayments]);
 
-    const paymentPaginator = useMemo<
-        LengthAwarePaginator<RecentPaymentProp>
-    >(() => {
+    const filteredSortedPayments = useMemo(() => {
         const query = String(paymentFilters.search ?? "")
             .trim()
             .toLowerCase();
@@ -241,7 +275,7 @@ export default function AdminDashboardView({
         const sortKey = paymentFilters.sort ?? "paid_at";
         const mul = paymentFilters.dir === "asc" ? 1 : -1;
 
-        const sorted = [...filtered].sort((a, b) => {
+        return [...filtered].sort((a, b) => {
             if (sortKey === "amount") {
                 return (Number(a.amount) - Number(b.amount)) * mul;
             }
@@ -249,16 +283,26 @@ export default function AdminDashboardView({
             const valB = String(b[sortKey as keyof RecentPaymentProp] ?? "");
             return valA.localeCompare(valB) * mul;
         });
+    }, [
+        recentPayments,
+        paymentFilters.search,
+        paymentFilters.method,
+        paymentFilters.sort,
+        paymentFilters.dir,
+    ]);
 
+    const paymentPaginator = useMemo<
+        LengthAwarePaginator<RecentPaymentProp>
+    >(() => {
         const perPage = Number(paymentFilters.per_page) || 5;
-        const total = sorted.length;
+        const total = filteredSortedPayments.length;
         const lastPage = Math.max(1, Math.ceil(total / perPage));
         const currentPage = Math.min(
             Math.max(1, Number(paymentFilters.page) || 1),
             lastPage,
         );
         const start = (currentPage - 1) * perPage;
-        const data = sorted.slice(start, start + perPage);
+        const data = filteredSortedPayments.slice(start, start + perPage);
 
         return {
             data,
@@ -270,7 +314,7 @@ export default function AdminDashboardView({
             to: total === 0 ? null : start + data.length,
             links: [],
         };
-    }, [recentPayments, paymentFilters]);
+    }, [filteredSortedPayments, paymentFilters.per_page, paymentFilters.page]);
 
     const paymentColumns = useMemo<DataTableColumn<RecentPaymentProp>[]>(
         () => [
@@ -317,78 +361,361 @@ export default function AdminDashboardView({
         [currencySymbol],
     );
 
-    const quickActions: Array<{
-        id: AdminQuickAction;
-        label: string;
-        icon: typeof UserPlus;
-        visible: boolean;
-    }> = [
-        {
-            id: "enroll",
-            label: "Enroll student",
-            icon: UserPlus,
-            visible: hasAcademics,
-        },
-        {
-            id: "payment",
-            label: "Record payment",
-            icon: CreditCard,
-            visible: hasFinance,
-        },
-        { id: "staff", label: "Staff & leave", icon: Users, visible: hasHR },
-        { id: "export", label: "Export CSV", icon: Download, visible: true },
-    ];
-
-    const visibleActions = quickActions.filter((a) => a.visible);
     const primaryLevelStat = levelStats[0];
     const secondaryLevelStats = levelStats.slice(1);
 
-    const statCards: StatCardData[] = [];
-    if (hasAcademics) {
-        statCards.push({
-            id: "students",
-            title: "Total students",
-            value: stats.students.toLocaleString(),
-            icon: Users,
-            description: `${stats.active_students.toLocaleString()} active · +${stats.new_this_month} this mo`,
-        });
-    }
-    if (hasHR) {
-        statCards.push({
-            id: "staff",
-            title: "Total staff",
-            value: stats.staff.toLocaleString(),
-            icon: Users,
-            description: `${stats.teaching} teaching · ${stats.active} active`,
-        });
-    }
-    if (hasAcademics) {
-        const levelLabel =
-            primaryLevelStat?.label ??
-            (is_tertiary_level ? "Programmes" : "Classes");
-        const levelValue = primaryLevelStat?.value ?? 0;
-        statCards.push({
-            id: "level",
-            title: levelLabel,
-            value: levelValue.toLocaleString(),
-            icon: GraduationCap,
-            description: secondaryLevelStats
-                .map((s) => `${s.value} ${s.label.toLowerCase()}`)
+    const statCards = useMemo<StatCardData[]>(() => {
+        const cards: StatCardData[] = [];
+        if (hasAcademics) {
+            cards.push({
+                id: "students",
+                title: "Total students",
+                value: stats.students.toLocaleString(),
+                icon: Users,
+                description: `${stats.active_students.toLocaleString()} active · +${stats.new_this_month} this mo`,
+            });
+        }
+        if (hasHR) {
+            cards.push({
+                id: "staff",
+                title: "Total staff",
+                value: stats.staff.toLocaleString(),
+                icon: Users,
+                description: `${stats.teaching} teaching · ${stats.active} active`,
+            });
+        }
+        if (hasAcademics) {
+            const levelLabel =
+                primaryLevelStat?.label ??
+                (is_tertiary_level ? "Programmes" : "Classes");
+            const levelValue = primaryLevelStat?.value ?? 0;
+            cards.push({
+                id: "level",
+                title: levelLabel,
+                value: levelValue.toLocaleString(),
+                icon: GraduationCap,
+                description: secondaryLevelStats
+                    .map((s) => `${s.value} ${s.label.toLowerCase()}`)
+                    .join(" · "),
+            });
+        }
+        if (hasFinance || hasExams) {
+            cards.push({
+                id: "collections",
+                title: hasFinance ? "Fee collection" : "Active exams",
+                value: hasFinance ? `${collectionPct}%` : stats.exams,
+                icon: hasFinance ? Landmark : AlertCircle,
+                description: hasFinance
+                    ? `${formatMoney(finance.collected, currencySymbol)} collected`
+                    : `${alerts.length} active alerts`,
+                tone: hasFinance ? "success" : undefined,
+            });
+        }
+        return cards;
+    }, [
+        hasAcademics,
+        hasHR,
+        hasFinance,
+        hasExams,
+        stats,
+        primaryLevelStat,
+        secondaryLevelStats,
+        is_tertiary_level,
+        collectionPct,
+        finance.collected,
+        alerts.length,
+        currencySymbol,
+    ]);
+
+    const statCardsForPdf = useMemo(
+        () =>
+            statCards.map((c) => ({
+                title: String(c.title ?? ""),
+                value: String(c.value ?? ""),
+                description:
+                    typeof c.description === "string" ? c.description : "",
+            })),
+        [statCards],
+    );
+
+    const hasAnyExportData =
+        statCardsForPdf.length > 0 ||
+        recentPayments.length > 0 ||
+        alerts.length > 0;
+
+    const exportDashboardPdf = useCallback(async () => {
+        if (!hasAnyExportData) {
+            toast.info("There is no dashboard data to export yet.");
+            return;
+        }
+
+        const kpis: PdfKpi[] = statCardsForPdf.map((c) => ({
+            title: c.title,
+            value: c.value,
+            sub: c.description,
+        }));
+
+        const sections: PdfSection[] = [];
+
+        if (hasFinance) {
+            sections.push({
+                type: "kv",
+                title: "Financial Overview",
+                rows: [
+                    [
+                        "Total invoiced",
+                        formatMoney(finance.invoiced, currencySymbol),
+                    ],
+                    [
+                        "Total collected",
+                        formatMoney(finance.collected, currencySymbol),
+                    ],
+                    [
+                        "Outstanding balance",
+                        formatMoney(finance.outstanding, currencySymbol),
+                    ],
+                    ["Collection rate", `${collectionPct}%`],
+                ],
+            });
+
+            sections.push({
+                type: "kv",
+                title: "Outstanding Breakdown",
+                rows: [
+                    [
+                        "Overdue",
+                        `${breakdown.overdue_count} · ${formatMoney(
+                            breakdown.overdue_amount,
+                            currencySymbol,
+                        )}`,
+                    ],
+                    [
+                        "Partially paid",
+                        `${breakdown.partially_paid_count} · ${formatMoney(
+                            breakdown.partially_paid,
+                            currencySymbol,
+                        )}`,
+                    ],
+                    [
+                        "Unpaid issued",
+                        `${breakdown.unpaid_issued_count} · ${formatMoney(
+                            breakdown.unpaid_issued,
+                            currencySymbol,
+                        )}`,
+                    ],
+                ],
+            });
+        }
+
+        if (hasAcademics) {
+            sections.push({
+                type: "kv",
+                title: "Academic Snapshot",
+                rows: [
+                    ["Total students", stats.students.toLocaleString()],
+                    ["Active students", stats.active_students.toLocaleString()],
+                    ["New this month", String(stats.new_this_month)],
+                    ["Male", String(genderBreakdown.male)],
+                    ["Female", String(genderBreakdown.female)],
+                    ["Other", String(genderBreakdown.other)],
+                ],
+            });
+
+            if (enrolmentTrend.length > 0) {
+                sections.push({
+                    type: "table",
+                    title: "Enrolment Trend",
+                    columns: [
+                        { header: "Period", weight: 1.5 },
+                        {
+                            header: "Registrations",
+                            weight: 1,
+                            align: "right",
+                        },
+                    ],
+                    rows: enrolmentTrend.map((row) => {
+                        const r = row as unknown as {
+                            month?: string;
+                            period?: string;
+                            count?: number;
+                            value?: number;
+                        };
+                        return [
+                            r.month ?? r.period ?? "—",
+                            r.count ?? r.value ?? 0,
+                        ];
+                    }),
+                });
+            }
+        }
+
+        if (hasFinance && feeTrend.length > 0) {
+            sections.push({
+                type: "table",
+                title: "Fee Collection Trend",
+                columns: [
+                    { header: "Period", weight: 1.4 },
+                    { header: "Invoiced", weight: 1, align: "right" },
+                    { header: "Collected", weight: 1, align: "right" },
+                ],
+                rows: feeTrend.map((row) => {
+                    const r = row as unknown as {
+                        month?: string;
+                        period?: string;
+                        invoiced?: number;
+                        collected?: number;
+                    };
+                    return [
+                        r.month ?? r.period ?? "—",
+                        formatMoney(r.invoiced ?? 0, currencySymbol),
+                        formatMoney(r.collected ?? 0, currencySymbol),
+                    ];
+                }),
+            });
+        }
+
+        if (hasFinance && filteredSortedPayments.length > 0) {
+            sections.push({
+                type: "table",
+                title: "Recent Fee Payments",
+                columns: [
+                    { header: "Receipt", weight: 1.1 },
+                    { header: "Student", weight: 1.8 },
+                    { header: "Method", weight: 1.1 },
+                    { header: "Paid at", weight: 1 },
+                    { header: "Amount", weight: 1, align: "right" },
+                ],
+                rows: filteredSortedPayments.map((pay) => [
+                    pay.receipt_number,
+                    pay.student,
+                    formatPaymentMethod(pay.method),
+                    formatIsoDate(pay.paid_at),
+                    formatMoney(pay.amount, currencySymbol),
+                ]),
+            });
+        }
+
+        if (alerts.length > 0) {
+            sections.push({
+                type: "alerts",
+                title: "Action Alerts",
+                rows: alerts.map((a) => ({
+                    type: a.type,
+                    title: a.title,
+                    message: a.message,
+                })),
+            });
+        }
+
+        const suffix = [currentPeriod?.name, currentYear?.name]
+            .filter(Boolean)
+            .join("-");
+        const filename = `admin-dashboard${suffix ? `-${suffix}` : ""}`;
+
+        const result = await generatePdfReport({
+            title: "Admin Dashboard Report",
+            subtitle: [currentPeriod?.name, currentYear?.name]
+                .filter(Boolean)
                 .join(" · "),
+            institution: {
+                name: institution.name,
+                logoUrl: institution.logo_url,
+            },
+            generatedBy: user.name || undefined,
+            currencyCode: currencyCode || undefined,
+            filename,
+            kpis,
+            sections,
         });
-    }
-    if (hasFinance || hasExams) {
-        statCards.push({
-            id: "collections",
-            title: hasFinance ? "Fee collection" : "Active exams",
-            value: hasFinance ? `${collectionPct}%` : stats.exams,
-            icon: hasFinance ? Landmark : AlertCircle,
-            description: hasFinance
-                ? `${formatMoney(finance.collected, currencySymbol)} collected`
-                : `${alerts.length} active alerts`,
-            tone: hasFinance ? "success" : undefined,
-        });
-    }
+
+        if (!result.ok) {
+            toast.error(result.error);
+        }
+    }, [
+        hasAnyExportData,
+        hasFinance,
+        hasAcademics,
+        statCardsForPdf,
+        stats,
+        finance,
+        breakdown,
+        collectionPct,
+        enrolmentTrend,
+        feeTrend,
+        genderBreakdown,
+        filteredSortedPayments,
+        alerts,
+        institution.name,
+        institution.logo_url,
+        user.name,
+        currencySymbol,
+        currencyCode,
+        currentPeriod?.name,
+        currentYear?.name,
+    ]);
+
+    const quickActions = useMemo<QuickActionItem[]>(
+        () => [
+            {
+                id: "enroll",
+                label: "Enroll student",
+                icon: UserPlus,
+                visible: hasAcademics,
+                href: students.create?.().url ?? students.index().url,
+            },
+            {
+                id: "add-staff",
+                label: "Add new Staff",
+                icon: UserCog,
+                visible: true,
+                href: staff.create?.().url ?? staff.index().url,
+            },
+            {
+                id: "payment",
+                label: "Record payment",
+                icon: CreditCard,
+                visible: hasFinance,
+                href: payments.create?.().url ?? payments.index().url,
+            },
+            {
+                id: "export",
+                label: "Export PDF",
+                icon: Download,
+                visible: true,
+                onClick: () => {
+                    void exportDashboardPdf();
+                },
+                disabled: !hasAnyExportData,
+            },
+        ],
+        [hasAcademics, hasFinance, exportDashboardPdf, hasAnyExportData],
+    );
+
+    const visibleActions = useMemo(
+        () => quickActions.filter((a) => a.visible),
+        [quickActions],
+    );
+
+    const handleQuickAction = useCallback(
+        (action: QuickActionItem) => {
+            if (action.disabled) return;
+
+            if (typeof action.onClick === "function") {
+                action.onClick();
+                return;
+            }
+
+            if (typeof onQuickAction === "function") {
+                onQuickAction(action.id);
+                return;
+            }
+
+            if (action.href) {
+                nav(action.href);
+            }
+        },
+        [onQuickAction, nav],
+    );
 
     const salutationFooter = (
         <>
@@ -456,25 +783,30 @@ export default function AdminDashboardView({
                         summary={salutationSummary}
                         footer={salutationFooter}
                     />
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-stretch">
                         {visibleActions.map((action) => {
                             const Icon = action.icon;
                             return (
                                 <button
                                     key={action.id}
                                     type="button"
-                                    onClick={() => onQuickAction?.(action.id)}
-                                    className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-card-foreground hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
+                                    disabled={action.disabled}
+                                    onClick={() => handleQuickAction(action)}
+                                    className="flex h-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-card-foreground hover:border-primary hover:text-primary transition-colors whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:text-card-foreground"
                                 >
                                     <Icon className="w-3.5 h-3.5 shrink-0" />
-                                    {action.label}
+                                    <span className="truncate">
+                                        {action.label}
+                                    </span>
                                 </button>
                             );
                         })}
                     </div>
                 </div>
-                <div className="lg:col-span-4">
-                    <MiniCalendar events={events} todayIso={todayIso} />
+                <div className="lg:col-span-4 flex">
+                    <div className="w-full">
+                        <MiniCalendar events={events} todayIso={todayIso} />
+                    </div>
                 </div>
             </section>
 
@@ -486,7 +818,7 @@ export default function AdminDashboardView({
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                     <div className="lg:col-span-7 border border-border rounded-xl bg-card p-6 flex flex-col">
                         <div className="flex items-start justify-between gap-4 mb-4">
-                            <div>
+                            <div className="min-w-0">
                                 <h2 className="text-sm font-semibold text-foreground">
                                     Fee collection trend
                                 </h2>
@@ -497,7 +829,7 @@ export default function AdminDashboardView({
                             </div>
                             <button
                                 type="button"
-                                onClick={() => nav("/finance/invoices")}
+                                onClick={() => nav(feeInvoices.index().url)}
                                 className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
                             >
                                 Open ledger
@@ -514,7 +846,7 @@ export default function AdminDashboardView({
                     <div className="lg:col-span-5 border border-border rounded-xl bg-card p-6 flex flex-col justify-between">
                         <div>
                             <div className="flex items-start justify-between gap-3">
-                                <div>
+                                <div className="min-w-0">
                                     <h2 className="text-sm font-semibold text-foreground">
                                         Outstanding breakdown
                                     </h2>
@@ -563,8 +895,8 @@ export default function AdminDashboardView({
                                             key={bucket.label}
                                             className="space-y-1.5"
                                         >
-                                            <div className="flex items-center justify-between gap-3 text-xs">
-                                                <span className="font-medium text-foreground">
+                                            <div className="flex items-center justify-between gap-3 text-xs leading-tight">
+                                                <span className="font-medium text-foreground min-w-0 truncate">
                                                     {bucket.label}
                                                     <span className="text-muted-foreground font-normal">
                                                         {" "}
@@ -574,7 +906,7 @@ export default function AdminDashboardView({
                                                             : "invoices"}
                                                     </span>
                                                 </span>
-                                                <span className="font-mono tabular-nums text-foreground">
+                                                <span className="font-mono tabular-nums text-foreground shrink-0">
                                                     {formatMoney(
                                                         bucket.amount,
                                                         currencySymbol,
@@ -597,17 +929,21 @@ export default function AdminDashboardView({
                                 })}
                             </div>
                         </div>
-                        <div className="mt-6 pt-4 border-t border-border flex items-center justify-between text-xs">
-                            <span className="text-muted-foreground font-mono tabular-nums">
+                        <div className="mt-6 pt-4 border-t border-border flex items-center justify-between gap-3 text-xs">
+                            <span className="text-muted-foreground font-mono tabular-nums truncate">
                                 Invoiced:{" "}
                                 {formatMoney(finance.invoiced, currencySymbol)}
                             </span>
                             <button
                                 type="button"
                                 onClick={() =>
-                                    nav("/finance/invoices?status=overdue")
+                                    nav(
+                                        feeInvoices.index({
+                                            query: { status: "overdue" },
+                                        }).url,
+                                    )
                                 }
-                                className="font-medium text-primary hover:underline"
+                                className="font-medium text-primary hover:underline whitespace-nowrap shrink-0"
                             >
                                 Review overdue
                             </button>
@@ -620,7 +956,7 @@ export default function AdminDashboardView({
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                     <div className="lg:col-span-8 border border-border rounded-xl bg-card p-6 flex flex-col">
                         <div className="flex items-start justify-between gap-4 mb-4">
-                            <div>
+                            <div className="min-w-0">
                                 <h2 className="text-sm font-semibold text-foreground">
                                     Enrolment trend
                                 </h2>
@@ -630,7 +966,7 @@ export default function AdminDashboardView({
                             </div>
                             <button
                                 type="button"
-                                onClick={() => nav("/students")}
+                                onClick={() => nav(students.index().url)}
                                 className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
                             >
                                 Student directory
@@ -654,11 +990,10 @@ export default function AdminDashboardView({
                 </section>
             )}
 
-            {/* Recent Fee Payments — powered by redesigned DataTable */}
             {hasFinance && (
                 <section className="border border-border rounded-xl bg-card overflow-hidden">
                     <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-border">
-                        <div>
+                        <div className="min-w-0">
                             <h2 className="text-sm font-semibold text-foreground">
                                 Recent fee payments
                             </h2>
@@ -668,7 +1003,7 @@ export default function AdminDashboardView({
                         </div>
                         <button
                             type="button"
-                            onClick={() => nav("/finance/payments")}
+                            onClick={() => nav(payments.index().url)}
                             className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
                         >
                             Full fee ledger
@@ -739,25 +1074,33 @@ export default function AdminDashboardView({
                                 className="h-8 w-8"
                                 title="View receipt"
                                 aria-label={`View receipt ${pay.receipt_number}`}
-                                onClick={() =>
+                                onClick={(e) => {
+                                    e.stopPropagation();
                                     nav(
-                                        `/finance/payments?search=${encodeURIComponent(pay.receipt_number)}`,
-                                    )
-                                }
+                                        payments.index({
+                                            query: {
+                                                search: pay.receipt_number,
+                                            },
+                                        }).url,
+                                        { preserveState: true },
+                                    );
+                                }}
                             >
                                 <Eye className="h-4 w-4" />
                             </Button>
                         )}
                         onRowClick={(pay) =>
                             nav(
-                                `/finance/payments?search=${encodeURIComponent(pay.receipt_number)}`,
+                                payments.index({
+                                    query: { search: pay.receipt_number },
+                                }).url,
+                                { preserveState: true },
                             )
                         }
                         onChange={(patch) =>
                             setPaymentFilters((prev) => ({
                                 ...prev,
                                 ...patch,
-                                // Ensure method resets cleanly when Reset button fires
                                 method:
                                     "method" in patch
                                         ? String(patch.method ?? "")
@@ -776,7 +1119,6 @@ export default function AdminDashboardView({
                 </section>
             )}
 
-            {/* Action alerts remain a clean compact list rather than a data table */}
             {alerts.length > 0 && (
                 <section className="border border-border rounded-xl bg-card overflow-hidden">
                     <div className="px-6 py-4 border-b border-border">
@@ -798,10 +1140,10 @@ export default function AdminDashboardView({
                                         className={`w-4 h-4 mt-0.5 shrink-0 ${ALERT_TONE[alert.type]}`}
                                     />
                                     <div className="min-w-0">
-                                        <div className="text-sm font-medium text-foreground">
+                                        <div className="text-sm font-medium text-foreground truncate">
                                             {alert.title}
                                         </div>
-                                        <div className="text-xs text-muted-foreground">
+                                        <div className="text-xs text-muted-foreground break-words">
                                             {alert.message}
                                         </div>
                                     </div>

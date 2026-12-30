@@ -4,11 +4,8 @@ import {
     AlertCircle,
     Check,
     CheckCircle2,
-    ChevronDown,
     Clock,
     Download,
-    FileSpreadsheet,
-    FileText,
     History,
     Layers,
     Loader2,
@@ -25,12 +22,6 @@ import { StatsCards, type StatCardData } from "@/components/stats-card";
 import { UnitsTab } from "@/components/partials/student/tabs/units-tab";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import {
@@ -43,6 +34,11 @@ import {
 } from "@/components/ui/table";
 
 import { cn } from "@/lib/utils";
+import {
+    generatePdfReport,
+    type PdfKpi,
+    type PdfSection,
+} from "@/lib/pdf-report";
 import studentUnits from "@/routes/student-units";
 import type { EnrolledUnit, Student } from "@/types/student";
 import type { AvailableUnit } from "@/types/unit";
@@ -314,6 +310,87 @@ export default function StudentUnitsIndex({
         [unitStats],
     );
 
+    /* ---------- Export (PDF only) ---------- */
+
+    const hasAnyExportData = units.length > 0;
+
+    const exportToPdf = useCallback(async () => {
+        if (!hasAnyExportData) {
+            toast.info("There are no registered units to export.");
+            return;
+        }
+
+        const kpis: PdfKpi[] = statCards.map((c) => ({
+            title: String(c.label ?? c.title ?? ""),
+            value: String(c.value ?? ""),
+            sub: String(c.hint ?? c.description ?? ""),
+        }));
+
+        const sections: PdfSection[] = [
+            {
+                type: "kv",
+                title: "Enrolment",
+                rows: [
+                    ["Student", student.name ?? "—"],
+                    ["Admission #", student.admission_number ?? "—"],
+                    ["Programme", enrolment.programme_name ?? "—"],
+                    ["Academic year", enrolment.academic_year_code ?? "—"],
+                    ["Active period", active_period_name ?? "—"],
+                    ["Status", enrolment.status],
+                ],
+            },
+            {
+                type: "table",
+                title: "Registered Units",
+                columns: [
+                    { header: "Code", weight: 1 },
+                    { header: "Unit", weight: 2.5 },
+                    { header: "Credits", weight: 0.8, align: "right" },
+                    { header: "Status", weight: 1 },
+                ],
+                rows: units.map((u) => {
+                    const { code, name, credits } = resolveUnitFields(u);
+                    return [
+                        code || "—",
+                        name || "—",
+                        credits !== "" && credits != null
+                            ? String(credits)
+                            : "—",
+                        u.status || "—",
+                    ];
+                }),
+            },
+        ];
+
+        const filename = `units-${enrolment.academic_year_code ?? "export"}`;
+
+        const result = await generatePdfReport({
+            title: "Units Management",
+            subtitle: [enrolment.programme_name, active_period_name]
+                .filter(Boolean)
+                .join(" · "),
+            institution: {
+                name: enrolment.programme_name || "Institution",
+            },
+            generatedBy: student.name ?? undefined,
+            filename,
+            kpis,
+            sections,
+        });
+
+        if (!result.ok) toast.error(result.error);
+    }, [
+        hasAnyExportData,
+        statCards,
+        student.name,
+        student.admission_number,
+        enrolment.programme_name,
+        enrolment.academic_year_code,
+        enrolment.status,
+        active_period_name,
+        units,
+    ]);
+
     /* ---------- Fetch available units when Available tab opens ---------- */
 
     useEffect(() => {
@@ -451,97 +528,6 @@ export default function StudentUnitsIndex({
         );
     }, [selectedIds, active_period_id, registering]);
 
-    /* ---------- Export Handlers ---------- */
-
-    const exportToPdf = useCallback(() => {
-        if (units.length === 0) {
-            toast.info("There are no registered units to export.");
-            return;
-        }
-
-        Promise.all([import("jspdf"), import("jspdf-autotable")])
-            .then(([{ default: jsPDF }, { default: autoTable }]) => {
-                const doc = new jsPDF();
-
-                doc.setFontSize(14);
-                doc.text("Units Management", 14, 16);
-
-                doc.setFontSize(10);
-                const meta = [
-                    student.name,
-                    enrolment.programme_name,
-                    enrolment.academic_year_code,
-                    active_period_name,
-                ]
-                    .filter(Boolean)
-                    .join(" · ");
-                if (meta) doc.text(meta, 14, 22);
-
-                autoTable(doc, {
-                    startY: meta ? 28 : 24,
-                    head: [["Code", "Unit", "Credits", "Status"]],
-                    body: units.map((u) => {
-                        const { code, name, credits } = resolveUnitFields(u);
-                        return [
-                            code || "—",
-                            name || "—",
-                            credits !== "" && credits != null
-                                ? String(credits)
-                                : "—",
-                            u.status || "—",
-                        ];
-                    }),
-                    styles: { fontSize: 9 },
-                    headStyles: { fillColor: [15, 92, 77] },
-                });
-
-                doc.save(
-                    `units-${enrolment.academic_year_code ?? "export"}.pdf`,
-                );
-            })
-            .catch(() => {
-                toast.error("Failed to generate PDF export.");
-            });
-    }, [units, student.name, enrolment, active_period_name]);
-
-    const exportToExcel = useCallback(() => {
-        if (units.length === 0) {
-            toast.info("There are no registered units to export.");
-            return;
-        }
-
-        import("xlsx")
-            .then((XLSX) => {
-                const rows = units.map((u) => {
-                    const { code, name, credits } = resolveUnitFields(u);
-                    return {
-                        Code: code,
-                        Unit: name,
-                        Credits: credits,
-                        Status: u.status ?? "",
-                    };
-                });
-
-                const ws = XLSX.utils.json_to_sheet(rows);
-                ws["!cols"] = [
-                    { wch: 14 },
-                    { wch: 42 },
-                    { wch: 10 },
-                    { wch: 14 },
-                ];
-
-                const wb = XLSX.utils.book_new();
-                XLSX.utils.book_append_sheet(wb, ws, "Units");
-                XLSX.writeFile(
-                    wb,
-                    `units-${enrolment.academic_year_code ?? "export"}.xlsx`,
-                );
-            })
-            .catch(() => {
-                toast.error("Failed to generate Excel export.");
-            });
-    }, [units, enrolment]);
-
     /* ---------- Build Student-shaped prop for UnitsTab ---------- */
 
     const studentForUnitsTab: Student = useMemo(
@@ -633,35 +619,18 @@ export default function StudentUnitsIndex({
                         </div>
                     }
                     actions={
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={units.length === 0}
-                                >
-                                    <Download className="mr-1.5 h-3.5 w-3.5" />
-                                    Export
-                                    <ChevronDown className="ml-1.5 h-3.5 w-3.5 opacity-60" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                                <DropdownMenuItem
-                                    onClick={exportToPdf}
-                                    className="cursor-pointer"
-                                >
-                                    <FileText className="mr-2 h-4 w-4" />
-                                    Export as PDF
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={exportToExcel}
-                                    className="cursor-pointer"
-                                >
-                                    <FileSpreadsheet className="mr-2 h-4 w-4" />
-                                    Export as Excel
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!hasAnyExportData}
+                            onClick={() => {
+                                void exportToPdf();
+                            }}
+                        >
+                            <Download className="mr-1.5 h-3.5 w-3.5" />
+                            Export PDF
+                        </Button>
                     }
                 />
 
@@ -723,7 +692,6 @@ export default function StudentUnitsIndex({
                             role="tabpanel"
                             aria-labelledby="units-tab-history"
                         >
-                            {/* UnitsTab renders its own single-surface card (no StatsCards inside) */}
                             <UnitsTab student={studentForUnitsTab} />
                         </div>
                     )}
@@ -890,11 +858,11 @@ function AvailableUnitsPanel({
         <>
             {/* Header + Search */}
             <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
+                <div className="min-w-0">
                     <h2 className="text-sm font-semibold text-foreground">
                         Available for registration
                     </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                         {available.length} eligible{" "}
                         {available.length === 1 ? "unit" : "units"} for the
                         active period
@@ -1005,7 +973,7 @@ function AvailableUnitsPanel({
 
             {/* Action Footer */}
             <div className="flex flex-col gap-3 border-t border-border bg-muted/30 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-muted-foreground tabular-nums">
+                <p className="text-xs tabular-nums text-muted-foreground">
                     {selectedCount > 0 ? (
                         <>
                             <span className="font-mono font-semibold text-foreground">

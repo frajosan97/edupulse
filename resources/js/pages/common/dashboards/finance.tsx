@@ -1,14 +1,17 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
     AlertCircle,
     Banknote,
     CreditCard,
+    Download,
     Eye,
     FilePlus2,
     Landmark,
     Receipt,
     TrendingUp,
 } from "lucide-react";
+import { router } from "@inertiajs/react";
+import { toast } from "sonner";
 import type {
     FeeTrendItemProp,
     FinanceDashboardFinanceProp,
@@ -29,6 +32,11 @@ import {
     formatPaymentMethod,
     normalizeOutstandingBreakdown,
 } from "@/lib/formatters";
+import {
+    generatePdfReport,
+    type PdfKpi,
+    type PdfSection,
+} from "@/lib/pdf-report";
 import * as InteractiveChartsModule from "@/components/charts/interactive-charts";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { ModuleDisabled } from "@/components/dashboard/module-disabled";
@@ -42,12 +50,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { useDashboardNav } from "@/hooks/use-dashboard-nav";
 import { StatsCards, type StatCardData } from "@/components/stats-card";
 import {
     SalutationCard,
     SalutationFooterItem,
 } from "@/components/dashboard/salutation-card";
+
+// Wayfinder routes — paths match routes/web.php
+import payments from "@/routes/payments";
+import feeInvoices from "@/routes/fee-invoices";
 
 type FinanceDashboardPageProps = Omit<
     FinanceDashboardPropsPayload,
@@ -72,8 +83,17 @@ type FinanceDashboardPageProps = Omit<
 type InvoiceFilters = DataTableFilters & { status?: string };
 type PaymentFilters = DataTableFilters & { method?: string };
 
-const INVOICES_ROUTE = { url: () => "/finance/invoices" };
-const PAYMENTS_ROUTE = { url: () => "/finance/payments" };
+type QuickActionItem = {
+    id: string;
+    label: string;
+    icon: typeof CreditCard;
+    href?: string;
+    onClick?: () => void;
+    disabled?: boolean;
+};
+
+const INVOICES_ROUTE = { url: () => feeInvoices.index().url };
+const PAYMENTS_ROUTE = { url: () => payments.index().url };
 
 const METHOD_COLORS = [
     "#0F5C4D",
@@ -136,10 +156,10 @@ const FeeCollectionAreaLineChart = resolveComponent<
     }>
 >(InteractiveChartsModule, "FeeCollectionAreaLineChart");
 
-/**
- * Self-contained interactive donut chart for Collections by Method.
- * Hover slices or legend rows to inspect share % and transaction count.
- */
+/* -------------------------------------------------------------------------- */
+/* Donut chart — self-contained interactive                                  */
+/* -------------------------------------------------------------------------- */
+
 function PaymentMethodDonutChart({
     data,
     currencySymbol = "",
@@ -286,6 +306,10 @@ function PaymentMethodDonutChart({
     );
 }
 
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
+
 export default function FinanceDashboard({
     moduleDisabled,
     finance,
@@ -302,9 +326,26 @@ export default function FinanceDashboard({
     currencyCode = "",
     onNavigate,
 }: FinanceDashboardPageProps) {
-    const nav = useDashboardNav(institution_folder, onNavigate);
+    // ----------------------------------------------------------------------
+    // Navigation — no hook needed. onNavigate overrides; otherwise Inertia.
+    // ----------------------------------------------------------------------
+    const nav = useCallback(
+        (href: string, opts?: { preserveState?: boolean }) => {
+            if (typeof onNavigate === "function") {
+                onNavigate(href);
+                return;
+            }
+            router.visit(href, {
+                preserveScroll: opts?.preserveState ?? false,
+                preserveState: opts?.preserveState ?? false,
+            });
+        },
+        [onNavigate],
+    );
 
-    // Client-side DataTable state (no search box on dashboard tables)
+    // ----------------------------------------------------------------------
+    // Client-side DataTable state
+    // ----------------------------------------------------------------------
     const [invFilters, setInvFilters] = useState<InvoiceFilters>({
         status: "",
         sort: "due_date",
@@ -336,9 +377,8 @@ export default function FinanceDashboard({
         [recentPayments],
     );
 
-    const invoicePaginator = useMemo<
-        LengthAwarePaginator<RecentInvoiceProp>
-    >(() => {
+    // Split: filter+sort memo, then paginate memo (paging doesn't re-sort)
+    const filteredSortedInvoices = useMemo(() => {
         const statusFilter = String(invFilters.status ?? "").trim();
         const filtered = recentInvoices.filter(
             (i) => !statusFilter || i.status === statusFilter,
@@ -346,7 +386,7 @@ export default function FinanceDashboard({
         const sortKey = invFilters.sort ?? "due_date";
         const mul = invFilters.dir === "asc" ? 1 : -1;
 
-        const sorted = [...filtered].sort((a, b) => {
+        return [...filtered].sort((a, b) => {
             if (sortKey === "balance") {
                 return (Number(a.balance) - Number(b.balance)) * mul;
             }
@@ -358,16 +398,20 @@ export default function FinanceDashboard({
                 ) * mul
             );
         });
+    }, [recentInvoices, invFilters.status, invFilters.sort, invFilters.dir]);
 
+    const invoicePaginator = useMemo<
+        LengthAwarePaginator<RecentInvoiceProp>
+    >(() => {
         const perPage = Number(invFilters.per_page) || 5;
-        const total = sorted.length;
+        const total = filteredSortedInvoices.length;
         const lastPage = Math.max(1, Math.ceil(total / perPage));
         const currentPage = Math.min(
             Math.max(1, Number(invFilters.page) || 1),
             lastPage,
         );
         const start = (currentPage - 1) * perPage;
-        const data = sorted.slice(start, start + perPage);
+        const data = filteredSortedInvoices.slice(start, start + perPage);
 
         return {
             data,
@@ -379,11 +423,9 @@ export default function FinanceDashboard({
             to: total === 0 ? null : start + data.length,
             links: [],
         };
-    }, [recentInvoices, invFilters]);
+    }, [filteredSortedInvoices, invFilters.per_page, invFilters.page]);
 
-    const paymentPaginator = useMemo<
-        LengthAwarePaginator<RecentPaymentProp>
-    >(() => {
+    const filteredSortedPayments = useMemo(() => {
         const methodFilter = String(payFilters.method ?? "").trim();
         const filtered = recentPayments.filter(
             (p) => !methodFilter || p.method === methodFilter,
@@ -391,7 +433,7 @@ export default function FinanceDashboard({
         const sortKey = payFilters.sort ?? "paid_at";
         const mul = payFilters.dir === "asc" ? 1 : -1;
 
-        const sorted = [...filtered].sort((a, b) => {
+        return [...filtered].sort((a, b) => {
             if (sortKey === "amount") {
                 return (Number(a.amount) - Number(b.amount)) * mul;
             }
@@ -403,16 +445,20 @@ export default function FinanceDashboard({
                 ) * mul
             );
         });
+    }, [recentPayments, payFilters.method, payFilters.sort, payFilters.dir]);
 
+    const paymentPaginator = useMemo<
+        LengthAwarePaginator<RecentPaymentProp>
+    >(() => {
         const perPage = Number(payFilters.per_page) || 5;
-        const total = sorted.length;
+        const total = filteredSortedPayments.length;
         const lastPage = Math.max(1, Math.ceil(total / perPage));
         const currentPage = Math.min(
             Math.max(1, Number(payFilters.page) || 1),
             lastPage,
         );
         const start = (currentPage - 1) * perPage;
-        const data = sorted.slice(start, start + perPage);
+        const data = filteredSortedPayments.slice(start, start + perPage);
 
         return {
             data,
@@ -424,7 +470,7 @@ export default function FinanceDashboard({
             to: total === 0 ? null : start + data.length,
             links: [],
         };
-    }, [recentPayments, payFilters]);
+    }, [filteredSortedPayments, payFilters.per_page, payFilters.page]);
 
     const invoiceColumns = useMemo<DataTableColumn<RecentInvoiceProp>[]>(
         () => [
@@ -474,7 +520,7 @@ export default function FinanceDashboard({
                 sortable: true,
                 align: "right",
                 className:
-                    "font-mono text-xs font-semibold text-foreground whitespace-nowrap",
+                    "font-mono text-xs font-semibold tabular-nums text-foreground whitespace-nowrap",
                 cell: (inv) => formatMoney(inv.balance, currencySymbol),
             },
         ],
@@ -519,13 +565,367 @@ export default function FinanceDashboard({
                 sortable: true,
                 align: "right",
                 className:
-                    "font-mono text-xs font-semibold text-foreground whitespace-nowrap",
+                    "font-mono text-xs font-semibold tabular-nums text-foreground whitespace-nowrap",
                 cell: (pay) => formatMoney(pay.amount, currencySymbol),
             },
         ],
         [currencySymbol],
     );
 
+    // ----------------------------------------------------------------------
+    // Derived data — computed BEFORE quick actions so the PDF callback can
+    // reference them without ordering issues.
+    // ----------------------------------------------------------------------
+    const breakdown = useMemo(
+        () => normalizeOutstandingBreakdown(outstandingBreakdown),
+        [outstandingBreakdown],
+    );
+
+    const collectionPct = useMemo(
+        () =>
+            finance && finance.invoiced > 0
+                ? ((finance.collected / finance.invoiced) * 100).toFixed(1)
+                : "0.0",
+        [finance],
+    );
+
+    const statCards = useMemo<StatCardData[]>(() => {
+        if (!finance) return [];
+        return [
+            {
+                id: "invoiced",
+                title: "Invoiced",
+                value: formatMoney(finance.invoiced, currencySymbol),
+                icon: Receipt,
+                description: `${collectionPct}% collected overall`,
+            },
+            {
+                id: "collected",
+                title: "Collected",
+                value: formatMoney(finance.collected, currencySymbol),
+                icon: Banknote,
+                description: `${formatMoney(finance.this_month, currencySymbol)} this month`,
+                tone: "success",
+            },
+            {
+                id: "outstanding",
+                title: "Outstanding",
+                value: formatMoney(finance.outstanding, currencySymbol),
+                icon: AlertCircle,
+                description: `${breakdown.overdue_count} overdue ${breakdown.overdue_count === 1 ? "invoice" : "invoices"}`,
+                tone: breakdown.overdue_count > 0 ? "danger" : undefined,
+            },
+            {
+                id: "today",
+                title: "Today",
+                value: formatMoney(finance.today_collections, currencySymbol),
+                icon: TrendingUp,
+                description: `${byMethod.length} active payment ${byMethod.length === 1 ? "method" : "methods"}`,
+            },
+        ];
+    }, [
+        finance,
+        currencySymbol,
+        collectionPct,
+        breakdown.overdue_count,
+        byMethod.length,
+    ]);
+
+    const statCardsForPdf = useMemo(
+        () =>
+            statCards.map((c) => ({
+                title: String(c.title ?? ""),
+                value: String(c.value ?? ""),
+                description:
+                    typeof c.description === "string" ? c.description : "",
+            })),
+        [statCards],
+    );
+
+    const hasAnyExportData =
+        statCardsForPdf.length > 0 ||
+        recentPayments.length > 0 ||
+        recentInvoices.length > 0 ||
+        feeTrend.length > 0 ||
+        byMethod.length > 0;
+
+    const outstandingBuckets = useMemo(
+        () =>
+            [
+                {
+                    label: "Overdue",
+                    amount: breakdown.overdue_amount,
+                    count: breakdown.overdue_count,
+                    barClass: "bg-destructive",
+                },
+                {
+                    label: "Partially paid",
+                    amount: breakdown.partially_paid,
+                    count: breakdown.partially_paid_count,
+                    barClass: "bg-accent",
+                },
+                {
+                    label: "Unpaid issued",
+                    amount: breakdown.unpaid_issued,
+                    count: breakdown.unpaid_issued_count,
+                    barClass: "bg-primary",
+                },
+            ] as const,
+        [breakdown],
+    );
+
+    // ----------------------------------------------------------------------
+    // PDF export — data-only config; exporter handles theme/logo/appearance
+    // ----------------------------------------------------------------------
+    const exportFinancePdf = useCallback(async () => {
+        if (!finance || !hasAnyExportData) {
+            toast.info("There is no finance data to export yet.");
+            return;
+        }
+
+        const kpis: PdfKpi[] = statCardsForPdf.map((c) => ({
+            title: c.title,
+            value: c.value,
+            sub: c.description,
+        }));
+
+        const sections: PdfSection[] = [];
+
+        // Financial Overview
+        sections.push({
+            type: "kv",
+            title: "Financial Overview",
+            rows: [
+                [
+                    "Total invoiced",
+                    formatMoney(finance.invoiced, currencySymbol),
+                ],
+                [
+                    "Total collected",
+                    formatMoney(finance.collected, currencySymbol),
+                ],
+                [
+                    "Outstanding balance",
+                    formatMoney(finance.outstanding, currencySymbol),
+                ],
+                ["This month", formatMoney(finance.this_month, currencySymbol)],
+                [
+                    "Today's collections",
+                    formatMoney(finance.today_collections, currencySymbol),
+                ],
+                ["Collection rate", `${collectionPct}%`],
+            ],
+        });
+
+        // Outstanding Buckets
+        sections.push({
+            type: "kv",
+            title: "Outstanding Buckets",
+            rows: [
+                [
+                    "Overdue",
+                    `${breakdown.overdue_count} · ${formatMoney(
+                        breakdown.overdue_amount,
+                        currencySymbol,
+                    )}`,
+                ],
+                [
+                    "Partially paid",
+                    `${breakdown.partially_paid_count} · ${formatMoney(
+                        breakdown.partially_paid,
+                        currencySymbol,
+                    )}`,
+                ],
+                [
+                    "Unpaid issued",
+                    `${breakdown.unpaid_issued_count} · ${formatMoney(
+                        breakdown.unpaid_issued,
+                        currencySymbol,
+                    )}`,
+                ],
+                [
+                    "Total outstanding",
+                    formatMoney(breakdown.total_outstanding, currencySymbol),
+                ],
+            ],
+        });
+
+        // Collections by Method
+        if (byMethod.length > 0) {
+            sections.push({
+                type: "table",
+                title: "Collections by Method",
+                columns: [
+                    { header: "Method", weight: 1.6 },
+                    { header: "Transactions", weight: 1, align: "right" },
+                    { header: "Amount", weight: 1.2, align: "right" },
+                ],
+                rows: byMethod.map((m) => [
+                    formatPaymentMethod(m.method),
+                    m.count,
+                    formatMoney(m.total, currencySymbol),
+                ]),
+            });
+        }
+
+        // Fee Collection Trend
+        if (feeTrend.length > 0) {
+            sections.push({
+                type: "table",
+                title: "Fee Collection Trend",
+                columns: [
+                    { header: "Period", weight: 1.4 },
+                    { header: "Invoiced", weight: 1, align: "right" },
+                    { header: "Collected", weight: 1, align: "right" },
+                ],
+                rows: feeTrend.map((row) => {
+                    const r = row as unknown as {
+                        month?: string;
+                        period?: string;
+                        invoiced?: number;
+                        collected?: number;
+                    };
+                    return [
+                        r.month ?? r.period ?? "—",
+                        formatMoney(r.invoiced ?? 0, currencySymbol),
+                        formatMoney(r.collected ?? 0, currencySymbol),
+                    ];
+                }),
+            });
+        }
+
+        // Recent Payments
+        if (filteredSortedPayments.length > 0) {
+            sections.push({
+                type: "table",
+                title: "Recent Payments",
+                columns: [
+                    { header: "Receipt", weight: 1.1 },
+                    { header: "Student", weight: 1.8 },
+                    { header: "Method", weight: 1.1 },
+                    { header: "Paid at", weight: 1 },
+                    { header: "Amount", weight: 1, align: "right" },
+                ],
+                rows: filteredSortedPayments.map((pay) => [
+                    pay.receipt_number,
+                    pay.student,
+                    formatPaymentMethod(pay.method),
+                    formatIsoDate(pay.paid_at),
+                    formatMoney(pay.amount, currencySymbol),
+                ]),
+            });
+        }
+
+        // Recent Invoices
+        if (filteredSortedInvoices.length > 0) {
+            sections.push({
+                type: "table",
+                title: "Recent Invoices",
+                columns: [
+                    { header: "Invoice #", weight: 1.1 },
+                    { header: "Student", weight: 1.8 },
+                    { header: "Status", weight: 1.1 },
+                    { header: "Due", weight: 1 },
+                    { header: "Balance", weight: 1, align: "right" },
+                ],
+                rows: filteredSortedInvoices.map((inv) => [
+                    inv.invoice_number,
+                    inv.student,
+                    formatInvoiceStatus(inv.status),
+                    inv.due_date ? formatIsoDate(inv.due_date) : "—",
+                    formatMoney(inv.balance, currencySymbol),
+                ]),
+            });
+        }
+
+        const filename = `finance-dashboard-${new Date()
+            .toISOString()
+            .slice(0, 10)}`;
+
+        const result = await generatePdfReport({
+            title: "Finance Dashboard Report",
+            subtitle: [user.role_label].filter(Boolean).join(" · "),
+            institution: {
+                name: institution.name || "Institution",
+            },
+            generatedBy: user.name || undefined,
+            currencyCode: currencyCode || undefined,
+            filename,
+            kpis,
+            sections,
+        });
+
+        if (!result.ok) {
+            toast.error(result.error);
+        }
+    }, [
+        finance,
+        hasAnyExportData,
+        statCardsForPdf,
+        breakdown,
+        collectionPct,
+        byMethod,
+        feeTrend,
+        filteredSortedPayments,
+        filteredSortedInvoices,
+        institution.name,
+        user.name,
+        user.role_label,
+        currencySymbol,
+        currencyCode,
+    ]);
+
+    // ----------------------------------------------------------------------
+    // Quick actions — Export sits alongside the others
+    // ----------------------------------------------------------------------
+    const quickActions = useMemo<QuickActionItem[]>(
+        () => [
+            {
+                id: "record_payment",
+                label: "Record payment",
+                icon: CreditCard,
+                href: payments.create?.().url ?? payments.index().url,
+            },
+            {
+                id: "issue_invoice",
+                label: "Issue invoice",
+                icon: FilePlus2,
+                href: feeInvoices.generate?.().url ?? feeInvoices.index().url,
+            },
+            {
+                id: "overdue",
+                label: "Overdue invoices",
+                icon: AlertCircle,
+                href: feeInvoices.index({ query: { status: "overdue" } }).url,
+            },
+            {
+                id: "export",
+                label: "Export PDF",
+                icon: Download,
+                onClick: () => {
+                    void exportFinancePdf();
+                },
+                disabled: !hasAnyExportData,
+            },
+        ],
+        [exportFinancePdf, hasAnyExportData],
+    );
+
+    const handleQuickAction = useCallback(
+        (action: QuickActionItem) => {
+            if (action.disabled) return;
+            if (typeof action.onClick === "function") {
+                action.onClick();
+                return;
+            }
+            if (action.href) nav(action.href);
+        },
+        [nav],
+    );
+
+    // ----------------------------------------------------------------------
+    // Module-disabled early return — after hooks, before any render
+    // ----------------------------------------------------------------------
     if (moduleDisabled || !finance) {
         return (
             <DashboardShell
@@ -540,72 +940,9 @@ export default function FinanceDashboard({
         );
     }
 
-    const breakdown = normalizeOutstandingBreakdown(outstandingBreakdown);
-    const collectionPct =
-        finance.invoiced > 0
-            ? ((finance.collected / finance.invoiced) * 100).toFixed(1)
-            : "0.0";
-
-    const quickActions = [
-        {
-            id: "record_payment",
-            label: "Record payment",
-            icon: CreditCard,
-            href: "/payments/create",
-        },
-        {
-            id: "issue_invoice",
-            label: "Issue invoice",
-            icon: FilePlus2,
-            href: "/invoices/create",
-        },
-        {
-            id: "overdue",
-            label: "Overdue invoices",
-            icon: AlertCircle,
-            href: "/invoices?status=overdue",
-        },
-        {
-            id: "ledger",
-            label: "Full fee ledger",
-            icon: Landmark,
-            href: "/payments",
-        },
-    ];
-
-    const statCards: StatCardData[] = [
-        {
-            id: "invoiced",
-            title: "Invoiced",
-            value: formatMoney(finance.invoiced, currencySymbol),
-            icon: Receipt,
-            description: `${collectionPct}% collected overall`,
-        },
-        {
-            id: "collected",
-            title: "Collected",
-            value: formatMoney(finance.collected, currencySymbol),
-            icon: Banknote,
-            description: `${formatMoney(finance.this_month, currencySymbol)} this month`,
-            tone: "success",
-        },
-        {
-            id: "outstanding",
-            title: "Outstanding",
-            value: formatMoney(finance.outstanding, currencySymbol),
-            icon: AlertCircle,
-            description: `${breakdown.overdue_count} overdue ${breakdown.overdue_count === 1 ? "invoice" : "invoices"}`,
-            tone: breakdown.overdue_count > 0 ? "danger" : undefined,
-        },
-        {
-            id: "today",
-            title: "Today",
-            value: formatMoney(finance.today_collections, currencySymbol),
-            icon: TrendingUp,
-            description: `${byMethod.length} active payment ${byMethod.length === 1 ? "method" : "methods"}`,
-        },
-    ];
-
+    // ----------------------------------------------------------------------
+    // Salutation
+    // ----------------------------------------------------------------------
     const salutationSummary = (
         <>
             {formatMoney(finance.this_month, currencySymbol)} collected this
@@ -630,27 +967,6 @@ export default function FinanceDashboard({
         </>
     );
 
-    const buckets = [
-        {
-            label: "Overdue",
-            amount: breakdown.overdue_amount,
-            count: breakdown.overdue_count,
-            barClass: "bg-destructive",
-        },
-        {
-            label: "Partially paid",
-            amount: breakdown.partially_paid,
-            count: breakdown.partially_paid_count,
-            barClass: "bg-accent",
-        },
-        {
-            label: "Unpaid issued",
-            amount: breakdown.unpaid_issued,
-            count: breakdown.unpaid_issued_count,
-            barClass: "bg-primary",
-        },
-    ];
-
     return (
         <DashboardShell
             institution={institution}
@@ -670,18 +986,19 @@ export default function FinanceDashboard({
                     summary={salutationSummary}
                     footer={salutationFooter}
                 />
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-stretch">
                     {quickActions.map((action) => {
                         const Icon = action.icon;
                         return (
                             <button
                                 key={action.id}
                                 type="button"
-                                onClick={() => nav(action.href)}
-                                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-card-foreground hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
+                                disabled={action.disabled}
+                                onClick={() => handleQuickAction(action)}
+                                className="flex h-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-card-foreground transition-colors whitespace-nowrap hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:text-card-foreground"
                             >
                                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                                {action.label}
+                                <span className="truncate">{action.label}</span>
                             </button>
                         );
                     })}
@@ -689,13 +1006,15 @@ export default function FinanceDashboard({
             </section>
 
             {/* Row 2: KPI Stat Cards */}
-            <StatsCards data={statCards} cols={4} staggerDelay={0.06} />
+            {statCards.length > 0 && (
+                <StatsCards data={statCards} cols={4} staggerDelay={0.06} />
+            )}
 
-            {/* Row 3: Interactive Area/Line Trend (7) | Proportional Outstanding Buckets (5) */}
+            {/* Row 3: Trend | Outstanding buckets */}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                <div className="lg:col-span-7 border border-border rounded-xl bg-card p-6 flex flex-col">
-                    <div className="flex items-start justify-between gap-4 mb-4">
-                        <div>
+                <div className="lg:col-span-7 flex flex-col rounded-xl border border-border bg-card p-6">
+                    <div className="mb-4 flex items-start justify-between gap-4">
+                        <div className="min-w-0">
                             <h2 className="text-sm font-semibold text-foreground">
                                 Fee collection trend
                             </h2>
@@ -706,13 +1025,13 @@ export default function FinanceDashboard({
                         </div>
                         <button
                             type="button"
-                            onClick={() => nav("/finance/invoices")}
-                            className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+                            onClick={() => nav(feeInvoices.index().url)}
+                            className="shrink-0 text-xs font-medium whitespace-nowrap text-primary hover:underline"
                         >
                             Open ledger
                         </button>
                     </div>
-                    <div className="flex-1 flex items-end">
+                    <div className="flex flex-1 items-end">
                         <FeeCollectionAreaLineChart
                             data={feeTrend}
                             currencySymbol={currencySymbol}
@@ -720,10 +1039,10 @@ export default function FinanceDashboard({
                     </div>
                 </div>
 
-                <div className="lg:col-span-5 border border-border rounded-xl bg-card p-6 flex flex-col justify-between">
+                <div className="lg:col-span-5 flex flex-col justify-between rounded-xl border border-border bg-card p-6">
                     <div>
                         <div className="flex items-start justify-between gap-3">
-                            <div>
+                            <div className="min-w-0">
                                 <h2 className="text-sm font-semibold text-foreground">
                                     Outstanding buckets
                                 </h2>
@@ -731,7 +1050,7 @@ export default function FinanceDashboard({
                                     Proportional invoice status breakdown
                                 </p>
                             </div>
-                            <span className="font-mono text-sm font-semibold tabular-nums text-foreground shrink-0">
+                            <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-foreground">
                                 {formatMoney(
                                     breakdown.total_outstanding,
                                     currencySymbol,
@@ -742,7 +1061,7 @@ export default function FinanceDashboard({
                         {/* Combined proportional bar */}
                         <div className="mt-5 flex h-2.5 w-full overflow-hidden rounded-[4px] bg-muted">
                             {breakdown.total_outstanding > 0 &&
-                                buckets.map((bucket) => {
+                                outstandingBuckets.map((bucket) => {
                                     const pct =
                                         (bucket.amount /
                                             breakdown.total_outstanding) *
@@ -760,7 +1079,7 @@ export default function FinanceDashboard({
                         </div>
 
                         <div className="mt-6 space-y-4">
-                            {buckets.map((bucket) => {
+                            {outstandingBuckets.map((bucket) => {
                                 const share =
                                     breakdown.total_outstanding > 0
                                         ? Math.round(
@@ -774,28 +1093,30 @@ export default function FinanceDashboard({
                                         key={bucket.label}
                                         className="space-y-1.5"
                                     >
-                                        <div className="flex items-center justify-between gap-3 text-xs">
-                                            <span className="flex items-center gap-2 font-medium text-foreground">
+                                        <div className="flex items-center justify-between gap-3 text-xs leading-tight">
+                                            <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
                                                 <span
-                                                    className={`h-2 w-2 rounded-[2px] ${bucket.barClass}`}
+                                                    className={`h-2 w-2 shrink-0 rounded-[2px] ${bucket.barClass}`}
                                                     aria-hidden="true"
                                                 />
-                                                {bucket.label}
-                                                <span className="text-muted-foreground font-normal">
+                                                <span className="truncate">
+                                                    {bucket.label}
+                                                </span>
+                                                <span className="shrink-0 font-normal text-muted-foreground">
                                                     · {bucket.count}
                                                 </span>
                                             </span>
-                                            <span className="font-mono tabular-nums text-foreground">
+                                            <span className="shrink-0 font-mono tabular-nums text-foreground">
                                                 {formatMoney(
                                                     bucket.amount,
                                                     currencySymbol,
                                                 )}
-                                                <span className="text-muted-foreground ml-1.5">
+                                                <span className="ml-1.5 text-muted-foreground">
                                                     {share}%
                                                 </span>
                                             </span>
                                         </div>
-                                        <div className="h-1.5 w-full rounded-[3px] bg-muted overflow-hidden">
+                                        <div className="h-1.5 w-full overflow-hidden rounded-[3px] bg-muted">
                                             <div
                                                 className={`h-full rounded-[3px] ${bucket.barClass}`}
                                                 style={{ width: `${share}%` }}
@@ -807,17 +1128,21 @@ export default function FinanceDashboard({
                         </div>
                     </div>
 
-                    <div className="mt-6 pt-4 border-t border-border flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground font-mono tabular-nums">
+                    <div className="mt-6 flex items-center justify-between gap-3 border-t border-border pt-4 text-xs">
+                        <span className="truncate font-mono tabular-nums text-muted-foreground">
                             Invoiced:{" "}
                             {formatMoney(finance.invoiced, currencySymbol)}
                         </span>
                         <button
                             type="button"
                             onClick={() =>
-                                nav("/finance/invoices?status=overdue")
+                                nav(
+                                    feeInvoices.index({
+                                        query: { status: "overdue" },
+                                    }).url,
+                                )
                             }
-                            className="font-medium text-primary hover:underline"
+                            className="shrink-0 font-medium whitespace-nowrap text-primary hover:underline"
                         >
                             Review overdue
                         </button>
@@ -825,9 +1150,9 @@ export default function FinanceDashboard({
                 </div>
             </section>
 
-            {/* Row 4: Collections by Method Donut Chart (5) | Recent Payments DataTable (7) */}
+            {/* Row 4: Donut | Recent payments */}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                <div className="lg:col-span-5 border border-border rounded-xl bg-card p-6 flex flex-col justify-between">
+                <div className="lg:col-span-5 flex flex-col justify-between rounded-xl border border-border bg-card p-6">
                     <div className="mb-4">
                         <h2 className="text-sm font-semibold text-foreground">
                             Collections by method
@@ -836,7 +1161,7 @@ export default function FinanceDashboard({
                             Share of confirmed receipts by channel
                         </p>
                     </div>
-                    <div className="flex-1 flex items-center">
+                    <div className="flex flex-1 items-center">
                         <PaymentMethodDonutChart
                             data={byMethod}
                             currencySymbol={currencySymbol}
@@ -844,9 +1169,9 @@ export default function FinanceDashboard({
                     </div>
                 </div>
 
-                <div className="lg:col-span-7 border border-border rounded-xl bg-card overflow-hidden flex flex-col">
-                    <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-border">
-                        <div>
+                <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card lg:col-span-7">
+                    <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
+                        <div className="min-w-0">
                             <h2 className="text-sm font-semibold text-foreground">
                                 Recent payments
                             </h2>
@@ -856,15 +1181,15 @@ export default function FinanceDashboard({
                         </div>
                         <button
                             type="button"
-                            onClick={() => nav("/finance/payments")}
-                            className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+                            onClick={() => nav(payments.index().url)}
+                            className="shrink-0 text-xs font-medium whitespace-nowrap text-primary hover:underline"
                         >
                             View all
                         </button>
                     </div>
 
                     <DataTable<RecentPaymentProp, PaymentFilters>
-                        className="rounded-none border-0 flex-1"
+                        className="flex-1 rounded-none border-0"
                         paginator={paymentPaginator}
                         filters={payFilters}
                         columns={paymentColumns}
@@ -919,9 +1244,35 @@ export default function FinanceDashboard({
                                 </Select>
                             ) : undefined
                         }
+                        actions={(pay) => (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8"
+                                title="View receipt"
+                                aria-label={`View receipt ${pay.receipt_number}`}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    nav(
+                                        payments.index({
+                                            query: {
+                                                search: pay.receipt_number,
+                                            },
+                                        }).url,
+                                        { preserveState: true },
+                                    );
+                                }}
+                            >
+                                <Eye className="h-4 w-4" />
+                            </Button>
+                        )}
                         onRowClick={(pay) =>
                             nav(
-                                `/finance/payments?search=${encodeURIComponent(pay.receipt_number)}`,
+                                payments.index({
+                                    query: { search: pay.receipt_number },
+                                }).url,
+                                { preserveState: true },
                             )
                         }
                         onChange={(patch) =>
@@ -945,10 +1296,10 @@ export default function FinanceDashboard({
                 </div>
             </section>
 
-            {/* Row 5: Recent Invoices Full-Width DataTable (no search box) */}
-            <section className="border border-border rounded-xl bg-card overflow-hidden">
-                <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-border">
-                    <div>
+            {/* Row 5: Recent invoices */}
+            <section className="overflow-hidden rounded-xl border border-border bg-card">
+                <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
+                    <div className="min-w-0">
                         <h2 className="text-sm font-semibold text-foreground">
                             Recent invoices
                         </h2>
@@ -958,8 +1309,8 @@ export default function FinanceDashboard({
                     </div>
                     <button
                         type="button"
-                        onClick={() => nav("/finance/invoices")}
-                        className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+                        onClick={() => nav(feeInvoices.index().url)}
+                        className="shrink-0 text-xs font-medium whitespace-nowrap text-primary hover:underline"
                     >
                         View all
                     </button>
@@ -997,7 +1348,7 @@ export default function FinanceDashboard({
                                     }))
                                 }
                             >
-                                <SelectTrigger className="h-9 w-[160px] border-border bg-background text-xs">
+                                <SelectTrigger className="h-8 w-[160px] border-border bg-background text-xs">
                                     <SelectValue placeholder="All statuses" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1025,18 +1376,27 @@ export default function FinanceDashboard({
                             className="h-8 w-8"
                             title="View invoice"
                             aria-label={`View invoice ${inv.invoice_number}`}
-                            onClick={() =>
+                            onClick={(e) => {
+                                e.stopPropagation();
                                 nav(
-                                    `/finance/invoices?search=${encodeURIComponent(inv.invoice_number)}`,
-                                )
-                            }
+                                    feeInvoices.index({
+                                        query: {
+                                            search: inv.invoice_number,
+                                        },
+                                    }).url,
+                                    { preserveState: true },
+                                );
+                            }}
                         >
                             <Eye className="h-4 w-4" />
                         </Button>
                     )}
                     onRowClick={(inv) =>
                         nav(
-                            `/finance/invoices?search=${encodeURIComponent(inv.invoice_number)}`,
+                            feeInvoices.index({
+                                query: { search: inv.invoice_number },
+                            }).url,
+                            { preserveState: true },
                         )
                     }
                     onChange={(patch) =>

@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
     Award,
     BookOpen,
     Calendar,
     ClipboardList,
+    Download,
     Eye,
     GraduationCap,
     IdCard,
@@ -12,16 +13,20 @@ import {
     Upload,
     Wallet,
 } from "lucide-react";
-import type {
-    StudentDashboardProps,
-    StudentMarkProp,
-} from "@/types/dashboard";
+import { router } from "@inertiajs/react";
+import { toast } from "sonner";
+import type { StudentDashboardProps, StudentMarkProp } from "@/types/dashboard";
 import type {
     DataTableColumn,
     DataTableFilters,
     LengthAwarePaginator,
 } from "@/types/data-table";
 import { formatMoney } from "@/lib/formatters";
+import {
+    generatePdfReport,
+    type PdfKpi,
+    type PdfSection,
+} from "@/lib/pdf-report";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
@@ -33,12 +38,14 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { useDashboardNav } from "@/hooks/use-dashboard-nav";
 import { StatsCards, type StatCardData } from "@/components/stats-card";
 import {
     SalutationCard,
     SalutationFooterItem,
 } from "@/components/dashboard/salutation-card";
+
+// Wayfinder routes
+import feeInvoices from "@/routes/fee-invoices";
 
 type StudentDashboardPageProps = StudentDashboardProps & {
     currencySymbol?: string;
@@ -47,6 +54,16 @@ type StudentDashboardPageProps = StudentDashboardProps & {
 
 type MarkFilters = DataTableFilters & { status?: string };
 
+type QuickActionItem = {
+    id: string;
+    label: string;
+    icon: typeof Calendar;
+    href?: string;
+    onClick?: () => void;
+    disabled?: boolean;
+};
+
+// Routes without a Wayfinder module yet — kept as plain URLs
 const MARKS_ROUTE = { url: () => "/exams/marks" };
 
 const GRADE_COLORS = [
@@ -69,15 +86,17 @@ const MARK_STATUS_TONE: Record<string, string> = {
 };
 
 function formatLabel(value: string | null | undefined): string {
-    const clean = String(value ?? "").replace(/[_-]+/g, " ").trim();
+    const clean = String(value ?? "")
+        .replace(/[_-]+/g, " ")
+        .trim();
     if (!clean) return "—";
     return clean.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/**
- * Self-contained interactive SVG bar chart with average reference line
- * and grade distribution bar derived purely from recentMarks.
- */
+/* -------------------------------------------------------------------------- */
+/* Exam performance chart                                                     */
+/* -------------------------------------------------------------------------- */
+
 function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
     const [hoveredId, setHoveredId] = useState<number | null>(null);
 
@@ -94,8 +113,7 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
     const average = useMemo(() => {
         if (validMarks.length === 0) return 0;
         const sum = validMarks.reduce(
-            (acc, m) =>
-                acc + Math.max(0, Math.min(100, Number(m.percentage))),
+            (acc, m) => acc + Math.max(0, Math.min(100, Number(m.percentage))),
             0,
         );
         return sum / validMarks.length;
@@ -104,7 +122,10 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
     const gradeBuckets = useMemo(() => {
         const map = new Map<string, number>();
         for (const m of marks) {
-            const key = String(m.grade ?? "").trim().toUpperCase() || "—";
+            const key =
+                String(m.grade ?? "")
+                    .trim()
+                    .toUpperCase() || "—";
             map.set(key, (map.get(key) ?? 0) + 1);
         }
         return Array.from(map.entries())
@@ -149,18 +170,18 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 min-h-[24px] text-xs">
+            <div className="flex min-h-[24px] flex-wrap items-center justify-between gap-2 text-xs">
                 {activeMark ? (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-foreground">
                         <span className="font-semibold">
                             {activeMark.exam ?? "Exam"}
                         </span>
-                        <span className="font-mono font-semibold text-primary tabular-nums">
+                        <span className="font-mono font-semibold tabular-nums text-primary">
                             {Number(activeMark.percentage).toFixed(1)}%
                         </span>
                         <span>Grade {activeMark.grade ?? "—"}</span>
                         {activeMark.position != null && (
-                            <span className="font-mono text-muted-foreground tabular-nums">
+                            <span className="font-mono tabular-nums text-muted-foreground">
                                 Rank {activeMark.position}/
                                 {activeMark.class_size ?? "?"}
                             </span>
@@ -171,7 +192,7 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
                         Hover any bar to inspect score and class rank
                     </span>
                 )}
-                <span className="font-mono text-xs font-medium text-primary tabular-nums shrink-0">
+                <span className="shrink-0 font-mono text-xs font-medium tabular-nums text-primary">
                     Avg {average.toFixed(1)}%
                 </span>
             </div>
@@ -179,7 +200,7 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
             <div className="w-full overflow-x-auto">
                 <svg
                     viewBox={`0 0 ${chartW} ${chartH}`}
-                    className="w-full min-w-[320px] h-auto"
+                    className="h-auto w-full min-w-[320px]"
                     role="img"
                     aria-label="Recent exam percentage scores"
                 >
@@ -199,7 +220,7 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
                                     x={padL - 8}
                                     y={y + 3.5}
                                     textAnchor="end"
-                                    className="fill-muted-foreground text-[10px] font-mono"
+                                    className="fill-muted-foreground font-mono text-[10px]"
                                 >
                                     {tick}
                                 </text>
@@ -244,7 +265,7 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
                                     x={cx}
                                     y={Math.max(padT + 10, y - 5)}
                                     textAnchor="middle"
-                                    className="fill-foreground text-[9.5px] font-mono font-medium"
+                                    className="fill-foreground font-mono text-[9.5px] font-medium"
                                 >
                                     {val.toFixed(0)}%
                                 </text>
@@ -273,16 +294,17 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
             </div>
 
             {gradeBuckets.length > 0 && (
-                <div className="pt-4 border-t border-border space-y-2.5">
+                <div className="space-y-2.5 border-t border-border pt-4">
                     <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-muted-foreground">
                             Grade distribution
                         </span>
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                            {marks.length} {marks.length === 1 ? "exam" : "exams"}
+                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                            {marks.length}{" "}
+                            {marks.length === 1 ? "exam" : "exams"}
                         </span>
                     </div>
-                    <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted gap-px">
+                    <div className="flex h-2.5 w-full gap-px overflow-hidden rounded-full bg-muted">
                         {gradeBuckets.map((b) => (
                             <div
                                 key={b.grade}
@@ -301,7 +323,7 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
                                 className="inline-flex items-center gap-1.5"
                             >
                                 <span
-                                    className="h-2 w-2 rounded-sm shrink-0"
+                                    className="h-2 w-2 shrink-0 rounded-sm"
                                     style={{ backgroundColor: b.color }}
                                 />
                                 <span className="font-medium text-foreground">
@@ -319,9 +341,10 @@ function ExamPerformanceChart({ marks }: { marks: StudentMarkProp[] }) {
     );
 }
 
-/**
- * Self-contained interactive SVG donut showing fee settlement progress.
- */
+/* -------------------------------------------------------------------------- */
+/* Fee progress donut                                                         */
+/* -------------------------------------------------------------------------- */
+
 function FeeProgressDonut({
     invoiced,
     paid,
@@ -347,7 +370,7 @@ function FeeProgressDonut({
     if (totalBase <= 0) {
         return (
             <div className="flex flex-col items-center justify-center py-8 text-center">
-                <div className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-dashed border-border text-xs font-mono text-muted-foreground">
+                <div className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-dashed border-border font-mono text-xs text-muted-foreground">
                     0%
                 </div>
                 <p className="mt-3 text-xs text-muted-foreground">
@@ -422,7 +445,7 @@ function FeeProgressDonut({
                     )}
                 </svg>
 
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
                     <span className="font-mono text-xl font-semibold tabular-nums text-foreground">
                         {hovered === "balance"
                             ? `${100 - paidPct}%`
@@ -435,7 +458,7 @@ function FeeProgressDonut({
             </div>
 
             <ul className="w-full space-y-2.5 text-xs">
-                <li className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 bg-muted/50">
+                <li className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 px-2.5 py-1.5">
                     <span className="font-medium text-muted-foreground">
                         Total invoiced
                     </span>
@@ -446,11 +469,13 @@ function FeeProgressDonut({
                 <li
                     onMouseEnter={() => setHovered("paid")}
                     onMouseLeave={() => setHovered(null)}
-                    className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 hover:bg-muted/40 cursor-pointer"
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 hover:bg-muted/40"
                 >
                     <div className="flex items-center gap-2">
                         <span className="h-2.5 w-2.5 rounded-sm bg-[#0F5C4D]" />
-                        <span className="font-medium text-foreground">Paid</span>
+                        <span className="font-medium text-foreground">
+                            Paid
+                        </span>
                     </div>
                     <span className="font-mono font-semibold tabular-nums text-primary">
                         {formatMoney(safePaid, currencySymbol)}
@@ -459,7 +484,7 @@ function FeeProgressDonut({
                 <li
                     onMouseEnter={() => setHovered("balance")}
                     onMouseLeave={() => setHovered(null)}
-                    className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 hover:bg-muted/40 cursor-pointer"
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 hover:bg-muted/40"
                 >
                     <div className="flex items-center gap-2">
                         <span className="h-2.5 w-2.5 rounded-sm bg-destructive" />
@@ -482,10 +507,10 @@ function FeeProgressDonut({
     );
 }
 
-/**
- * Wrap a client-side array into a LengthAwarePaginator so it plugs straight
- * into the redesigned <DataTable /> with zero backend controller changes.
- */
+/* -------------------------------------------------------------------------- */
+/* Client-side paginator                                                      */
+/* -------------------------------------------------------------------------- */
+
 function toClientPaginator<T>(
     rows: T[],
     page: number,
@@ -516,6 +541,10 @@ function toClientPaginator<T>(
     };
 }
 
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
+
 export default function StudentDashboard({
     student,
     finance,
@@ -531,11 +560,30 @@ export default function StudentDashboard({
     currencySymbol = "",
     onNavigate,
 }: StudentDashboardPageProps) {
-    const nav = useDashboardNav(institution_folder, onNavigate);
+    // ----------------------------------------------------------------------
+    // Navigation — no hook needed. onNavigate overrides; otherwise Inertia.
+    // ----------------------------------------------------------------------
+    const nav = useCallback(
+        (href: string, opts?: { preserveState?: boolean }) => {
+            if (typeof onNavigate === "function") {
+                onNavigate(href);
+                return;
+            }
+            router.visit(href, {
+                preserveScroll: opts?.preserveState ?? false,
+                preserveState: opts?.preserveState ?? false,
+            });
+        },
+        [onNavigate],
+    );
+
     const hasFinance = Boolean(modules?.finance);
     const hasExams = Boolean(modules?.exams);
     const hasAcademics = Boolean(modules?.academics);
 
+    // ----------------------------------------------------------------------
+    // Table state
+    // ----------------------------------------------------------------------
     const [marksFilters, setMarksFilters] = useState<MarkFilters>({
         sort: "exam",
         dir: "asc",
@@ -554,7 +602,8 @@ export default function StudentDashboard({
 
     const averageScore = useMemo(() => {
         const valid = recentMarks.filter(
-            (m) => m.percentage != null && Number.isFinite(Number(m.percentage)),
+            (m) =>
+                m.percentage != null && Number.isFinite(Number(m.percentage)),
         );
         if (valid.length === 0) return null;
         const sum = valid.reduce((acc, m) => acc + Number(m.percentage), 0);
@@ -564,9 +613,7 @@ export default function StudentDashboard({
     const sortedMarks = useMemo(() => {
         const status = marksFilters.status || "";
         const filtered = recentMarks.filter((m) =>
-            !status
-                ? true
-                : String(m.status ?? "").toLowerCase() === status,
+            !status ? true : String(m.status ?? "").toLowerCase() === status,
         );
         const dir = marksFilters.dir === "desc" ? -1 : 1;
         const field = marksFilters.sort ?? "exam";
@@ -602,7 +649,7 @@ export default function StudentDashboard({
                 String(a.exam ?? "").localeCompare(String(b.exam ?? "")) * dir
             );
         });
-    }, [recentMarks, marksFilters]);
+    }, [recentMarks, marksFilters.status, marksFilters.sort, marksFilters.dir]);
 
     const marksPaginator = useMemo(
         () =>
@@ -679,8 +726,7 @@ export default function StudentDashboard({
                     return (
                         <span
                             className={
-                                MARK_STATUS_TONE[key] ??
-                                "text-muted-foreground"
+                                MARK_STATUS_TONE[key] ?? "text-muted-foreground"
                             }
                         >
                             {formatLabel(m.status)}
@@ -692,6 +738,334 @@ export default function StudentDashboard({
         [],
     );
 
+    // ----------------------------------------------------------------------
+    // Derived KPI cards — memoized so the PDF exporter can depend on them
+    // ----------------------------------------------------------------------
+    const feeSettledPct = useMemo(
+        () =>
+            finance.invoiced > 0
+                ? Math.min(
+                      100,
+                      Math.round((finance.paid / finance.invoiced) * 100),
+                  )
+                : null,
+        [finance.invoiced, finance.paid],
+    );
+
+    const overviewCards = useMemo<StatCardData[]>(() => {
+        if (!student) return [];
+        const cards: StatCardData[] = [];
+
+        if (hasAcademics && is_school_level && student.class) {
+            cards.push({
+                id: "class",
+                title: "Class",
+                value: student.class.name,
+                icon: GraduationCap,
+                description: student.class.code ?? undefined,
+            });
+        }
+
+        if (hasAcademics && is_tertiary_level && student.programme) {
+            cards.push({
+                id: "programme",
+                title: "Programme",
+                value: student.programme.name,
+                icon: GraduationCap,
+                description: student.programme.code ?? undefined,
+            });
+        }
+
+        if (hasAcademics && is_tertiary_level && student.units_taken != null) {
+            cards.push({
+                id: "units-taken",
+                title: "Units taken",
+                value: student.units_taken.toLocaleString(),
+                icon: Layers,
+                description: "Enrolled this session",
+            });
+        } else {
+            cards.push({
+                id: "status",
+                title: "Status",
+                value: formatLabel(student.student_status),
+                icon: IdCard,
+                description: student.admission_number,
+                tone: "success",
+            });
+        }
+
+        if (hasExams) {
+            cards.push({
+                id: "average-score",
+                title: "Average score",
+                value:
+                    averageScore != null ? `${averageScore.toFixed(1)}%` : "—",
+                icon: Award,
+                description: `${recentMarks.length} ${recentMarks.length === 1 ? "exam recorded" : "exams recorded"}`,
+            });
+        }
+
+        if (hasFinance) {
+            cards.push({
+                id: "fee-balance",
+                title: "Fee balance",
+                value: formatMoney(finance.balance, currencySymbol),
+                icon: Wallet,
+                description:
+                    feeSettledPct != null
+                        ? `${feeSettledPct}% of invoiced paid`
+                        : "No invoices billed yet",
+                tone: finance.balance > 0 ? "danger" : "success",
+            });
+        }
+
+        return cards;
+    }, [
+        student,
+        hasAcademics,
+        is_school_level,
+        is_tertiary_level,
+        hasExams,
+        hasFinance,
+        averageScore,
+        recentMarks.length,
+        finance.balance,
+        feeSettledPct,
+        currencySymbol,
+    ]);
+
+    const overviewCardsForPdf = useMemo(
+        () =>
+            overviewCards.map((c) => ({
+                title: String(c.title ?? ""),
+                value: String(c.value ?? ""),
+                description:
+                    typeof c.description === "string" ? c.description : "",
+            })),
+        [overviewCards],
+    );
+
+    const hasAnyExportData =
+        overviewCardsForPdf.length > 0 || recentMarks.length > 0;
+
+    // ----------------------------------------------------------------------
+    // PDF export
+    // ----------------------------------------------------------------------
+    const exportStudentPdf = useCallback(async () => {
+        if (!student || !hasAnyExportData) {
+            toast.info("There is no student data to export yet.");
+            return;
+        }
+
+        const kpis: PdfKpi[] = overviewCardsForPdf.map((c) => ({
+            title: c.title,
+            value: c.value,
+            sub: c.description,
+        }));
+
+        const sections: PdfSection[] = [];
+
+        // Academic profile
+        if (hasAcademics) {
+            const rows: Array<[string, string]> = [
+                ["Admission #", student.admission_number ?? "—"],
+                ["Status", formatLabel(student.student_status)],
+            ];
+            if (student.class) {
+                rows.push([
+                    "Class",
+                    `${student.class.name}${student.class.code ? ` (${student.class.code})` : ""}`,
+                ]);
+            }
+            if (student.programme) {
+                rows.push([
+                    "Programme",
+                    `${student.programme.name}${student.programme.code ? ` (${student.programme.code})` : ""}`,
+                ]);
+            }
+            if (student.units_taken != null) {
+                rows.push(["Units taken", String(student.units_taken)]);
+            }
+            sections.push({
+                type: "kv",
+                title: "Academic Profile",
+                rows,
+            });
+        }
+
+        // Fee snapshot
+        if (hasFinance) {
+            sections.push({
+                type: "kv",
+                title: "Fee Snapshot",
+                rows: [
+                    [
+                        "Total invoiced",
+                        formatMoney(finance.invoiced, currencySymbol),
+                    ],
+                    ["Paid", formatMoney(finance.paid, currencySymbol)],
+                    ["Balance", formatMoney(finance.balance, currencySymbol)],
+                    [
+                        "Settlement",
+                        feeSettledPct != null ? `${feeSettledPct}%` : "—",
+                    ],
+                ],
+            });
+        }
+
+        // Exam performance summary
+        if (hasExams && recentMarks.length > 0) {
+            const validMarks = recentMarks.filter(
+                (m) =>
+                    m.percentage != null &&
+                    Number.isFinite(Number(m.percentage)),
+            );
+            if (validMarks.length > 0) {
+                sections.push({
+                    type: "table",
+                    title: "Recent Exam Results",
+                    columns: [
+                        { header: "Exam", weight: 1.8 },
+                        { header: "Type", weight: 1 },
+                        { header: "Score", weight: 1, align: "right" },
+                        { header: "Grade", weight: 0.8 },
+                        { header: "Rank", weight: 1, align: "right" },
+                        { header: "Status", weight: 1 },
+                    ],
+                    rows: sortedMarks.map((m) => [
+                        m.exam ?? "—",
+                        formatLabel(m.exam_type),
+                        m.percentage != null
+                            ? `${Number(m.percentage).toFixed(1)}%`
+                            : "—",
+                        m.grade ?? "—",
+                        m.position != null
+                            ? `${m.position} / ${m.class_size ?? "?"}`
+                            : "—",
+                        formatLabel(m.status),
+                    ]),
+                });
+            }
+
+            if (averageScore != null) {
+                sections.push({
+                    type: "note",
+                    title: "Performance Summary",
+                    body: `Average score across ${recentMarks.length} recent ${recentMarks.length === 1 ? "exam" : "exams"}: ${averageScore.toFixed(1)}%.`,
+                });
+            }
+        }
+
+        const filename = `student-dashboard-${student.admission_number ?? "report"}-${new Date()
+            .toISOString()
+            .slice(0, 10)}`;
+
+        const result = await generatePdfReport({
+            title: "Student Dashboard Report",
+            subtitle: [student.admission_number, currentYear?.name]
+                .filter(Boolean)
+                .join(" · "),
+            institution: {
+                name: institution.name || "Institution",
+            },
+            generatedBy: user.name || undefined,
+            currencyCode: currencySymbol || undefined,
+            filename,
+            kpis,
+            sections,
+        });
+
+        if (!result.ok) {
+            toast.error(result.error);
+        }
+    }, [
+        student,
+        hasAnyExportData,
+        overviewCardsForPdf,
+        hasAcademics,
+        hasFinance,
+        hasExams,
+        finance,
+        recentMarks,
+        sortedMarks,
+        averageScore,
+        feeSettledPct,
+        currentYear?.name,
+        institution.name,
+        user.name,
+        currencySymbol,
+    ]);
+
+    // ----------------------------------------------------------------------
+    // Quick actions
+    // ----------------------------------------------------------------------
+    const quickActions = useMemo<QuickActionItem[]>(() => {
+        const items: QuickActionItem[] = [
+            {
+                id: "timetable",
+                label: "Timetable",
+                icon: Calendar,
+                href: "/academics/timetable",
+            },
+            {
+                id: "results",
+                label: "Exam results",
+                icon: ClipboardList,
+                href: "/exams/marks",
+            },
+            {
+                id: "assignments",
+                label: "Assignments",
+                icon: Upload,
+                href: "/academics/assignments",
+            },
+            {
+                id: "invoices",
+                label: "Fee invoices",
+                icon: Receipt,
+                href: feeInvoices.index().url,
+            },
+            {
+                id: "export",
+                label: "Export PDF",
+                icon: Download,
+                onClick: () => {
+                    void exportStudentPdf();
+                },
+                disabled: !hasAnyExportData,
+            },
+        ];
+        return items.filter((a) => {
+            if (a.id === "timetable" || a.id === "assignments")
+                return hasAcademics;
+            if (a.id === "results") return hasExams;
+            if (a.id === "invoices") return hasFinance;
+            return true; // export always visible
+        });
+    }, [
+        hasAcademics,
+        hasExams,
+        hasFinance,
+        exportStudentPdf,
+        hasAnyExportData,
+    ]);
+
+    const handleQuickAction = useCallback(
+        (action: QuickActionItem) => {
+            if (action.disabled) return;
+            if (typeof action.onClick === "function") {
+                action.onClick();
+                return;
+            }
+            if (action.href) nav(action.href);
+        },
+        [nav],
+    );
+
+    // ----------------------------------------------------------------------
+    // Early return for missing student profile — after all hooks
+    // ----------------------------------------------------------------------
     if (!student) {
         return (
             <DashboardShell
@@ -746,105 +1120,6 @@ export default function StudentDashboard({
         </>
     );
 
-    const feeSettledPct =
-        finance.invoiced > 0
-            ? Math.min(100, Math.round((finance.paid / finance.invoiced) * 100))
-            : null;
-
-    /* ---- Deduplicated KPI cards ----------------------------------- */
-
-    const overviewCards: StatCardData[] = [];
-
-    if (hasAcademics && is_school_level && student.class) {
-        overviewCards.push({
-            id: "class",
-            title: "Class",
-            value: student.class.name,
-            icon: GraduationCap,
-            description: student.class.code ?? undefined,
-        });
-    }
-
-    if (hasAcademics && is_tertiary_level && student.programme) {
-        overviewCards.push({
-            id: "programme",
-            title: "Programme",
-            value: student.programme.name,
-            icon: GraduationCap,
-            description: student.programme.code ?? undefined,
-        });
-    }
-
-    if (hasAcademics && is_tertiary_level && student.units_taken != null) {
-        overviewCards.push({
-            id: "units-taken",
-            title: "Units taken",
-            value: student.units_taken.toLocaleString(),
-            icon: Layers,
-            description: "Enrolled this session",
-        });
-    } else {
-        overviewCards.push({
-            id: "status",
-            title: "Status",
-            value: formatLabel(student.student_status),
-            icon: IdCard,
-            description: student.admission_number,
-            tone: "success",
-        });
-    }
-
-    if (hasExams) {
-        overviewCards.push({
-            id: "average-score",
-            title: "Average score",
-            value: averageScore != null ? `${averageScore.toFixed(1)}%` : "—",
-            icon: Award,
-            description: `${recentMarks.length} ${recentMarks.length === 1 ? "exam recorded" : "exams recorded"}`,
-        });
-    }
-
-    if (hasFinance) {
-        overviewCards.push({
-            id: "fee-balance",
-            title: "Fee balance",
-            value: formatMoney(finance.balance, currencySymbol),
-            icon: Wallet,
-            description:
-                feeSettledPct != null
-                    ? `${feeSettledPct}% of invoiced paid`
-                    : "No invoices billed yet",
-            tone: finance.balance > 0 ? "danger" : "success",
-        });
-    }
-
-    const quickActions = [
-        {
-            label: "Timetable",
-            icon: Calendar,
-            href: "/academics/timetable",
-            show: hasAcademics,
-        },
-        {
-            label: "Exam results",
-            icon: ClipboardList,
-            href: "/exams/marks",
-            show: hasExams,
-        },
-        {
-            label: "Assignments",
-            icon: Upload,
-            href: "/academics/assignments",
-            show: hasAcademics,
-        },
-        {
-            label: "Fee invoices",
-            icon: Receipt,
-            href: "/finance/invoices",
-            show: hasFinance,
-        },
-    ].filter((a) => a.show);
-
     return (
         <DashboardShell
             institution={institution}
@@ -854,44 +1129,47 @@ export default function StudentDashboard({
             title="Student dashboard"
             subtitle={currentYear?.name ?? user.role_label}
         >
-            <SalutationCard
-                userName={user.name}
-                institutionName={institution.name}
-                bannerUrl={institution.banner_url}
-                meta={[student.admission_number, currentYear?.name]}
-                summary={salutationSummary}
-                footer={salutationFooter}
-            />
+            <section className="space-y-4">
+                <SalutationCard
+                    userName={user.name}
+                    institutionName={institution.name}
+                    bannerUrl={institution.banner_url}
+                    meta={[student.admission_number, currentYear?.name]}
+                    summary={salutationSummary}
+                    footer={salutationFooter}
+                />
 
-            {/* Module-aware quick action strip */}
-            {quickActions.length > 0 && (
-                <section
-                    className={`grid gap-3 ${
-                        quickActions.length >= 4
-                            ? "grid-cols-2 sm:grid-cols-4"
-                            : quickActions.length === 3
-                              ? "grid-cols-1 sm:grid-cols-3"
-                              : "grid-cols-2"
-                    }`}
-                >
-                    {quickActions.map((action) => {
-                        const Icon = action.icon;
-                        return (
-                            <button
-                                key={action.href}
-                                type="button"
-                                onClick={() => nav(action.href)}
-                                className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-foreground hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
-                            >
-                                <Icon className="w-3.5 h-3.5 shrink-0" />
-                                {action.label}
-                            </button>
-                        );
-                    })}
-                </section>
-            )}
+                {quickActions.length > 0 && (
+                    <div
+                        className={`grid gap-3 items-stretch ${
+                            quickActions.length >= 4
+                                ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+                                : quickActions.length === 3
+                                  ? "grid-cols-1 sm:grid-cols-3"
+                                  : "grid-cols-2"
+                        }`}
+                    >
+                        {quickActions.map((action) => {
+                            const Icon = action.icon;
+                            return (
+                                <button
+                                    key={action.id}
+                                    type="button"
+                                    disabled={action.disabled}
+                                    onClick={() => handleQuickAction(action)}
+                                    className="flex h-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-foreground transition-colors whitespace-nowrap hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:text-foreground"
+                                >
+                                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="truncate">
+                                        {action.label}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+            </section>
 
-            {/* Dynamic column count avoids empty slots when modules are disabled */}
             {overviewCards.length > 0 && (
                 <StatsCards
                     data={overviewCards}
@@ -900,18 +1178,17 @@ export default function StudentDashboard({
                 />
             )}
 
-            {/* Graphical analytics row (strictly real props, zero mock data) */}
             {(hasExams || hasFinance) && (
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                     {hasExams && (
                         <div
                             className={`${
                                 hasFinance ? "lg:col-span-7" : "lg:col-span-12"
-                            } border border-border rounded-xl bg-card p-6 flex flex-col justify-between gap-4`}
+                            } flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-6`}
                         >
                             <div className="flex items-start justify-between gap-3">
-                                <div>
-                                    <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                                <div className="min-w-0">
+                                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                         <Award className="w-4 h-4 text-primary" />
                                         Exam performance
                                     </h2>
@@ -923,7 +1200,7 @@ export default function StudentDashboard({
                                 <button
                                     type="button"
                                     onClick={() => nav("/exams/marks")}
-                                    className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+                                    className="shrink-0 text-xs font-medium whitespace-nowrap text-primary hover:underline"
                                 >
                                     All results
                                 </button>
@@ -936,11 +1213,11 @@ export default function StudentDashboard({
                         <div
                             className={`${
                                 hasExams ? "lg:col-span-5" : "lg:col-span-12"
-                            } border border-border rounded-xl bg-card p-6 flex flex-col justify-between gap-5`}
+                            } flex flex-col justify-between gap-5 rounded-xl border border-border bg-card p-6`}
                         >
                             <div className="flex items-start justify-between gap-3">
-                                <div>
-                                    <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                                <div className="min-w-0">
+                                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                         <Wallet className="w-4 h-4 text-primary" />
                                         Fee settlement
                                     </h2>
@@ -950,8 +1227,8 @@ export default function StudentDashboard({
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() => nav("/finance/invoices")}
-                                    className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+                                    onClick={() => nav(feeInvoices.index().url)}
+                                    className="shrink-0 text-xs font-medium whitespace-nowrap text-primary hover:underline"
                                 >
                                     View invoices
                                 </button>
@@ -967,16 +1244,15 @@ export default function StudentDashboard({
                 </section>
             )}
 
-            {/* Redesigned DataTable with showSearch={false} */}
             {hasExams && (
-                <section className="border border-border rounded-xl bg-card overflow-hidden">
-                    <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-border">
-                        <div>
-                            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <section className="overflow-hidden rounded-xl border border-border bg-card">
+                    <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
+                        <div className="min-w-0">
+                            <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                 <BookOpen className="w-4 h-4 text-primary" />
                                 Recent exam results
                             </h2>
-                            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                            <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                                 {recentMarks.length} latest{" "}
                                 {recentMarks.length === 1 ? "mark" : "marks"}{" "}
                                 recorded
@@ -985,7 +1261,7 @@ export default function StudentDashboard({
                         <button
                             type="button"
                             onClick={() => nav("/exams/marks")}
-                            className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+                            className="shrink-0 text-xs font-medium whitespace-nowrap text-primary hover:underline"
                         >
                             All results
                         </button>
@@ -1024,7 +1300,7 @@ export default function StudentDashboard({
                                         }))
                                     }
                                 >
-                                    <SelectTrigger className="h-9 w-[150px] border-border bg-background text-xs">
+                                    <SelectTrigger className="h-8 w-[150px] border-border bg-background text-xs">
                                         <SelectValue placeholder="All statuses" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1055,7 +1331,10 @@ export default function StudentDashboard({
                                 className="h-8 w-8"
                                 title="View result"
                                 aria-label={`View ${m.exam ?? "exam"} result`}
-                                onClick={() => nav("/exams/marks")}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    nav("/exams/marks");
+                                }}
                             >
                                 <Eye className="h-4 w-4" />
                             </Button>

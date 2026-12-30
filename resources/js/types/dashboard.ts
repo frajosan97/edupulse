@@ -331,7 +331,7 @@ export interface CalendarEventItem {
  | Quick action unions (used by dashboard components)
  |-----------------------------------------------------------------*/
 
-export type AdminQuickAction = 'enroll' | 'payment' | 'staff' | 'export';
+export type AdminQuickAction = 'enroll' | 'payment' | 'staff' | 'add-staff' | 'export';
 export type TeachingQuickAction = 'register' | 'gradebook' | 'exams' | 'leave';
 export type StudentQuickAction = 'timetable' | 'grades' | 'assignments' | 'fees';
 

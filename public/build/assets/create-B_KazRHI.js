@@ -1,1 +1,0 @@
-import{n as e,t}from"./jsx-runtime-JNKNqq_b.js";import{t as n}from"./tenant-form-CSlY-tVP.js";var r=e(),i=t();function a(e){let t=(0,r.c)(2),a;return t[0]===e?a=t[1]:(a=(0,i.jsx)(n,{mode:`create`,...e}),t[0]=e,t[1]=a),a}a.layout={breadcrumbs:[{title:`Tenants`,href:`/tenants`},{title:`Create`,href:`/tenants/create`}]};export{a as default};

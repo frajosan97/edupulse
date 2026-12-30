@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
     AlertCircle,
     BookOpen,
@@ -6,11 +6,14 @@ import {
     CheckCircle2,
     CheckSquare,
     ClipboardList,
+    Download,
     Eye,
     GraduationCap,
     Layers,
     Users,
 } from "lucide-react";
+import { router } from "@inertiajs/react";
+import { toast } from "sonner";
 import type {
     TeachingAssignmentProp,
     TeachingDashboardProps,
@@ -22,6 +25,11 @@ import type {
     LengthAwarePaginator,
 } from "@/types/data-table";
 import { formatIsoDate } from "@/lib/formatters";
+import {
+    generatePdfReport,
+    type PdfKpi,
+    type PdfSection,
+} from "@/lib/pdf-report";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
@@ -33,12 +41,14 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { useDashboardNav } from "@/hooks/use-dashboard-nav";
 import { StatsCards, type StatCardData } from "@/components/stats-card";
 import {
     SalutationCard,
     SalutationFooterItem,
 } from "@/components/dashboard/salutation-card";
+
+// Wayfinder routes — resource-backed paths
+import exams from "@/routes/exams";
 
 type TeachingDashboardPageProps = TeachingDashboardProps & {
     onNavigate?: (href: string) => void;
@@ -47,8 +57,18 @@ type TeachingDashboardPageProps = TeachingDashboardProps & {
 type AssignmentFilters = DataTableFilters & { class_name?: string };
 type ExamFilters = DataTableFilters & { status?: string };
 
+type QuickActionItem = {
+    id: string;
+    label: string;
+    icon: typeof CheckSquare;
+    href?: string;
+    onClick?: () => void;
+    disabled?: boolean;
+};
+
+// Fallback URLs for routes without a Wayfinder module yet
 const ASSIGNMENTS_ROUTE = { url: () => "/academics/assignments" };
-const EXAMS_ROUTE = { url: () => "/exams" };
+const EXAMS_ROUTE = { url: () => exams.index().url };
 
 const STATUS_COLORS: Record<string, string> = {
     active: "#0F5C4D",
@@ -94,7 +114,6 @@ function formatLabel(value: string): string {
 
 /**
  * Self-contained horizontal bar chart showing teaching load per class/cohort.
- * Aggregated strictly from the real assignments prop (zero mock data).
  */
 function TeachingLoadBarChart({
     assignments,
@@ -170,18 +189,18 @@ function TeachingLoadBarChart({
                             active ? "bg-muted/50" : ""
                         } ${dimmed ? "opacity-50" : "opacity-100"}`}
                     >
-                        <div className="flex items-center justify-between gap-3 text-xs">
-                            <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center justify-between gap-3 text-xs leading-tight">
+                            <div className="flex min-w-0 items-center gap-2">
                                 <span className="truncate font-medium text-foreground">
                                     {bucket.label}
                                 </span>
                                 {bucket.code && (
-                                    <span className="font-mono text-[11px] text-muted-foreground shrink-0">
+                                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
                                         {bucket.code}
                                     </span>
                                 )}
                             </div>
-                            <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                            <div className="flex shrink-0 items-center gap-2 tabular-nums">
                                 <span className="font-mono font-semibold text-foreground">
                                     {bucket.count}
                                 </span>
@@ -247,7 +266,7 @@ function ExamStatusDonutChart({ exams }: { exams: UpcomingExamProp[] }) {
     if (total === 0) {
         return (
             <div className="flex flex-col items-center justify-center py-8 text-center">
-                <div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-dashed border-border text-xs font-mono text-muted-foreground">
+                <div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-dashed border-border font-mono text-xs text-muted-foreground">
                     0
                 </div>
                 <p className="mt-3 text-xs text-muted-foreground">
@@ -317,11 +336,11 @@ function ExamStatusDonutChart({ exams }: { exams: UpcomingExamProp[] }) {
                     })}
                 </svg>
 
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
                     <span className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                         {activeBucket ? activeBucket.count : total}
                     </span>
-                    <span className="text-[11px] font-medium text-muted-foreground leading-tight">
+                    <span className="text-[11px] font-medium leading-tight text-muted-foreground">
                         {activeBucket
                             ? `${activeBucket.label} (${activeShare}%)`
                             : "Total exams"}
@@ -338,20 +357,20 @@ function ExamStatusDonutChart({ exams }: { exams: UpcomingExamProp[] }) {
                             key={bucket.status}
                             onMouseEnter={() => setHoveredKey(bucket.status)}
                             onMouseLeave={() => setHoveredKey(null)}
-                            className={`flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer ${
+                            className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 transition-colors ${
                                 isActive ? "bg-muted/60" : "hover:bg-muted/40"
                             }`}
                         >
-                            <div className="flex items-center gap-2 min-w-0">
+                            <div className="flex min-w-0 items-center gap-2">
                                 <span
-                                    className="h-2.5 w-2.5 rounded-sm shrink-0"
+                                    className="h-2.5 w-2.5 shrink-0 rounded-sm"
                                     style={{ backgroundColor: bucket.color }}
                                 />
                                 <span className="truncate font-medium text-foreground">
                                     {bucket.label}
                                 </span>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                            <div className="flex shrink-0 items-center gap-2 tabular-nums">
                                 <span className="font-mono font-semibold text-foreground">
                                     {bucket.count}
                                 </span>
@@ -367,10 +386,6 @@ function ExamStatusDonutChart({ exams }: { exams: UpcomingExamProp[] }) {
     );
 }
 
-/**
- * Wrap a client-side array into a LengthAwarePaginator so it plugs straight
- * into the redesigned <DataTable /> with zero backend controller changes.
- */
 function toClientPaginator<T>(
     rows: T[],
     page: number,
@@ -416,7 +431,23 @@ export default function TeachingDashboard({
     modules,
     onNavigate,
 }: TeachingDashboardPageProps) {
-    const nav = useDashboardNav(institution_folder, onNavigate);
+    // ----------------------------------------------------------------------
+    // Navigation — no hook needed. onNavigate overrides; otherwise Inertia.
+    // ----------------------------------------------------------------------
+    const nav = useCallback(
+        (href: string, opts?: { preserveState?: boolean }) => {
+            if (typeof onNavigate === "function") {
+                onNavigate(href);
+                return;
+            }
+            router.visit(href, {
+                preserveScroll: opts?.preserveState ?? false,
+                preserveState: opts?.preserveState ?? false,
+            });
+        },
+        [onNavigate],
+    );
+
     const hasAcademics = Boolean(modules?.academics);
     const hasExams = Boolean(modules?.exams);
 
@@ -425,6 +456,9 @@ export default function TeachingDashboard({
     const unitLabelPlural = is_tertiary_level ? "Units" : "Subjects";
     const cohortLabel = is_tertiary_level ? "Cohort" : "Class";
 
+    // ----------------------------------------------------------------------
+    // Derived collections
+    // ----------------------------------------------------------------------
     const uniqueClasses = useMemo(() => {
         const names = new Set<string>();
         for (const a of assignments) {
@@ -459,7 +493,9 @@ export default function TeachingDashboard({
             );
     }, [upcomingExams]);
 
-    // Client-side table state (no search box on dashboard tables)
+    // ----------------------------------------------------------------------
+    // Client-side DataTable state
+    // ----------------------------------------------------------------------
     const [assignmentFilters, setAssignmentFilters] =
         useState<AssignmentFilters>({
             sort: "subject",
@@ -504,7 +540,12 @@ export default function TeachingDashboard({
                 dir
             );
         });
-    }, [assignments, assignmentFilters]);
+    }, [
+        assignments,
+        assignmentFilters.class_name,
+        assignmentFilters.sort,
+        assignmentFilters.dir,
+    ]);
 
     const sortedExams = useMemo(() => {
         const status = examFilters.status || "";
@@ -530,7 +571,7 @@ export default function TeachingDashboard({
                 ) * dir
             );
         });
-    }, [upcomingExams, examFilters]);
+    }, [upcomingExams, examFilters.status, examFilters.sort, examFilters.dir]);
 
     const assignmentPaginator = useMemo(
         () =>
@@ -654,58 +695,335 @@ export default function TeachingDashboard({
         [],
     );
 
-    const statCards: StatCardData[] = [];
-    if (hasAcademics) {
-        statCards.push(
-            {
-                id: "assignments",
-                title: `${unitLabelPlural} assigned`,
-                value: assignments_count,
-                icon: GraduationCap,
-                description: "Active teaching allocations",
-            },
-            {
-                id: "cohorts",
-                title: is_tertiary_level
-                    ? "Cohorts covered"
-                    : "Classes covered",
-                value: uniqueClasses.length,
-                icon: Layers,
-                description: `Distinct ${is_tertiary_level ? "cohorts" : "classes"} loaded`,
-            },
-        );
-    }
-    if (hasExams) {
-        statCards.push(
-            {
-                id: "upcoming-exams",
-                title: "Upcoming exams",
-                value: upcoming_exams_count,
-                icon: BookOpen,
-                description: "Scheduled & active windows",
-            },
-            {
-                id: "pending-marks",
-                title: "Pending marks",
-                value: pendingMarks,
-                icon: ClipboardList,
-                description:
-                    pendingMarks > 0
-                        ? "Draft entries awaiting submission"
-                        : "All marks submitted",
-                tone: pendingMarks > 0 ? "warning" : "success",
-            },
-        );
-    }
-    if (statCards.length === 0) {
-        statCards.push({
-            id: "profile",
-            title: "Employee #",
-            value: teacher?.employee_number ?? "—",
-            icon: Users,
-        });
-    }
+    // ----------------------------------------------------------------------
+    // Stat cards — memoized so downstream (PDF) can depend on them
+    // ----------------------------------------------------------------------
+    const statCards = useMemo<StatCardData[]>(() => {
+        const cards: StatCardData[] = [];
+        if (hasAcademics) {
+            cards.push(
+                {
+                    id: "assignments",
+                    title: `${unitLabelPlural} assigned`,
+                    value: assignments_count,
+                    icon: GraduationCap,
+                    description: "Active teaching allocations",
+                },
+                {
+                    id: "cohorts",
+                    title: is_tertiary_level
+                        ? "Cohorts covered"
+                        : "Classes covered",
+                    value: uniqueClasses.length,
+                    icon: Layers,
+                    description: `Distinct ${is_tertiary_level ? "cohorts" : "classes"} loaded`,
+                },
+            );
+        }
+        if (hasExams) {
+            cards.push(
+                {
+                    id: "upcoming-exams",
+                    title: "Upcoming exams",
+                    value: upcoming_exams_count,
+                    icon: BookOpen,
+                    description: "Scheduled & active windows",
+                },
+                {
+                    id: "pending-marks",
+                    title: "Pending marks",
+                    value: pendingMarks,
+                    icon: ClipboardList,
+                    description:
+                        pendingMarks > 0
+                            ? "Draft entries awaiting submission"
+                            : "All marks submitted",
+                    tone: pendingMarks > 0 ? "warning" : "success",
+                },
+            );
+        }
+        if (cards.length === 0) {
+            cards.push({
+                id: "profile",
+                title: "Employee #",
+                value: teacher?.employee_number ?? "—",
+                icon: Users,
+            });
+        }
+        return cards;
+    }, [
+        hasAcademics,
+        hasExams,
+        unitLabelPlural,
+        assignments_count,
+        uniqueClasses.length,
+        is_tertiary_level,
+        upcoming_exams_count,
+        pendingMarks,
+        teacher?.employee_number,
+    ]);
 
+    const statCardsForPdf = useMemo(
+        () =>
+            statCards.map((c) => ({
+                title: String(c.title ?? ""),
+                value: String(c.value ?? ""),
+                description:
+                    typeof c.description === "string" ? c.description : "",
+            })),
+        [statCards],
+    );
+
+    const hasAnyExportData =
+        statCardsForPdf.length > 0 ||
+        assignments.length > 0 ||
+        upcomingExams.length > 0;
+
+    // ----------------------------------------------------------------------
+    // PDF export
+    // ----------------------------------------------------------------------
+    const exportTeachingPdf = useCallback(async () => {
+        if (!hasAnyExportData) {
+            toast.info("There is no teaching data to export yet.");
+            return;
+        }
+
+        const kpis: PdfKpi[] = statCardsForPdf.map((c) => ({
+            title: c.title,
+            value: c.value,
+            sub: c.description,
+        }));
+
+        const sections: PdfSection[] = [];
+
+        // Teaching load by class/cohort
+        if (hasAcademics && assignments.length > 0) {
+            const loadMap = new Map<
+                string,
+                { name: string; code: string; count: number }
+            >();
+            for (const a of assignments) {
+                const label = a.class?.name?.trim() || "Unassigned";
+                const code = a.class?.code?.trim() || "";
+                const key = a.class?.id != null ? String(a.class.id) : label;
+                const existing = loadMap.get(key);
+                if (existing) existing.count += 1;
+                else loadMap.set(key, { name: label, code, count: 1 });
+            }
+            const loadRows = Array.from(loadMap.values()).sort(
+                (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+            );
+
+            sections.push({
+                type: "table",
+                title: `Teaching Load by ${cohortLabel}`,
+                columns: [
+                    { header: cohortLabel, weight: 1.6 },
+                    { header: "Code", weight: 1 },
+                    {
+                        header: `${unitLabelPlural}`,
+                        weight: 1,
+                        align: "right",
+                    },
+                ],
+                rows: loadRows.map((b) => [b.name, b.code || "—", b.count]),
+            });
+        }
+
+        // Exam pipeline
+        if (hasExams && upcomingExams.length > 0) {
+            const statusMap = new Map<string, number>();
+            for (const e of upcomingExams) {
+                const key = String(e.status || "unknown").toLowerCase();
+                statusMap.set(key, (statusMap.get(key) ?? 0) + 1);
+            }
+            const statusRows = Array.from(statusMap.entries()).sort(
+                (a, b) => b[1] - a[1],
+            );
+
+            sections.push({
+                type: "table",
+                title: "Exam Pipeline by Status",
+                columns: [
+                    { header: "Status", weight: 1.5 },
+                    { header: "Count", weight: 1, align: "right" },
+                ],
+                rows: statusRows.map(([status, count]) => [
+                    formatLabel(status),
+                    count,
+                ]),
+            });
+
+            if (examTypeBuckets.length > 0) {
+                sections.push({
+                    type: "table",
+                    title: "Exam Mix by Type",
+                    columns: [
+                        { header: "Type", weight: 1.5 },
+                        { header: "Count", weight: 1, align: "right" },
+                    ],
+                    rows: examTypeBuckets.map((b) => [b.label, b.count]),
+                });
+            }
+        }
+
+        // Gradebook status note
+        if (hasExams) {
+            sections.push({
+                type: "note",
+                title: "Gradebook Status",
+                body:
+                    pendingMarks > 0
+                        ? `${pendingMarks} draft ${pendingMarks === 1 ? "mark" : "marks"} awaiting submission. Draft marks must be submitted before exam results can be published.`
+                        : "All marks have been submitted. The gradebook is up to date.",
+            });
+        }
+
+        // Assignments table
+        if (hasAcademics && sortedAssignments.length > 0) {
+            sections.push({
+                type: "table",
+                title: `${unitLabel} Assignments`,
+                columns: [
+                    { header: unitLabel, weight: 2 },
+                    { header: "Code", weight: 1 },
+                    { header: cohortLabel, weight: 1.4 },
+                ],
+                rows: sortedAssignments.map((a) => [
+                    a.subject?.name ?? "—",
+                    a.subject?.code ?? "—",
+                    a.class?.name ?? "—",
+                ]),
+            });
+        }
+
+        // Upcoming exams table
+        if (hasExams && sortedExams.length > 0) {
+            sections.push({
+                type: "table",
+                title: "Upcoming Exams",
+                columns: [
+                    { header: "Exam", weight: 1.8 },
+                    { header: "Type", weight: 1 },
+                    { header: "Schedule", weight: 1.4 },
+                    { header: "Status", weight: 1 },
+                ],
+                rows: sortedExams.map((e) => [
+                    e.name,
+                    formatLabel(e.exam_type),
+                    `${e.start_date ? formatIsoDate(e.start_date) : "—"}${
+                        e.end_date ? ` → ${formatIsoDate(e.end_date)}` : ""
+                    }`,
+                    formatLabel(e.status),
+                ]),
+            });
+        }
+
+        const filename = `teaching-dashboard-${new Date()
+            .toISOString()
+            .slice(0, 10)}`;
+
+        const result = await generatePdfReport({
+            title: is_tertiary_level
+                ? "Lecturer Dashboard Report"
+                : "Teacher Dashboard Report",
+            subtitle: [teacher?.employee_number, user.role_label]
+                .filter(Boolean)
+                .join(" · "),
+            institution: {
+                name: institution.name || "Institution",
+            },
+            generatedBy: user.name || undefined,
+            filename,
+            kpis,
+            sections,
+        });
+
+        if (!result.ok) {
+            toast.error(result.error);
+        }
+    }, [
+        hasAnyExportData,
+        hasAcademics,
+        hasExams,
+        statCardsForPdf,
+        assignments,
+        upcomingExams,
+        examTypeBuckets,
+        pendingMarks,
+        sortedAssignments,
+        sortedExams,
+        unitLabel,
+        unitLabelPlural,
+        cohortLabel,
+        is_tertiary_level,
+        teacher?.employee_number,
+        user.role_label,
+        user.name,
+        institution.name,
+    ]);
+
+    // ----------------------------------------------------------------------
+    // Quick actions
+    // ----------------------------------------------------------------------
+    const quickActions = useMemo<QuickActionItem[]>(() => {
+        const items: QuickActionItem[] = [
+            {
+                id: "attendance",
+                label: "Mark register",
+                icon: CheckSquare,
+                href: "/attendance",
+            },
+            {
+                id: "marks",
+                label: "Enter marks",
+                icon: ClipboardList,
+                href: "/exams/marks?status=draft",
+            },
+            {
+                id: "schedule",
+                label: "Exam schedule",
+                icon: BookOpen,
+                href: exams.index().url,
+            },
+            {
+                id: "leave",
+                label: "Request leave",
+                icon: Calendar,
+                href: "/hr/leave",
+            },
+            {
+                id: "export",
+                label: "Export PDF",
+                icon: Download,
+                onClick: () => {
+                    void exportTeachingPdf();
+                },
+                disabled: !hasAnyExportData,
+            },
+        ];
+        return items.filter((a) => {
+            if (a.id === "attendance") return hasAcademics;
+            if (a.id === "marks" || a.id === "schedule") return hasExams;
+            return true; // leave + export always visible
+        });
+    }, [hasAcademics, hasExams, exportTeachingPdf, hasAnyExportData]);
+
+    const handleQuickAction = useCallback(
+        (action: QuickActionItem) => {
+            if (action.disabled) return;
+            if (typeof action.onClick === "function") {
+                action.onClick();
+                return;
+            }
+            if (action.href) nav(action.href);
+        },
+        [nav],
+    );
+
+    // ----------------------------------------------------------------------
+    // Salutation
+    // ----------------------------------------------------------------------
     const summaryParts: string[] = [];
     if (hasAcademics && assignments_count > 0) {
         summaryParts.push(
@@ -757,33 +1075,6 @@ export default function TeachingDashboard({
         </>
     );
 
-    const quickActions = [
-        {
-            label: "Mark register",
-            icon: CheckSquare,
-            href: "/attendance",
-            show: hasAcademics,
-        },
-        {
-            label: "Enter marks",
-            icon: ClipboardList,
-            href: "/exams/marks?status=draft",
-            show: hasExams,
-        },
-        {
-            label: "Exam schedule",
-            icon: BookOpen,
-            href: "/exams",
-            show: hasExams,
-        },
-        {
-            label: "Request leave",
-            icon: Calendar,
-            href: "/hr/leave",
-            show: true,
-        },
-    ].filter((q) => q.show);
-
     return (
         <DashboardShell
             institution={institution}
@@ -795,42 +1086,44 @@ export default function TeachingDashboard({
             }
             subtitle={user.role_label}
         >
-            <SalutationCard
-                userName={user.name}
-                institutionName={institution.name}
-                bannerUrl={institution.banner_url}
-                meta={[teacher?.employee_number, user.role_label]}
-                summary={salutationSummary}
-                footer={salutationFooter}
-            />
+            <section className="space-y-4">
+                <SalutationCard
+                    userName={user.name}
+                    institutionName={institution.name}
+                    bannerUrl={institution.banner_url}
+                    meta={[teacher?.employee_number, user.role_label]}
+                    summary={salutationSummary}
+                    footer={salutationFooter}
+                />
 
-            {/* Module-aware quick action strip */}
-            <section
-                className={`grid gap-3 ${
-                    quickActions.length >= 4
-                        ? "grid-cols-2 sm:grid-cols-4"
-                        : quickActions.length === 3
-                          ? "grid-cols-1 sm:grid-cols-3"
-                          : "grid-cols-2"
-                }`}
-            >
-                {quickActions.map((action) => {
-                    const Icon = action.icon;
-                    return (
-                        <button
-                            key={action.href}
-                            type="button"
-                            onClick={() => nav(action.href)}
-                            className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-foreground hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
-                        >
-                            <Icon className="w-3.5 h-3.5 shrink-0" />
-                            {action.label}
-                        </button>
-                    );
-                })}
+                {/* Module-aware quick action strip */}
+                <div
+                    className={`grid gap-3 items-stretch ${
+                        quickActions.length >= 4
+                            ? "grid-cols-2 sm:grid-cols-4"
+                            : quickActions.length === 3
+                              ? "grid-cols-1 sm:grid-cols-3"
+                              : "grid-cols-2"
+                    }`}
+                >
+                    {quickActions.map((action) => {
+                        const Icon = action.icon;
+                        return (
+                            <button
+                                key={action.id}
+                                type="button"
+                                disabled={action.disabled}
+                                onClick={() => handleQuickAction(action)}
+                                className="flex h-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-medium text-foreground transition-colors whitespace-nowrap hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:text-foreground"
+                            >
+                                <Icon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{action.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
             </section>
 
-            {/* Dynamic column count avoids empty slots when a module is disabled */}
             {statCards.length > 0 && (
                 <StatsCards
                     data={statCards}
@@ -839,18 +1132,17 @@ export default function TeachingDashboard({
                 />
             )}
 
-            {/* Graphical analytics row (strictly real props, zero mock data) */}
             {(hasAcademics || hasExams) && (
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                     {hasAcademics && (
                         <div
                             className={`${
                                 hasExams ? "lg:col-span-6" : "lg:col-span-12"
-                            } border border-border rounded-xl bg-card p-6 flex flex-col justify-between gap-4`}
+                            } flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-6`}
                         >
                             <div className="flex items-start justify-between gap-3">
-                                <div>
-                                    <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                                <div className="min-w-0">
+                                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                         <Layers className="w-4 h-4 text-primary" />
                                         Teaching load by{" "}
                                         {cohortLabel.toLowerCase()}
@@ -863,7 +1155,7 @@ export default function TeachingDashboard({
                                             : "classes"}
                                     </p>
                                 </div>
-                                <span className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap shrink-0">
+                                <span className="shrink-0 font-mono text-xs tabular-nums whitespace-nowrap text-muted-foreground">
                                     {assignments.length} loaded
                                 </span>
                             </div>
@@ -880,11 +1172,11 @@ export default function TeachingDashboard({
                                 hasAcademics
                                     ? "lg:col-span-6"
                                     : "lg:col-span-12"
-                            } border border-border rounded-xl bg-card p-6 flex flex-col justify-between gap-5`}
+                            } flex flex-col justify-between gap-5 rounded-xl border border-border bg-card p-6`}
                         >
                             <div className="flex items-start justify-between gap-3">
-                                <div>
-                                    <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                                <div className="min-w-0">
+                                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                         <BookOpen className="w-4 h-4 text-primary" />
                                         Exam pipeline & types
                                     </h2>
@@ -893,7 +1185,7 @@ export default function TeachingDashboard({
                                         and type
                                     </p>
                                 </div>
-                                <span className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap shrink-0">
+                                <span className="shrink-0 font-mono text-xs tabular-nums whitespace-nowrap text-muted-foreground">
                                     {upcomingExams.length} loaded
                                 </span>
                             </div>
@@ -901,16 +1193,16 @@ export default function TeachingDashboard({
                             <ExamStatusDonutChart exams={upcomingExams} />
 
                             {examTypeBuckets.length > 0 && (
-                                <div className="pt-4 border-t border-border space-y-2.5">
+                                <div className="space-y-2.5 border-t border-border pt-4">
                                     <div className="flex items-center justify-between text-xs">
                                         <span className="font-medium text-muted-foreground">
                                             Mix by exam type
                                         </span>
-                                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                                             {upcomingExams.length} total
                                         </span>
                                     </div>
-                                    <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted gap-px">
+                                    <div className="flex h-2.5 w-full gap-px overflow-hidden rounded-full bg-muted">
                                         {examTypeBuckets.map((bucket) => (
                                             <div
                                                 key={bucket.type}
@@ -930,7 +1222,7 @@ export default function TeachingDashboard({
                                                 className="inline-flex items-center gap-1.5"
                                             >
                                                 <span
-                                                    className="h-2 w-2 rounded-sm shrink-0"
+                                                    className="h-2 w-2 shrink-0 rounded-sm"
                                                     style={{
                                                         backgroundColor:
                                                             bucket.color,
@@ -950,10 +1242,9 @@ export default function TeachingDashboard({
                 </section>
             )}
 
-            {/* Submission readiness callout */}
             {hasExams && (
                 <section
-                    className={`rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                    className={`flex flex-col justify-between gap-4 rounded-xl border p-5 sm:flex-row sm:items-center ${
                         pendingMarks > 0
                             ? "border-amber-200 bg-amber-50/70"
                             : "border-border bg-card"
@@ -973,7 +1264,7 @@ export default function TeachingDashboard({
                                 <CheckCircle2 className="h-4 w-4" />
                             )}
                         </div>
-                        <div>
+                        <div className="min-w-0">
                             <p className="text-sm font-semibold text-foreground">
                                 {pendingMarks > 0
                                     ? `${pendingMarks} draft ${pendingMarks === 1 ? "mark" : "marks"} awaiting submission`
@@ -997,29 +1288,28 @@ export default function TeachingDashboard({
                                     : "/exams/marks",
                             )
                         }
-                        className="whitespace-nowrap shrink-0"
+                        className="shrink-0 whitespace-nowrap"
                     >
                         Open gradebook
                     </Button>
                 </section>
             )}
 
-            {/* Redesigned DataTables with showSearch={false} */}
             {(hasAcademics || hasExams) && (
                 <section className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                     {hasAcademics && (
                         <div
                             className={`${
                                 hasExams ? "xl:col-span-6" : "xl:col-span-12"
-                            } border border-border rounded-xl bg-card overflow-hidden`}
+                            } overflow-hidden rounded-xl border border-border bg-card`}
                         >
-                            <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-border">
-                                <div>
-                                    <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                            <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
+                                <div className="min-w-0">
+                                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                         <GraduationCap className="w-4 h-4 text-primary" />
                                         {unitLabel} assignments
                                     </h2>
-                                    <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                                         {assignments.length < assignments_count
                                             ? `Showing ${assignments.length} of ${assignments_count} active`
                                             : `${assignments_count} active ${assignments_count === 1 ? "assignment" : "assignments"}`}
@@ -1027,10 +1317,8 @@ export default function TeachingDashboard({
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() =>
-                                        nav("/academics/assignments")
-                                    }
-                                    className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+                                    onClick={() => nav(ASSIGNMENTS_ROUTE.url())}
+                                    className="shrink-0 text-xs font-medium whitespace-nowrap text-primary hover:underline"
                                 >
                                     View all
                                 </button>
@@ -1079,7 +1367,7 @@ export default function TeachingDashboard({
                                                 )
                                             }
                                         >
-                                            <SelectTrigger className="h-9 w-[160px] border-border bg-background text-xs">
+                                            <SelectTrigger className="h-8 w-[160px] border-border bg-background text-xs">
                                                 <SelectValue
                                                     placeholder={`All ${is_tertiary_level ? "cohorts" : "classes"}`}
                                                 />
@@ -1115,17 +1403,18 @@ export default function TeachingDashboard({
                                         className="h-8 w-8"
                                         title="Open assignment"
                                         aria-label={`Open ${row.subject?.name ?? "assignment"}`}
-                                        onClick={() =>
+                                        onClick={(e) => {
+                                            e.stopPropagation();
                                             nav(
-                                                `/academics/assignments/${row.id}`,
-                                            )
-                                        }
+                                                `${ASSIGNMENTS_ROUTE.url()}/${row.id}`,
+                                            );
+                                        }}
                                     >
                                         <Eye className="h-4 w-4" />
                                     </Button>
                                 )}
                                 onRowClick={(row) =>
-                                    nav(`/academics/assignments/${row.id}`)
+                                    nav(`${ASSIGNMENTS_ROUTE.url()}/${row.id}`)
                                 }
                                 onChange={(patch) =>
                                     setAssignmentFilters((prev) => ({
@@ -1157,15 +1446,15 @@ export default function TeachingDashboard({
                                 hasAcademics
                                     ? "xl:col-span-6"
                                     : "xl:col-span-12"
-                            } border border-border rounded-xl bg-card overflow-hidden`}
+                            } overflow-hidden rounded-xl border border-border bg-card`}
                         >
-                            <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-border">
-                                <div>
-                                    <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                            <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
+                                <div className="min-w-0">
+                                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                                         <BookOpen className="w-4 h-4 text-primary" />
                                         Upcoming exams
                                     </h2>
-                                    <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                                         {upcomingExams.length <
                                         upcoming_exams_count
                                             ? `Showing ${upcomingExams.length} of ${upcoming_exams_count} upcoming`
@@ -1174,8 +1463,8 @@ export default function TeachingDashboard({
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() => nav("/exams")}
-                                    className="text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+                                    onClick={() => nav(exams.index().url)}
+                                    className="shrink-0 text-xs font-medium whitespace-nowrap text-primary hover:underline"
                                 >
                                     View all
                                 </button>
@@ -1216,7 +1505,7 @@ export default function TeachingDashboard({
                                                 }))
                                             }
                                         >
-                                            <SelectTrigger className="h-9 w-[150px] border-border bg-background text-xs">
+                                            <SelectTrigger className="h-8 w-[150px] border-border bg-background text-xs">
                                                 <SelectValue placeholder="All statuses" />
                                             </SelectTrigger>
                                             <SelectContent>
@@ -1247,12 +1536,21 @@ export default function TeachingDashboard({
                                         className="h-8 w-8"
                                         title="Open exam"
                                         aria-label={`Open ${row.name}`}
-                                        onClick={() => nav(`/exams/${row.id}`)}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            nav(
+                                                exams.show({
+                                                    exam: row.id,
+                                                }).url,
+                                            );
+                                        }}
                                     >
                                         <Eye className="h-4 w-4" />
                                     </Button>
                                 )}
-                                onRowClick={(row) => nav(`/exams/${row.id}`)}
+                                onRowClick={(row) =>
+                                    nav(exams.show({ exam: row.id }).url)
+                                }
                                 onChange={(patch) =>
                                     setExamFilters((prev) => ({
                                         ...prev,

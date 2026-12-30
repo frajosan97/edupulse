@@ -168,9 +168,6 @@ class ActiveContextService
             'highest_division_level' => $profile?->highest_division_level?->value
                 ?? $defaults['highest_division_level'],
 
-            // Serialise to the raw string for the frontend — the enum
-            // cast on SchoolProfile makes ->institution_type an enum,
-            // which cannot be passed through Inertia as-is.
             'institution_type' => $institutionType?->value,
 
             'modules' => $this->activeModules($tenant),
